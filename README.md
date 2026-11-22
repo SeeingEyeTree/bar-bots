@@ -1,5 +1,23 @@
 # bar_framework
 
+Shared Lua modules for Beyond All Reason bots (Spring / Recoil widgets). Split out of MetalBot on 2026-11-22 (its git history came
+along) so several bots can use one framework.
+
+## Using it in a bot repo
+- **Mounting.** Add it as a git submodule at `bar_framework/` in the bot repo:
+  `git submodule add https://github.com/SeeingEyeTree/bar-framework.git bar_framework`.
+  - The folder name matters: modules load each other as `VFS.Include("LuaUI/Widgets/bar_framework/<name>.lua")`.
+  - The bot's deploy copies this folder into BAR's `LuaUI/Widgets/`, and the test harness copies it into each match.
+- **Cloning.** Clone a bot repo with `git clone --recurse-submodules`, or run `git submodule update --init` after a pull that moved
+  the pointer.
+- **Pinning.** Each bot repo pins one commit of this repo, so a change made for one bot reaches another only when that bot moves its
+  pointer.
+- **What the bot repo supplies.** Some modules read the bot's own data from the widget folder:
+  - `LuaUI/Widgets/stances/` (stance_loader), `machines/` (fsm), `tools/` (tool_loader);
+  - a few files in `blueprints/general/` (energy_cell, mex_grid_alab, proxy_labs, t3_lab, upgrade).
+- **Generated file.** `combat_strength_coef.lua` is written by the bot repo's `combat_fit.py`.
+
+
 Shared modules the bot controllers load with `VFS.Include("LuaUI/Widgets/bar_framework/<name>.lua")`
 (`deploy.ps1` copies them into BAR's widget folder). Module defaults are LINE_CLICK_v16's settings; a bot overrides a
 default only when it wants to differ (pass `cfg = {...}` to `Init`/`LT.New`; the "pre-v16 ... pinned" overrides in
