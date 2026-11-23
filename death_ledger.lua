@@ -19,10 +19,10 @@ do
 end
 local function Worth(defID) return (CS and defID) and CS.Worth(defID) or 0 end
 
-local function Value(defID)
-    local d = defID and UnitDefs[defID]
-    return d and ((d.metalCost or 0) + (d.energyCost or 0) / 70) or 0
-end
+-- unit_value.lua (user 2026-11-23): metal + energy + build time priced by what it takes to make one per second (values before 2026-11-23 were
+-- metal + energy / 70: a Pounder 257 then, 560 now -- do not compare [DTH] numbers across the change)
+local UV = VFS.Include("LuaUI/Widgets/bar_framework/unit_value.lua")
+local function Value(defID) return UV.Value(defID) end
 
 local function RoleKey(uid, defID)
     local r = ARMY and ARMY.RoleOf(uid) or nil

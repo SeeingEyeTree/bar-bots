@@ -78,7 +78,13 @@ function M.ArmyMode(cur, x, o)
     return "defend", ratio
 end
 
-M.OPTIONS = { FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, PROXY_ARMY = true, LRPC = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true }
+M.OPTIONS = { FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, PROXY_ARMY = true, LRPC = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true }
+-- KIDNAP (user 2026-11-23, KIDNAP_BOT; nil = off, true or a table of bar_framework/kidnap.lua's M.CFG keys): the kidnapping tool, one saved-up
+-- strike at a time -- fighters, then Shurikens, then transports are built up; then every fighter, Shuriken and pool transport is reserved
+-- (army_broker Reserve), goes out together, stuns, fills the transports and comes home; the cargo is reclaimed at a jail just outside our base
+-- (rez_broker job "jail").  [KID] rows.
+-- SPY_BOMB (user 2026-11-23, KIDNAP_BOT; nil = off, true or a table of bar_framework/spy_bomb.lua's M.CFG keys): spy bots walk cloaked to enemy ground
+-- groups and self-destruct (an EMP) when the predicted value inside the blast is worth it; blasts go to WG.SpyBlasts for KIDNAP.  [SPY] rows.
 -- GOALS (user 2026-11-22; nil = off; true or a cfg table = bar_framework/goal_system.lua's M.CFG keys): the goal system STUB -- LOGS ONLY.
 -- Every 10 s it lists the enemy regions of interest (commander, labs, eco, reclaim fields worth >= 10 s of our income) with their
 -- defence, scores each against the tools in tools/*.lua (good_vs / bad_vs tags from tools/tags.lua), logs [GOAL] rows and publishes
@@ -2373,6 +2379,34 @@ function widget:Initialize()
                 end }
         end
     end
+    -- KIDNAP / SPY_BOMB (user 2026-11-23, KIDNAP_BOT)
+    if K.KIDNAP and ARMY and EI and MM then
+        NET.kid = Load("kidnap")
+        if NET.kid then
+            NET.kid.Init{ ARMY = ARMY, UQ = UQ, EI = EI, MM = MM, RB = RB, WG = WG, teamID = myTeamID, allyID = myAllyID,
+                cfg = type(K.KIDNAP) == "table" and K.KIDNAP or nil,
+                -- area_defence's Shurikens (its air squad), and handing one back to it
+                homeShuri = function()
+                    local n = 0
+                    if NET.ad and NET.ad.air and NET.ad.air.Units then
+                        for _, ow in pairs(NET.ad.air.Units()) do
+                            local d = UnitDefs[ow.defID]
+                            if d and d.name == "corbw" then n = n + 1 end
+                        end
+                    end
+                    return n
+                end,
+                homeOffer = function(uid, defID) return NET.ad ~= nil and NET.ad.Offer(uid, defID) end }
+        end
+    end
+    if K.SPY_BOMB and ARMY and EI and MM then
+        NET.spy = Load("spy_bomb")
+        if NET.spy then
+            NET.spy.Init{ ARMY = ARMY, UQ = UQ, EI = EI, MM = MM, WG = WG, teamID = myTeamID, allyID = myAllyID,
+                groups = function() return CA and CA.Groups and CA.Groups() or nil end,     -- click_army's raid groups (spy ESCORT)
+                cfg = type(K.SPY_BOMB) == "table" and K.SPY_BOMB or nil }
+        end
+    end
     if SF then
         SF.Init{ MM = MM, UQ = UQ, EI = EI, ARMY = ARMY, label = "RAID_BOT", cfg = HOST and { CHARGE_SPEED = 1e9 } or nil }
         if HOST and SF.SetHold then SF.SetHold(function(uid, f) return HOST:IsHeld(uid, f) end) end
@@ -3289,6 +3323,7 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
     if NET.lf then NET.lf.OnFinished(unitID, unitDefID) end             -- LRPC: a Basilisk joins the gun line
     local d = UnitDefs[unitDefID]
     if not d or d.isFactory then return end
+    if NET.spy and NET.spy.Take(unitID, unitDefID) then return end     -- SPY_BOMB: a spy bot is a "builder" too (it builds nothing), so before the builder early-out
     -- Rez bots are builders, so this has to come before the builder early-out.
     if d.isBuilder then
         -- Rez bots belong to the slow group (slow_front.lua), not to rez_crew; with HUMAN_SLOW nothing orders them.
@@ -3314,6 +3349,7 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
     if RADAR_PLANE_NAMES[d.name] then radarPlanes[unitID] = true; return end
     if K.PICKET and d.name == ROLES.Get("scout_air") and NET.pk.Take(unitID) then return end     -- PICKET (below) before the scout jobs
     if UQ and UQ.is_bomber(unitDefID) then bombers[unitID] = true; return end
+    if NET.kid and NET.kid.Offer(unitID, unitDefID) then return end    -- KIDNAP: a Shuriken over area_defence's HOME_SHURI joins the kidnap pack
     if NET.ad and NET.ad.Offer(unitID, unitDefID) then return end      -- AREA_DEFENCE: Pounders / Tzars to the wall, Shurikens / Wasps to the air squad
 
     if IsCommander(unitDefID) then
@@ -3419,6 +3455,10 @@ end
 function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDefID, attackerTeam)
     if NET.dl then NET.Safe("death_ledger", NET.dl.OnDestroyed, unitID, unitDefID, teamID, attackerID, attackerDefID, attackerTeam, Spring.GetGameFrame()) end
     if NET.sw and teamID == myTeamID then NET.sw.Lost(unitID) end     -- SCOUT_WING
+    if teamID == myTeamID then                                          -- KIDNAP / SPY_BOMB: their units
+        if NET.kid then NET.Safe("kidnap", NET.kid.OnDestroyed, unitID, teamID) end
+        if NET.spy then NET.Safe("spy_bomb", NET.spy.OnDestroyed, unitID) end
+    end
     if NET.sr and teamID == myTeamID and attackerTeam and attackerTeam ~= myTeamID then          -- SAFE_ROUTE: where we lose units is dangerous
         local x, _, z = Spring.GetUnitPosition(unitID)
         local d = UnitDefs[unitDefID]
@@ -3713,6 +3753,8 @@ function widget:GameFrame(frame)
         -- SUPPORT: the group records follow click_army's groups as they stand after this tick, then the elements give their orders
         if NET.ag then S("army_groups", function() NET.ag.Sync(frame); NET.ag.Update(frame) end) end
         if NET.lift then S("air_lift", NET.lift.Update, frame) end       -- AIR_LIFT: after the elements asked for their lifts
+        if NET.kid then S("kidnap", NET.kid.Update, frame) end           -- KIDNAP: after the air lift (its transports are claimed over the lift's)
+        if NET.spy then S("spy_bomb", NET.spy.Update, frame) end         -- SPY_BOMB: targets and the lab request
         if SF and not HUMAN_SLOW then S("slow_front", SF.Update, frame) end
     end
 
@@ -3753,6 +3795,7 @@ function widget:GameFrame(frame)
     end
     if DEBUG_DRAW_LINE and frame % DEBUG_DRAW_PERIOD == 0 then DrawLine() end
     if frame % 30 == 0 then S("endgame", UpdateEndgame, frame) end
+    if NET.spy and frame % NET.spy.C.CHECK == 0 then S("spy_fast", NET.spy.Fast, frame) end   -- SPY_BOMB: the blast check
     if frame % 30 == 0 then S("air_alarm", UpdateAirAlarm, frame); S("air_raid", UpdateAirRaid, frame); S("stun_kill", UpdateStunKill, frame) end
     S("nukes", UpdateNukes, frame)
     if frame % 1800 == 900 then S("mech_echo", EchoMech, frame) end

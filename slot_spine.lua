@@ -105,6 +105,8 @@ M.CFG = {
     REBUILD_DELAY   = 900,    -- frames after the loss before the nano is re-queued ...
     REBUILD_SAFE_R  = 1200,   -- ... and only while no threat (env.Safe) is this close to its spot
     GATE_COST       = 1000,   -- labs this expensive wait for army value (below)
+    KEEP_REQUIRED   = false,  -- true (KIDNAP_BOT): the first standing lab that builds a unit a live lab_orders request names is never surplus (else a
+                              -- lab only a tool wants is reclaimed the moment its request is met)
     REQUIRED_SHARE  = 0.05,   -- the plan share given to a lab only lab_orders' requests need (SetRequired); counts once, ranks under the comp's labs
     GATE_MARGIN     = 1.0,    -- ground army value must reach margin x lab cost (env.ArmyValue); floating overrides
     LOG_EVERY       = 1800,
@@ -995,7 +997,7 @@ local function ReclaimUnneeded(need, plan, have)
     table.sort(ids)
     for _, uid in ipairs(ids) do
         local L = S.labs[uid]
-        if (need[L.name] or 0) == 0 and Alive(uid) then
+        if (need[L.name] or 0) == 0 and Alive(uid) and not L.keep then
             L.surplusSince = L.surplusSince or S.frame
             if S.frame - L.surplusSince >= K.RECLAIM_DELAY and JobCount() < maxJobs then
                 local x, _, z = Spring.GetUnitPosition(uid)
@@ -1240,6 +1242,13 @@ local function PlanLabs()
             local L = UnitDefNames[ln]
             if covered or (L and BT.Options(L.id)[ud.id]) then covered = true; break end
         end
+        -- (an ADOPTED lab that stands and builds it covers it too: line_transition's lane labs, KIDNAP_BOT's T2 bot lab for the spies)
+        if not covered then
+            for uid, L in pairs(S.labs) do
+                local Ld = L.adopted and not L.leaving and Alive(uid) and UnitDefNames[L.name]
+                if Ld and BT.Options(Ld.id)[ud.id] then covered = true; break end
+            end
+        end
         if not covered then
             local best, bestCost
             for _, ln in ipairs(K.LAB_CANDIDATES) do
@@ -1317,7 +1326,7 @@ local function PlanLabs()
     if (K.BLOCK_LAB_NANOS or 0) > 0 and #order > 0 then
         local per, want, cur = {}, 0, 0
         for uid, n in pairs(S.nanos) do
-            if Alive(uid) and not Spring.GetUnitIsBeingBuilt(uid) then per[n.block] = (per[n.block] or 0) + 1 end
+            if Alive(uid) and not n.adopted and not Spring.GetUnitIsBeingBuilt(uid) then per[n.block] = (per[n.block] or 0) + 1 end
         end
         for _, c in pairs(per) do want = want + math.min(2, math.floor(c / K.BLOCK_LAB_NANOS)) end
         for _, slot in ipairs(S.slots) do if slot.state == "build" or slot.state == "lab" then cur = cur + 1 end end
@@ -1333,11 +1342,26 @@ local function PlanLabs()
     S.plan, S.need = plan, need
 
     -- mark surplus: a standing lab beyond need (or not in the plan at all) has been unneeded since...
+    -- REQUIRED (2026-11-23, KIDNAP_BOT: the spy lab was reclaimed as soon as the spy request was met for a moment): the first standing lab that
+    -- builds a unit a live lab_orders request names (S.required, a tool's want) is never surplus
+    local reqKept = {}
+    local function KeepForRequired(labName)
+        local L = UnitDefNames[labName]
+        if not (L and S.required and K.KEEP_REQUIRED) then return false end
+        for name in pairs(S.required) do
+            local ud = UnitDefNames[name]
+            if ud and not reqKept[name] and BT.Options(L.id)[ud.id] then reqKept[name] = true; return true end
+        end
+        return false
+    end
+    for uid, L in pairs(S.labs) do                    -- (adopted labs first: they stand already)
+        if L.adopted and not L.leaving and Alive(uid) then KeepForRequired(L.name) end
+    end
     local seen = {}
     for _, slot in ipairs(S.slots) do
         if slot.state == "lab" then
             seen[slot.labName] = (seen[slot.labName] or 0) + 1
-            local surplus = seen[slot.labName] > (need[slot.labName] or 0) and not slot.keep
+            local surplus = seen[slot.labName] > (need[slot.labName] or 0) and not slot.keep and not KeepForRequired(slot.labName)
             if surplus then slot.surplusSince = slot.surplusSince or S.frame else slot.surplusSince = nil end
         end
     end
@@ -1835,7 +1859,8 @@ end
 function M.OnUnitFromFactory(uid, defID, factID)
     if not S or not S.labs[factID] then return end
     local d = UnitDefs[defID]
-    if d and d.isBuilder and not d.isFactory and (d.speed or 0) > 0 and not d.canFly then
+    if d and d.isBuilder and not d.isFactory and (d.speed or 0) > 0 and not d.canFly
+       and not (#(d.buildOptions or {}) == 0 and not d.canResurrect) then        -- (a spy bot builds nothing: not a con)
         if Cfg().BLOCK_CONS then
             for _, b in ipairs(S.blocks) do
                 local t = b.conOrdered and b.conOrdered[d.name]
@@ -1858,11 +1883,13 @@ end
 
 -- A lab the host built itself (LINE_BOT's vehicle plant on the line): not in a slot, but it counts as standing, its
 -- nanos come from the nearest block, it makes `cons` ground cons first, and its units follow the stance.
-function M.AdoptLab(uid, defID, cons, conName)
+-- opts.keep (line_transition/lane_air_lab.lua): the lab is never cleared as "no longer in the plan" (the host wants it whatever the stance says).
+function M.AdoptLab(uid, defID, cons, conName, opts)
     if not S then return false end
     local d = UnitDefs[defID or Spring.GetUnitDefID(uid) or -1]
     if not d then return false end
-    local L = { slot = nil, name = d.name, conMade = 0, conWant = cons, conName = conName, absorb = 1, adopted = true }
+    local L = { slot = nil, name = d.name, conMade = 0, conWant = cons, conName = conName, absorb = 1, adopted = true,
+                keep = (opts and opts.keep) and true or nil }
     local opt = {}
     for _, o in ipairs(d.buildOptions or {}) do opt[o] = true end
     local sm, ss = 0, 0
@@ -1905,6 +1932,18 @@ function M.OfferCon(uid)
     end
     return false
 end
+
+-- A nano the host built next to a lab it handed over (AdoptLab): it joins the spine's nanos, so it is parked / released with the army share
+-- like the block nanos.  It belongs to no block (never counted for BLOCK_LAB_NANOS) and is not rebuilt by the spine.
+function M.AdoptNano(uid)
+    if not S or not Alive(uid) or S.nanos[uid] then return false end
+    S.nanos[uid] = { block = "adopted", adopted = true }
+    return true
+end
+
+-- The con types a job waits for (no con of ours can place it): { [defID] = true }.  line_transition/lane_air_lab.lua (LANE_CON_TO_SPINE) hands
+-- the spine a line con that finished its lane when it can place one.
+function M.ConWanted() return (S and S.conWanted) or {} end
 
 -- A ground con from the host's build order joins the idle cons.
 function M.AdoptCon(uid)

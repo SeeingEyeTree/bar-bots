@@ -248,8 +248,13 @@ function M.enemies(teamID, allyTeam)
     for _, t in ipairs(Spring.GetTeamList and Spring.GetTeamList() or {}) do total = total + (Spring.GetTeamUnitCount and Spring.GetTeamUnitCount(t) or 0) end
     if s and s.frame == frame and s.total == total then return s.list end
     local list = {}
+    -- an enemy unit one of OUR transports carries (kidnap.lua: a stunned unit flown to the jail) is a captive, not an enemy: no scan sees it
+    local spTransporter = Spring.GetUnitTransporter
     for _, uid in ipairs(Spring.GetAllUnits and Spring.GetAllUnits() or {}) do
-        if Spring.GetUnitAllyTeam(uid) ~= allyTeam then list[#list + 1] = uid end
+        if Spring.GetUnitAllyTeam(uid) ~= allyTeam then
+            local tr = spTransporter and spTransporter(uid)
+            if not (tr and Spring.GetUnitAllyTeam(tr) == allyTeam) then list[#list + 1] = uid end
+        end
     end
     store[key] = { frame = frame, total = total, list = list }
     return list

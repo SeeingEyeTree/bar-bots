@@ -83,6 +83,8 @@ function M.IsGroundCon(d, o)
     d = Def(d)
     if not (d and d.isBuilder and not d.isFactory and (d.speed or 0) > 0 and not d.canFly) then return false end
     if d.customParams and d.customParams.iscommander and not (o and o.commander) then return false end
+    -- a spy bot (corspy / armspy) is a "builder" with nothing to build and no resurrect (2026-11-23, KIDNAP_BOT): not a con
+    if #(d.buildOptions or {}) == 0 and not d.canResurrect then return false end
     return true
 end
 function M.IsAirCon(d)

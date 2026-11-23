@@ -38,10 +38,10 @@ function M.Install(X)
 
     -- The lane end the labs go past: the first lane in SCOUT_LAB_LANES that has its last two row-1 slots (the lane's direction) and is not
     -- in `skip` (a lane where the jobs failed three times).  Returns the lane's end slot and one column / one row step.
-    local function LaneEnd(T, skip)
+    local function LaneEnd(T, skip, lanes)
         local LC, C = T.LC, T.CFG
         local last = LC.K_LAST
-        for _, laneID in ipairs(C.SCOUT_LAB_LANES) do
+        for _, laneID in ipairs(lanes or C.SCOUT_LAB_LANES) do
             local lane = T.L.lanes[laneID]
             if lane and not skip[laneID] then
                 local at = {}
@@ -287,6 +287,8 @@ function M.Install(X)
 
     X.UpdateScoutLabs, X.ScoutLabJobStarted, X.ScoutLabJobDone, X.ScoutLabDestroyed = UpdateScoutLabs, JobStarted, JobDone, Destroyed
     X.SCOUT_LAB_TAGS = TAG_KIND
+    -- the geometry, for lane_air_lab.lua: LaneEnd(T, skip, lanes) -> e, Site(e, k, nNanos) -> site, Spot(T, wx, wz, defID) -> x, z, f, SetHigh(T, id, on)
+    X.LabSite = { LaneEnd = LaneEnd, Site = Site, Spot = Spot, SetHigh = SetHigh }
 end
 
 return M

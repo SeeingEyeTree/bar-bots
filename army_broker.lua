@@ -73,6 +73,7 @@ function M.SetClock(clock) CLK = clock end
 function M.SetRouter(fn) router = fn end
 function M.Clock() return CLK end
 
+local reserved = {}   -- [unitID] = role: only claims with that role may order it (M.Reserve; kidnap.lua's strike pulls every fighter / Shuriken)
 local duty = {}   -- [unitID] = {role, prio, cmd, tx, tz, targetID, slot, since,
                   --             expires, prevRole, lastOrderFrame, lastCmd,
                   --             lastX, lastZ, lastMoveFrame}
@@ -170,6 +171,7 @@ function M.Claim(prio, unitID, spec, frame)
             spec = r
         end
     end
+    if reserved[unitID] and spec.role ~= reserved[unitID] then return false end
     local d = duty[unitID]
 
     if d then
@@ -294,6 +296,12 @@ end
 function M.Release(unitID)
     duty[unitID], pending[unitID] = nil, nil
 end
+
+-- RESERVE (2026-11-23, KIDNAP_BOT): while a unit is reserved for `role`, every claim with another role is refused, whatever its priority (a
+-- one-off operation that pulls units from their usual owners: kidnap.lua's strike takes every fighter and Shuriken, then gives them back).
+function M.Reserve(unitID, role) reserved[unitID] = role end
+function M.Unreserve(unitID) reserved[unitID] = nil end
+function M.Reserved(unitID) return reserved[unitID] end
 
 function M.Duty(unitID)   return duty[unitID] end
 function M.Slot(unitID)   local d = duty[unitID]; return d and d.slot end

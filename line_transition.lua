@@ -34,7 +34,7 @@ local LEDGER = VFS.Include("LuaUI/Widgets/bar_framework/eco_ledger.lua")   -- sp
 local UQ = VFS.Include("LuaUI/Widgets/bar_framework/unit_query.lua")   -- the per-frame unit snapshot (C5)
 local RegisterJobs                                                       -- defined below the jobs it registers
 
-LT.NIL_OPTIONS = { "GRID_FOCUS", "AIR_LAB_INCOME", "NANO_CREW_PAUSE_SHARE", "SHARE_GOV_ALPHA_FLOOR", "SHARE_GOV_ALPHA_CAP", "SHARE_GOV_MIN_ALPHA", "NANO_FIRST", "ANTINUKE_GRIDS", "BANK_LOW", "CAPSTONE_MAX", "CAP_SLACK_FRAC", "CONSOLIDATE_MAX", "CON_HOLD", "EARLY_CAPSTONES", "EARLY_CAPSTONE_NANOS", "FAST_OPEN_CAP", "HELP_ANY", "HELP_MAX", "HELP_NANOS", "NANO_CREW_NANOS", "PLANNER_CFG", "PLANNER_NEW_CELLS", "PLANNER_ONLY", "RECLAIM_BUDGET_FRAC", "RECLAIM_EVERY", "RETROFIT_FLOAT_BATCH", "RETROFIT_FLOAT_FRAC", "SPEND_SLOW", "STACK_HALF", "TIGHT_FLOAT_FRAC", "TIGHT_FLOAT_FRAMES", "TIGHT_FLOAT_START", "WIND_LATTICE", "EP_RATIO", "EP_BANK_SECONDS", "NC_BUILD_AFTER_NANOS", "NC_WIND_UNTIL_FUSION", "NC_T2_LAB_TARGET_S" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
+LT.NIL_OPTIONS = { "GRID_FOCUS", "AIR_LAB_INCOME", "NANO_CREW_PAUSE_SHARE", "SHARE_GOV_ALPHA_FLOOR", "SHARE_GOV_ALPHA_CAP", "SHARE_GOV_MIN_ALPHA", "NANO_FIRST", "ANTINUKE_GRIDS", "BANK_LOW", "CAPSTONE_MAX", "CAP_SLACK_FRAC", "CONSOLIDATE_MAX", "CON_HOLD", "EARLY_CAPSTONES", "EARLY_CAPSTONE_NANOS", "FAST_OPEN_CAP", "HELP_ANY", "HELP_MAX", "HELP_NANOS", "NANO_CREW_NANOS", "PLANNER_CFG", "PLANNER_NEW_CELLS", "PLANNER_ONLY", "RECLAIM_BUDGET_FRAC", "RECLAIM_EVERY", "RETROFIT_FLOAT_BATCH", "RETROFIT_FLOAT_FRAC", "SPEND_SLOW", "STACK_HALF", "TIGHT_FLOAT_FRAC", "TIGHT_FLOAT_FRAMES", "TIGHT_FLOAT_START", "WIND_LATTICE", "EP_RATIO", "EP_BANK_SECONDS", "NC_BUILD_AFTER_NANOS", "NC_WIND_UNTIL_FUSION", "NC_T2_LAB_TARGET_S", "LANE_AIR_LAB_LABS" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
 LT.CFG = {
     GAP            = 48,          -- elmos between the line's outer edge and the first grid
     NANO_FIRST     = nil,         -- n: every grid's first jobs are n nanos, chained (a nano a finished nano reaches first); nil = the blueprint's order
@@ -333,6 +333,17 @@ LT.CFG = {
     RADAR_RING_OUT    = 900,           -- elmos outside our structures (90th-percentile radius round their centre)
     RADAR_RING_COVER  = 700,           -- a site with a tower of ours this close is done
     RADAR_RING_RETRY  = 3600,          -- frames before two new cons are ordered once both are dead
+    -- LANE AIR LABS (user 2026-11-23, KIDNAP_BOT; line_transition/lane_air_lab.lua): a line con that finishes its lane builds a T1 air lab + nanos past
+    -- the lane's end; the lab and nanos are handed to the spine (AdoptLab keep / AdoptNano), so the spine's army / eco spend rules run them
+    LANE_AIR_LAB      = false,
+    LANE_AIR_LAB_MAX  = 4,             -- labs at most (one per lane)
+    LANE_AIR_LAB_NANOS = 4,            -- nanos per lab (two rows, in the columns 3-4 before it)
+    LANE_AIR_LAB_K    = 4,             -- the lab's centre this many columns past the lane's last slot ...
+    LANE_AIR_LAB_K_SCOUT = 14,         -- ... and past the lane the scout labs stand at (they take columns 4 and 9)
+    LANE_AIR_LAB_INCOME = 0,           -- no lab under this metal income (m/s) ...
+    LANE_AIR_LAB_FRAME = 0,            -- ... nor before this frame
+    LANE_CON_TO_SPINE = 0,             -- up to this many line cons that finished their lane join the spine when one of its jobs waits for a con they can be
+    LANE_AIR_LAB_LABS = nil,           -- { { role = "lab_t1_air" | "lab_t2_bot" | ..., income = m/s }, ... }: the n-th lab (nil = all T1 air labs)
     SCOUT_LAB_HIGH    = true,          -- the labs and their nanos on HIGH builder priority (BAR GameCMD.PRIORITY): every builder but the commander is low,
                                        -- so in a metal stall the lab got nothing (eco_sim 2026-10-30: one Finch took 3 min); a scout is 51 metal
     T2BOT_LANES       = { 3, 4 },      -- outer lanes tried for the site, in order (3 first: the lab faces out of the line there; 4 faced into it)
@@ -470,7 +481,7 @@ local X = { LT = LT, CB = CB, BC = BC, CH = CH, Clock = Clock, Key = Key, jobs =
 -- a module reading an export that no earlier module made is an install-order mistake: fail at load, not 20 minutes into a game
 setmetatable(X, { __index = function(_, k) error("line_transition: X." .. tostring(k) .. " read before a module exported it (install order)", 2) end })
 for _, name in ipairs({ "con_orders", "grid_recovery", "grid_core", "grid_interrupts", "grid_helpers", "grid_retrofit",
-                        "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "spam_lab", "scout_lab", "radar_ring", "line_decoy", "radar_posts", "spine_cons", "spine2",
+                        "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "spam_lab", "scout_lab", "lane_air_lab", "radar_ring", "line_decoy", "radar_posts", "spine_cons", "spine2",
                         "nano_cols/nanos", "nano_cols/ferry", "nano_cols/plan", "nano_cols/fronts", "nano_cols/crews", "nano_cols/recovery" }) do
     VFS.Include(INC .. name .. ".lua").Install(X)
 end
@@ -856,6 +867,7 @@ local function UpdateGrids(T, frame, res)
     UpdateRezLab(T, frame, res)
     X.UpdateSpamLab(T, frame, res)
     X.UpdateScoutLabs(T, frame, res)
+    X.UpdateLaneAirLabs(T, frame, res)
     X.UpdateRadarRing(T, frame, res)
     UpdateLineDecoy(T, frame, res)
     if NC then X.UpdateNanoCols(T, frame, res) end
@@ -1185,6 +1197,7 @@ function LT.OnJobStarted(T, j)
     if j.tag == "rezlab" then RezLabJobStarted(T, j); return end
     if j.tag == "spamlab" then X.SpamLabJobStarted(T, j); return end
     if X.SCOUT_LAB_TAGS[j.tag] then X.ScoutLabJobStarted(T, j); return end
+    if X.IsLaneAirLabTag(j.tag) then X.LaneAirLabJobStarted(T, j); return end
     if j.tag ~= "lab" and j.tag ~= "vp" then return end
     local NANO = T.BP.NANO
     if not (NANO and j.unitID) then return end
@@ -1206,6 +1219,7 @@ function LT.OnJobDone(T, j, state)
     if j.tag == "rezlab" or j.tag == "rzlnano" then RezLabJobDone(T, j, state); return end
     if j.tag == "spamlab" or j.tag == "slnano" then X.SpamLabJobDone(T, j, state); return end
     if X.SCOUT_LAB_TAGS[j.tag] then X.ScoutLabJobDone(T, j, state); return end
+    if X.IsLaneAirLabTag(j.tag) then X.LaneAirLabJobDone(T, j, state); return end
     if j.tag == "lab" then
         if state ~= "done" then
             T.labTries = T.labTries + 1
@@ -1475,8 +1489,11 @@ function LT.Update(T, frame, res)
     X.UpdateSpine2(T, frame)
 end
 
--- a line con finished its lane: the second spine may take it (spine2.lua)
-function LT.OnLaneDone(T, laneID, conID) X.Spine2LaneDone(T, laneID, conID) end
+-- a line con finished its lane: the second spine may take it (spine2.lua), or it builds an air lab past the lane's end (lane_air_lab.lua)
+function LT.OnLaneDone(T, laneID, conID)
+    X.Spine2LaneDone(T, laneID, conID)
+    X.LaneAirLabDone(T, laneID, conID)
+end
 
 function LT.OnUnitCreated(T, unitID, defID, builderID)
     X.RadarRingCreated(T, unitID, defID, builderID)
