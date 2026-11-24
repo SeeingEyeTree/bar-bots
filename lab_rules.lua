@@ -652,6 +652,7 @@ local budget = { v = 0, frame = nil, free = false }
 local BUDGET_FREE_BANK = O("BUDGET_FREE_BANK", 1e12)           -- user 2026-10-26 (a 2k bank with idle labs): a bank this big (and >= BUDGET_FREE_FRAC of storage) also lifts it (CORE: 800; default off)
 local SPINE_CON_FIRST = O("SPINE_CON_FIRST", false)     -- the spine's first ground con goes ahead of the defence picks (CORE: true)
 local BUDGET_FREE_FRAC = O("BUDGET_FREE_FRAC", 0.15)
+local PREV_RESERVE_S = O("PREV_RESERVE_S", 8)          -- WAVE_SWAP: a lab on the previous stance's units picks only while the army budget holds this many seconds of income
 local function BudgetUpdate(frame, share, income, metalFill, metalCur, metalStorage)
     local last = budget.frame
     budget.frame = frame
@@ -665,6 +666,7 @@ local function BudgetUpdate(frame, share, income, metalFill, metalCur, metalStor
     end
     if not last then return end
     local rate = income * share
+    budget.rate = rate
     budget.v = math.min(budget.v + rate * (frame - last) / 30, math.max(400, rate * BUDGET_CAP_SECONDS))
 end
 
@@ -688,7 +690,10 @@ local function StancePick(labDefID, labID)
     end
     -- WAVE_SWAP: a lab the new stance has no use for, waiting to be swapped out, keeps making the previous stance's units
     local SPN = WG and WG.Spine
-    if not defID and labID and ST.PickPrev and SPN and SPN.IsReplacing and SPN.IsReplacing(labID) then
+    -- (user 2026-11-23: only from what the new stance's labs leave -- a previous-stance pick needs PREV_RESERVE_S seconds of army income in the bucket;
+    -- with ~18 old vehicle plants on Incisors and 1-3 new T2 plants the old ones took most of the budget and the Tigers came 2 min late)
+    local prevOK = budget.free or not budget.frame or budget.v >= PREV_RESERVE_S * (budget.rate or 0)
+    if not defID and prevOK and labID and ST.PickPrev and SPN and SPN.IsReplacing and SPN.IsReplacing(labID) then
         local set2 = CanBuildSet(labDefID)
         defID = ST:PickPrev(function(d) return set2[d] end)
     end

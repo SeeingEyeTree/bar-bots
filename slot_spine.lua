@@ -186,6 +186,8 @@ M.GRID_DEFAULTS = {
     FLOAT_CONS    = 4,      -- spine ground cons wanted while floating (past CON_CAP / EARLY_CONS)
     CORE_NANOS    = 4,      -- nanos built at once when a block opens (all of them: a block is small)
     GANTRY_WAIT_S = 120,    -- a gantry job no air con took in this long is cancelled
+    HOLD_T3_CON   = true,   -- while the plan wants a gantry, the spine holds a con that can place one (env.TakeConHard: pulled from a busy job if
+                            -- need be -- the nano columns' T2 air cons) and gives it to the gantry jobs; released when no gantry is wanted for 60 s
     BUILD_HELP    = 6,      -- nanos in reach that help build each frame of a block going up (GridHelpBuild) ...
     BUILD_HELP_LAB = 24,    -- ... and each T2 / T3 lab frame
     EARLY_BLOCKS  = 3,      -- user 2026-11-23 (game 3: 2 spine nanos at 7:00, the stacked spine had 10): the first blocks open together
@@ -512,7 +514,9 @@ local function ReleaseBuilders(ses)
     for i, uid in ipairs(st.builders) do list[i] = uid end
     for _, uid in ipairs(list) do
         env.BP_PLACER.RemoveBuilder(st, uid)
-        if Alive(uid) then
+        if Alive(uid) and uid == S.t3con then
+            -- (HOLD_T3_CON: the held gantry con stays the spine's)
+        elseif Alive(uid) then
             local d = UnitDefs[Spring.GetUnitDefID(uid)]
             if d and d.canFly then env.ReturnCon(uid)
             elseif S.cons[uid] then
@@ -1291,10 +1295,20 @@ local function Partner(slot)
     return nil
 end
 
+-- GRID: does the plan want a gantry (or is one being placed)?
+local function GridT3Wanted()
+    local gd = UnitDefNames[ROLES.Get("lab_t3")]
+    if not gd then return false end
+    if S.need and (S.need[gd.name] or 0) > 0 then return true end
+    for _, sl in ipairs(S.slots) do if sl.kind == "t3" and sl.state == "build" then return true end end
+    return false
+end
+
 -- GRID: a free slot of the lab's tier (t1 block / t2 lane / t3 crossing) whose lab boxes in no door, nearest the pull point.
 -- (a lane takes a T2 lab beside standing T1 labs: they are reclaimed once it stands, GridOnLab)
 local function GridFreeSlot(name)
     local tier = LabTier(name)
+    local gantryWanted = tier == "t2" and GridT3Wanted()
     if tier == "t3" then                                        -- one gantry job at a time (it waits for an air con)
         for _, s in ipairs(S.slots) do if s.kind == "t3" and s.state == "build" then return nil end end
     end
@@ -1302,7 +1316,16 @@ local function GridFreeSlot(name)
     local list = {}
     for _, s in ipairs(S.slots) do
         if s.kind == tier and s.state == "free" and not s.merged and not s.fill and not (s.reservedF and S.frame - s.reservedF < 5400) and not (s.badUntil and S.frame < s.badUntil) then
-            list[#list + 1] = { s = s, d = Dist2(s.wx, s.wz, px, pz) }
+            -- (while a gantry is wanted, a lane next to a free crossing -- its door lane or the lane whose door it is -- takes no T2 / air lab:
+            -- eco_sim 2026-11-23, T2 and air labs took every gantry column's lanes and no crossing could be used for 2.5 min)
+            local keepFree = false
+            if tier == "t2" and gantryWanted then
+                for _, ci in ipairs({ s.gi, s.gi - 1 }) do
+                    local x = S.gslots["t3" .. ci .. ":" .. s.gj]
+                    if x and x.state == "free" then keepFree = true end
+                end
+            end
+            if not keepFree then list[#list + 1] = { s = s, d = Dist2(s.wx, s.wz, px, pz) } end
         end
     end
     table.sort(list, function(a, b) if a.d ~= b.d then return a.d < b.d end; return a.s.id < b.s.id end)
@@ -1337,7 +1360,10 @@ local function GridFreeSlot(name)
                 if lane.state == "lab" then
                     -- only a lab the plan does not need (eco_sim 2026-11-23: working T2 plants were cleared for gantries no air con came for, and the
                     -- army's spend fell from ~300 to 22 m/s at 16:00)
-                    if lane.keep or not lane.uid or not lane.surplusSince then blocked = true else busy[#busy + 1] = lane end
+                    -- (a lab the plan still needs only once the gantry's con is held: then the gantry goes up at once and the lab comes back
+                    -- in another lane)
+                    local conReady = S.t3con ~= nil and Alive(S.t3con)
+                    if lane.keep or not lane.uid or not (lane.surplusSince or conReady) then blocked = true else busy[#busy + 1] = lane end
                 elseif lane.state ~= "free" then blocked = true end         -- a lab being built / cleared there: wait
             end
             if not blocked and #busy > 0 then
@@ -2352,10 +2378,75 @@ local function GridHelpBuild()
     end
 end
 
+-- HOLD_T3_CON through the con broker (line_transition's "spinet3" job): how many it wants, a con it offers, a con it lost
+local T3Wanted = GridT3Wanted
+function M.T3ConWant()
+    local G = S and GCfg()
+    if not (G and G.HOLD_T3_CON) then return 0 end
+    if S.t3con and Alive(S.t3con) then return 0 end
+    return T3Wanted() and 1 or 0
+end
+function M.OfferT3Con(uid)
+    if not S or (S.t3con and Alive(S.t3con)) then return false end
+    S.t3con = uid
+    Log("grid: con %d (%s) held for the gantry jobs (broker)", uid, UnitDefs[Spring.GetUnitDefID(uid)].name)
+    local x, z = SG.ToWorld(S.grid, SG.BlockUV(S.grid, 0, 0))
+    Spring.GiveOrderToUnit(uid, 10, { x, Spring.GetGroundHeight(x, z) or 0, z }, {})
+    return true
+end
+function M.LostT3Con(uid) if S and S.t3con == uid then S.t3con = nil end end
+
+-- HOLD_T3_CON: keep a con that can place the gantry while the plan wants one; it goes on the first gantry job with no such builder
+local function GridHoldT3Con()
+    local G, env = GCfg(), S.env
+    local gd = UnitDefNames[ROLES.Get("lab_t3")]
+    if not (G and G.HOLD_T3_CON and gd and env.TakeConHard) then return end
+    local wanted = T3Wanted()
+    if wanted then S.t3WantF = S.frame end
+    local uid = S.t3con
+    if uid and not Alive(uid) then S.t3con, uid = nil, nil end
+    if not uid and wanted and S.frame - (S.t3TryF or -1e9) >= 150 then
+        S.t3TryF = S.frame
+        uid = env.TakeConHard(gd.id)
+        if uid then
+            S.t3con = uid
+            Log("grid: con %d (%s) held for the gantry jobs", uid, UnitDefs[Spring.GetUnitDefID(uid)].name)
+            local x, z = SG.ToWorld(S.grid, SG.BlockUV(S.grid, 0, 0))
+            Spring.GiveOrderToUnit(uid, 10, { x, Spring.GetGroundHeight(x, z) or 0, z }, {})
+        end
+    end
+    if uid and not wanted and S.frame - (S.t3WantF or -1e9) >= 1800 then
+        S.t3con = nil
+        if env.ReturnCon then env.ReturnCon(uid) end
+        Log("grid: held gantry con %d released (no gantry wanted for 60 s)", uid)
+        return
+    end
+    -- give it to a gantry job that has no builder that can place the gantry
+    if uid then
+        local busy = false
+        for _, ses in ipairs(S.sessions) do
+            if not ses.done then for _, b in ipairs(ses.state.builders) do if b == uid then busy = true end end end
+        end
+        if not busy then
+            for _, ses in ipairs(S.sessions) do
+                if ses.kind == "lab" and not ses.done and ses.slot and ses.slot.kind == "t3" then
+                    local it = LabItem(ses)
+                    if it and it.status ~= "built" and not BuilderCan(ses.state, it.defID) then
+                        S.env.BP_PLACER.AddBuilder(ses.state, uid)
+                        Log("grid: held con %d takes the gantry job in slot %d", uid, ses.slot.id)
+                        break
+                    end
+                end
+            end
+        end
+    end
+end
+
 local function GridGrow()
     local G = GCfg()
     if not G or not S.started or (S.openAfter and S.frame < S.openAfter) then return end
     GridHelpBuild()
+    GridHoldT3Con()
     -- a gantry going up: its own row's lane fills with nanos now, released past the throttle, so they stand when the frame does
     for _, sl in ipairs(S.slots) do
         if sl.kind == "t3" and sl.state == "build" and not sl.preFilled then
@@ -2907,9 +2998,16 @@ function M.NextOrder(labID, labDefID)
         end
     end
     for wanted in pairs(S.conWanted) do
+        -- (user 2026-11-23: a job waiting for a con type none of the spine's cons is -- the gantry needs a T2 con, the spine had 5 T1 ones and the
+        -- caps counted them -- orders it past CON_CAP / EARLY_CONS)
+        local nobody = true
+        for uid in pairs(S.cons) do
+            local bd = Alive(uid) and Spring.GetUnitDefID(uid)
+            if bd and BT.CanBuild(bd, wanted) then nobody = false; break end
+        end
         for _, od in ipairs(BT.ConsMadeBy(ld)) do
-            if ConCapReached() then break end
-            if EarlyConCap() and AliveGroundCons() + math.max(0, S.conOrders - S.conOut) >= Cfg().EARLY_CONS then break end
+            if ConCapReached() and not nobody then break end
+            if not nobody and EarlyConCap() and AliveGroundCons() + math.max(0, S.conOrders - S.conOut) >= Cfg().EARLY_CONS then break end
             if BT.CanBuild(od.id, wanted) and not S.conPending[od.id] then
                 S.conPending[od.id] = S.frame
                 return od.id

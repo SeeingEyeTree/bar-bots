@@ -24,9 +24,27 @@ function M.Install(X)
         AssignCons(T, T.frame)
     end
 
-    X.SpineTakeCon, X.SpineReturnCon = SpineTakeCon, SpineReturnCon
+    -- GRID's held T3 con (user 2026-11-23: "pull a t2 air con from the nano cols, and hold it so t3 labs can be placed"): an air con that can build
+    -- defID, taken from a job that may lose it (preempt) when none is free
+    local function SpineTakeConHard(T, defID)
+        return CB.Take(T.CB, "spine", { preempt = true, prio = 150,
+            canTake = function(cid) return T.BP.CanBuild(Spring.GetUnitDefID(cid), defID) end })
+    end
+
+    X.SpineTakeCon, X.SpineReturnCon, X.SpineTakeConHard = SpineTakeCon, SpineReturnCon, SpineTakeConHard
 
     X.jobs = X.jobs or {}
+    -- slot_spine HOLD_T3_CON: a broker job that wants one air con able to place the gantry while the plan wants a gantry.  Its priority (150) is
+    -- above the nano columns' jobs, so the next T2 air con one of them frees comes here (they are not preemptable: a hard take seldom found one)
+    X.jobs.spinet3 = function(T, cb)
+        local gd = UnitDefNames[(VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")).Get("lab_t3")]
+        if not gd then return end
+        CB.AddJob(cb, { name = "spinet3", section = "spine", prio = 150, tier = "any", useReserve = true,
+            want = function() return (T.spineOn and T.spineMod.T3ConWant) and T.spineMod.T3ConWant() or 0 end,
+            canTake = function(cid) return T.BP.CanBuild(Spring.GetUnitDefID(cid), gd.id) end,
+            start = function(id) return T.spineOn and T.spineMod.OfferT3Con and T.spineMod.OfferT3Con(id) or false end,
+            onLost = function(id) if T.spineMod and T.spineMod.LostT3Con then T.spineMod.LostT3Con(id) end end })
+    end
     X.jobs.spine = function(T, cb)
         CB.AddJob(cb, { name = "spine", section = "spine", prio = 100, tier = "any",
             -- the spine takes its ground cons itself (SpineTakeCon); an AIR lab (the T2 air plant, slot_spine AIR_LABS) waits for an air con, which the

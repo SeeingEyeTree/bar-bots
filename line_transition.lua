@@ -485,7 +485,7 @@ for _, name in ipairs({ "con_orders", "grid_recovery", "grid_core", "grid_interr
                         "nano_cols/nanos", "nano_cols/ferry", "nano_cols/plan", "nano_cols/fronts", "nano_cols/crews", "nano_cols/recovery" }) do
     VFS.Include(INC .. name .. ".lua").Install(X)
 end
-local JOB_ORDER = { "silo", "consolidate", "retrofit", "lab2", "linenano", "nanocrew", "grid", "fusionhelp", "gridhelp", "radar", "spine",
+local JOB_ORDER = { "silo", "consolidate", "retrofit", "lab2", "linenano", "nanocrew", "grid", "fusionhelp", "gridhelp", "radar", "spine", "spinet3",
                     "ncnano", "ncbuild", "ncretro", "nchelp", "ncradar" }   -- registration order (the nc* jobs register only with NANO_COLS; ncradar only with NC_RADAR)
 -- NANO_COLS replaces the mex grids: their jobs are not registered
 local NC_REPLACES = { consolidate = true, retrofit = true, nanocrew = true, grid = true, fusionhelp = true, gridhelp = true }
@@ -1073,6 +1073,7 @@ local function SpineEnv(T, g)
             return nil
         end,
         PullPoint   = function(memS) return SpinePullPoint(T, memS) end,
+        TakeConHard = function(defID) return X.SpineTakeConHard and X.SpineTakeConHard(T, defID) or nil end,
         -- slot_spine PARK_FRONT: where units are needed now -- a raid at home we are defending (mb.raid's groups, value-weighted), else the
         -- front our attacking groups fight at, else the enemy's build power
         ReinforcePoint = function()
