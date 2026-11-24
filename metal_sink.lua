@@ -208,11 +208,51 @@ end
 -- ── sink spots ───────────────────────────────────────────────────────────────────────────────────────────
 
 -- Position of spot n (1-based) on the lattice, or nil when the spine has no front yet.
+-- FORWARD SPINE (slot_spine GRID, user 2026-11-23: "the sink is built in the way of the expanding spine grids.  The sink can be built closer to the
+-- nano cols, just where ever there is space"): the spots start beside the nano columns' strip, on its side away from the enemy, rows running out
+-- from the strip and columns along it (FindSpot also keeps every spot off the spine's lattice and the strip)
+local function NcOrigin()
+    local nc = WG and WG.NanoCols
+    if not (nc and nc.Axes and nc.Members) then return nil end
+    local ox, oz, ux, uz, vx, vz, width = nc.Axes()
+    local ids = nc.Members()
+    if #ids == 0 then return nil end
+    local sa, n = 0, 0
+    for _, uid in ipairs(ids) do
+        local x, _, z = Spring.GetUnitPosition(uid)
+        if x then sa, n = sa + (x - ox) * ux + (z - oz) * uz, n + 1 end
+    end
+    if n == 0 then return nil end
+    local a = sa / n
+    local mb = WG.MetalBot
+    local fx, fz = mb and mb.foeX, mb and mb.foeZ
+    -- the side of the strip (c < 0 or c > width) whose first row is on the map, the one farther from the enemy when both are
+    local mapX, mapZ = (Game and Game.mapSizeX) or 8192, (Game and Game.mapSizeZ) or 8192
+    local best, bestD
+    for _, sd in ipairs({ -1, 1 }) do
+        local c = (sd > 0) and (width + K.SINK_FRONT) or -K.SINK_FRONT
+        local x, z = ox + ux * a + vx * c, oz + uz * a + vz * c
+        if x > 300 and z > 300 and x < mapX - 300 and z < mapZ - 300 then
+            local d = fx and ((x - fx) ^ 2 + (z - fz) ^ 2) or 0
+            if not bestD or d > bestD then best, bestD = sd, d end
+        end
+    end
+    if not best then return nil end                      -- (no room beside the strip: the old spot, off the lattice)
+    local side = best
+    local c = (side > 0) and (width + K.SINK_FRONT) or -K.SINK_FRONT
+    local dx, dz = vx * side, vz * side                 -- rows: out from the strip
+    return { x = ox + ux * a + vx * c, z = oz + uz * a + vz * c, geo = { dx = dx, dz = dz, px = ux, pz = uz, facing = 0 } }
+end
+
 local function SpotPos(n)
     local SPINE = E.SPINE()
     local geo, blocks
     if SPINE and SPINE.Front then geo, blocks = SPINE.Front() end
     if not geo or not blocks or #blocks == 0 then return nil end
+    if not SK.origin and SPINE.GCfg and SPINE.GCfg() then
+        SK.origin = NcOrigin()
+        if SK.origin then Spring.Echo(string.format("[SINK] spots start beside the nano columns at (%d, %d) (forward spine: its front stays free)", SK.origin.x, SK.origin.z)) end
+    end
     if not SK.origin then
         local mx, mz, front = 0, 0, -1e18
         for _, b in ipairs(blocks) do mx, mz = mx + b.x / #blocks, mz + b.z / #blocks end
@@ -251,6 +291,11 @@ local function FindSpot(frame, kind)
                 local y = Spring.GetGroundHeight(x, z) or 0
                 local t = Spring.TestBuildOrder(lab.id, x, y, z, facing)
                 ok = t and t > 0
+                -- never on the forward spine's lattice (where it stands and grows next) or the nano columns' strip
+                local SPINE = E.SPINE()
+                if ok and SPINE and SPINE.OnLattice and SPINE.OnLattice(x, z, 200, true) then ok = false end
+                local nc = WG and WG.NanoCols
+                if ok and nc and nc.OnStrip and nc.OnStrip(x, z, 160) then ok = false end
                 if ok then
                     -- no structure of ours (except the other sink labs, which the lattice keeps apart, and nanos the lift is moving) close by
                     for _, uid in ipairs(Spring.GetUnitsInCylinder(x, z, 200, E.teamID) or {}) do

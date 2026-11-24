@@ -62,6 +62,19 @@ M.CFG = {
     LOG_EVERY    = 150,
     -- the parts' own options (each part's CFG; a typo is logged)
     AREAS = nil, THREATS = nil, WALL = nil, AIR = nil, ARMY = nil, CHECKLIST = nil, BUILD = nil,
+    -- user 2026-11-23 (the forward spine): the spine's blocks (slot_spine GRID) and the nano-column block are areas of their own (threats, walls, air),
+    -- and the threats are published per threat for the macro side's defence interrupts (bar_framework/defence_interrupts.lua)
+    SPINE_AREA   = false,     -- true: declare "spine" once slot_spine GRID has buildings (WG.Spine.MemberIDs)
+    NC_AREA      = false,     -- true: declare "nanocols" (WG.NanoCols.Members): its own walls are the block's dedicated force
+    FAR_AREA_R   = 2500,      -- their radius (round the members' centre)
+    AIR_NEAR_R   = 1800,      -- enemy air-to-ground this close to an area's centre is published for its AA interrupts
+    AIR_AGE_S    = 20,
+    -- FAR_AIR: a threat on the nano columns that the ground cannot reach in time (no free unit / lab exit gets there before it, and the walls do not
+    -- cover it) for FAR_HOLD_S -> mb.defence.farThreat (the spine swaps labs to air: slot_spine WantTemp) and FAR_AIR_FRAC of the air squad goes there
+    FAR_AIR      = false,
+    FAR_HOLD_S   = 15,
+    FAR_AIR_FRAC = 0.5,
+    FAR_WALL_POUNDERS = false,   -- true: the labs make the Pounders the spine's / nano columns' walls lack (lab_orders "defence:far_wall")
 }
 M.NIL_OPTIONS = { "AREAS", "THREATS", "WALL", "AIR", "ARMY", "CHECKLIST", "BUILD" }
 
@@ -92,7 +105,7 @@ function M.New(o)
     local function Areas() return areas end
     function AD.Declare(spec)
         local a = AR.New{ id = spec.id, R_MAX = spec.R_MAX, members = spec.members, anchor = spec.anchor, MM = MM, teamID = myTeamID,
-                          anchorPoint = spec.anchorPoint, axis = spec.axis, SIDE_R = spec.SIDE_R, wall = spec.wall,
+                          anchorPoint = spec.anchorPoint, axis = spec.axis, SIDE_R = spec.SIDE_R, wall = spec.wall, prefer = spec.prefer,
                           cfg = PartCfg(AR, "areas", C.AREAS, o.label) }
         areas[#areas + 1] = a
         Spring.Echo(string.format("[DEF] area %s declared (radius %d%s)", a.id, a.cfg.R_MAX, spec.members and ", own member list" or ", labs / eco / static builders"))
@@ -202,6 +215,27 @@ function M.New(o)
             st.proxy = nil
         end
         st.proxyKey = PB and PB.key or 0
+        -- the forward spine and the nano columns (user 2026-11-23): their own areas, preferred in a tie with main
+        local function Centroid(ids)
+            local sx, sz, n = 0, 0, 0
+            for _, uid in ipairs(ids or {}) do
+                local x, _, z = Spring.GetUnitPosition(uid)
+                if x then sx, sz, n = sx + x, sz + z, n + 1 end
+            end
+            if n == 0 then return nil end
+            return sx / n, sz / n
+        end
+        local function FarArea(key, id, list, wallSpec)
+            if st[key] or not list then return end
+            local ids = list()
+            if not ids or #ids == 0 then return end
+            st[key] = AD.Declare{ id = id, R_MAX = C.FAR_AREA_R, members = list, prefer = true, wall = wallSpec,
+                anchor = function() local x, z = Centroid(list()); if x then return x, z end; return MM.Home() end }
+        end
+        local SPm = WG and WG.Spine
+        if C.SPINE_AREA and SPm and SPm.MemberIDs and SPm.GCfg and SPm.GCfg() then FarArea("spineArea", "spine", SPm.MemberIDs) end
+        local NCm = WG and WG.NanoCols
+        if C.NC_AREA and NCm and NCm.Members then FarArea("ncArea", "nanocols", NCm.Members, { keep = true }) end
         for _, a in ipairs(areas) do a.Refresh(frame) end
         local dt = st.lastF and (frame - st.lastF) / 30 or 0
         st.lastF = frame
@@ -356,6 +390,20 @@ function M.New(o)
                 air.SetArea(uid, "proxy"); have, moved = have + 1, moved + 1
             end
             if moved > 0 then Spring.Echo(string.format("[DEF] %s air: %d unit(s) to the proxy (%d of %d there)", Clock(frame), moved, have, total)) end
+        elseif st.far and st.ncArea then
+            -- FAR_AIR: a raid on the nano columns the ground cannot reach in time: FAR_AIR_FRAC of the air squad goes there
+            local total, have, cands = 0, 0, {}
+            for uid, ow in pairs(units) do
+                total = total + 1
+                if ow.area == "nanocols" then have = have + 1 elseif not ow.threat then cands[#cands + 1] = uid end
+            end
+            local want = math.floor(C.FAR_AIR_FRAC * total + 0.5)
+            local moved = 0
+            for _, uid in ipairs(cands) do
+                if have >= want then break end
+                air.SetArea(uid, "nanocols"); have, moved = have + 1, moved + 1
+            end
+            if moved > 0 then Spring.Echo(string.format("[DEF] %s air: %d unit(s) to the nano columns (far raid; %d of %d there)", Clock(frame), moved, have, total)) end
         else
             for uid, ow in pairs(units) do if ow.area then air.SetArea(uid, nil) end end
         end
@@ -450,7 +498,47 @@ function M.New(o)
         if covered then st.coverSince = st.coverSince or frame else st.coverSince = nil end
         local borrowed = 0
         for _, r in pairs(responding) do if r.def then borrowed = borrowed + 1 end end
+        -- per threat (defence_interrupts on the macro side): where it goes, when it arrives, what it needs and what reaches it in time
+        local list = {}
+        for _, t in ipairs(threats) do
+            list[#list + 1] = { id = t.id, x = t.x, z = t.z, v = t.v, n = t.n, need = t.need, built = t.built or t.have or 0, t = t.tThreat,
+                                ex = t.ex, ez = t.ez, dEco = t.dEco, area = t.area and t.area.id or nil, heavy = t.heavy, vx = t.vx, vz = t.vz }
+        end
+        -- enemy air that can hit the ground near each area (its AA interrupts)
+        local airs = {}
+        if EI and EI.AirGroundNear then
+            for _, a in ipairs(areas) do
+                if a.N() > 0 then
+                    local cx, cz = a.Centre()
+                    local r = (a.Radius() or 0) + C.AIR_NEAR_R
+                    local v = EI.AirGroundNear(frame, cx, cz, r, C.AIR_AGE_S * 30) or 0
+                    if v > 0 then
+                        local nx, nz = cx, cz
+                        if EI.AirGroundNearest then local ax, az = EI.AirGroundNearest(frame, cx, cz, r, C.AIR_AGE_S * 30); if ax then nx, nz = ax, az end end
+                        airs[#airs + 1] = { area = a.id, x = nx, z = nz, cx = cx, cz = cz, value = v }
+                    end
+                end
+            end
+        end
+        -- FAR_AIR: a threat on the nano columns the ground cannot reach in time
+        local far = nil
+        if C.FAR_AIR and st.ncArea then
+            for _, t in ipairs(threats) do
+                if t.area == st.ncArea and (t.built or 0) < t.need then
+                    local tLab = math.huge
+                    for _, l in ipairs(st.labs) do tLab = math.min(tLab, Dist(l.x, l.z, t.ex, t.ez) / C.REINF_SPEED) end
+                    if t.slack < 0 and tLab > t.tThreat and (not far or t.v > far.value) then far = { x = t.ex, z = t.ez, value = t.v, id = t.id } end
+                end
+            end
+        end
+        if far then st.farSince = st.farSince or frame else st.farSince = nil end
+        st.far = (far and frame - st.farSince >= C.FAR_HOLD_S * 30) and far or nil
+        if st.far and not st.farLogged then
+            Spring.Echo(string.format("[DEF] %s FAR raid on the nano columns: #%d value %.0f at %d,%d -- the ground is late; air answers", Clock(frame), st.far.id, st.far.value, st.far.x, st.far.z))
+        end
+        st.farLogged = st.far ~= nil
         st.def = { frame = frame, margin = margin, needUnits = needUnits, covered = covered, coverS = st.coverSince and (frame - st.coverSince) / 30 or 0,
+                   list = list, airs = airs, farThreat = st.far,
                    threats = #threats, borrowed = borrowed, handedBack = st.back, raided = st.raided, walls = wall.Summary(), air = air.Count(),
                    checklist = CL.Rows(), homeAAWant = CL.HomeAAWant(),
                    proxy = st.proxy and { margin = pMargin, threats = pThreats, value = pValue, wallShort = (function()
@@ -461,6 +549,20 @@ function M.New(o)
         -- the labs: the walls' Tzars, the base AA the checklist asks for
         local LO = WG and WG.LabOrders
         if LO then
+            -- the far areas' walls (spine, nano columns: user 2026-11-23, game 4 -- the nano columns' 4 walls had 0 Pounders, every one went to main,
+            -- and a raid of 14 killed the commander hiding there): the labs make the Pounders those walls still lack
+            if C.FAR_WALL_POUNDERS then
+                local function Short(a)
+                    local n = 0
+                    if a then for _, w in ipairs(wall.Walls(a.id)) do n = n + math.max(0, (w.want or 0) - #(w.units or {})) end end
+                    return n
+                end
+                local short = Short(st.ncArea) + Short(st.spineArea)
+                if short > 0 then
+                    LO.Request("defence:far_wall", { picks = { ROLES.Get("pounder") }, tier = "normal", require = false,
+                        n = function() return Short(st.ncArea) + Short(st.spineArea) end })
+                end
+            end
             local room = wall.TzarRoom()
             if room > 0 then
                 LO.Request("defence:wall_tzar", { picks = { ROLES.Get("heavy_t2_veh") }, tier = C.TZAR_TIER, n = function() return wall.TzarRoom() end })

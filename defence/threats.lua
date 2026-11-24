@@ -192,7 +192,8 @@ function M.New(o)
                 local ex, ez, d
                 if moving then ex, ez, d = a.NearestInCone(t.x, t.z, t.vx, t.vz, C.CONE_COS) end
                 if not ex then ex, ez, d = a.NearestInCone(t.x, t.z, 0, 0, -2) end
-                if ex and (not best or d < best.d) then best = { a = a, ex = ex, ez = ez, d = d } end
+                -- (a tie -- one building in two areas, the main base and the forward spine / nano columns -- goes to the area that prefers it)
+                if ex and (not best or d < best.d or (d == best.d and a.prefer and not (best.a and best.a.prefer))) then best = { a = a, ex = ex, ez = ez, d = d } end
             end
         end
         if not best then

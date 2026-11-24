@@ -747,6 +747,23 @@ function M.Install(X)
                      count = { mexT1 = 0, windT1 = 0, gap = 0 }, labsPlanned = 0, t2 = false, ecoUnits = 0, added = 0,
                      nanoRowsBuilt = 0, startFrame = frame, nanos = {}, nanoN = 0, parked = {}, focus = {}, reclaiming = {}, parkTarget = 0, helpers = {}, ferryRows = {} }
         T.nc = nc
+        -- WG.NanoCols (2026-11-23): area_defence's "nanocols" area (NC_AREA) and the defence interrupts read the block's members and strip
+        if T.WG then
+            T.WG.NanoCols = {
+                Members = function()
+                    local out = {}
+                    for uid in pairs(nc.nanos) do if Spring.GetUnitDefID(uid) then out[#out + 1] = uid end end
+                    table.sort(out)
+                    return out
+                end,
+                OnStrip = function(x, z, pad)
+                    local c = (x - L.ox) * L.vx + (z - L.oz) * L.vz
+                    return c >= -(pad or 0) and c <= L.width + (pad or 0)
+                end,
+                -- the strip's frame: origin, the rows' axis (u), across it (v, 0 .. width)
+                Axes = function() return L.ox, L.oz, L.ux, L.uz, L.vx, L.vz, L.width end,
+            }
+        end
         if X.NcLiftApi then X.NcLiftApi(T, nc) end      -- nc.LiftPick / nc.Forget (the metal sink's air lift, nanos.lua)
         local mid = L.width / 2
         local function Add(kind, col, cc)

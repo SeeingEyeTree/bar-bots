@@ -36,7 +36,7 @@ function M.New(o)
     if o.R_MAX then C.R_MAX = o.R_MAX end
     if o.SIDE_R then C.SIDE_R = o.SIDE_R end
     local MM = o.MM
-    local a = { id = o.id or "main", cfg = C, wall = o.wall }
+    local a = { id = o.id or "main", cfg = C, wall = o.wall, prefer = o.prefer }   -- prefer: wins a tie with another area (a member of both)
     local pts, n, cx, cz, r = {}, 0, nil, nil, 0
     local cache = {}
     local refreshF = -1e9

@@ -1010,6 +1010,30 @@ local function SpineGeo(T, dbx, behind)
     return { geo = geo, baseX = baseX, baseZ = baseZ }
 end
 
+-- GRID pull point: the value-weighted centre of our attacking groups (army_groups' records: where the army is fighting), remembered for
+-- memS seconds after they last stood; nil when none (slot_spine then heads for the enemy's build power).
+local function SpinePullPoint(T, memS)
+    local AG = T.WG and T.WG.ArmyGroups
+    local sx, sz, w = 0, 0, 0
+    for _, r in ipairs((AG and AG.Groups and AG.Groups()) or {}) do
+        if r.id ~= 0 and r.cx and (r.value or 0) > 0 then sx, sz, w = sx + r.cx * r.value, sz + r.cz * r.value, w + r.value end
+    end
+    if w > 0 then T.spinePull = { x = sx / w, z = sz / w, frame = T.frame or 0 } end
+    local p = T.spinePull
+    if p and (T.frame or 0) - p.frame <= (memS or 60) * 30 then return p.x, p.z end
+    return nil
+end
+
+-- Is world point (x, z) on the nano-column block's strip (its width + pad, along any row)?
+local function OnNanoCols(T, x, z, pad)
+    local nc = T.nc
+    local L = nc and not nc.off and nc.L
+    if not L then return false end
+    local rx, rz = x - L.ox, z - L.oz
+    local c = rx * L.vx + rz * L.vz
+    return c >= -(pad or 0) and c <= L.width + (pad or 0)
+end
+
 -- The host environment of a slot_spine instance (the first spine, and the second one: line_transition/spine2.lua).
 local function SpineEnv(T, g)
     return {
@@ -1036,6 +1060,40 @@ local function SpineEnv(T, g)
         Safe            = function(x, z, r) return not ThreatNear(T, x, z, r) end,    -- slot_spine REBUILD_NANOS
         MexGridsReady   = function() return SpineMexGridsReady(T) end,
         GroundArmyValue = function() return SpineGroundArmyValue(T) end,
+        -- slot_spine GRID (the forward spine, 2026-11-23): where home and the enemy are, what pulls the growth, ground it must keep off
+        Home        = function()
+            local mb = T.WG and T.WG.MetalBot
+            if mb and mb.homeX then return mb.homeX, mb.homeZ end
+            return nil
+        end,
+        Foe         = function()                 -- the enemy's build power when known, else its base
+            local mb = T.WG and T.WG.MetalBot
+            if mb and mb.enemyBP and mb.enemyBP.x then return mb.enemyBP.x, mb.enemyBP.z end
+            if mb and mb.foeX then return mb.foeX, mb.foeZ end
+            return nil
+        end,
+        PullPoint   = function(memS) return SpinePullPoint(T, memS) end,
+        -- slot_spine PARK_FRONT: where units are needed now -- a raid at home we are defending (mb.raid's groups, value-weighted), else the
+        -- front our attacking groups fight at, else the enemy's build power
+        ReinforcePoint = function()
+            local mb = T.WG and T.WG.MetalBot
+            local f = T.frame or 0
+            local r = mb and mb.raid
+            if r and r.frame and f - r.frame <= 300 and r.groups and #r.groups > 0 then
+                local sx, sz, w = 0, 0, 0
+                for _, g in ipairs(r.groups) do
+                    local v = math.max(1, g.value or 1)
+                    if g.x then sx, sz, w = sx + g.x * v, sz + g.z * v, w + v end
+                end
+                if w > 0 then return sx / w, sz / w, "raid at home" end
+            end
+            local px, pz = SpinePullPoint(T, 60)
+            if px then return px, pz, "front" end
+            if mb and mb.enemyBP and mb.enemyBP.x then return mb.enemyBP.x, mb.enemyBP.z, "enemy" end
+            return nil
+        end,
+        GridCellOK  = function(x, z) return not OnNanoCols(T, x, z, 336) end,
+        OnGridCell  = function(x, z) T.spineBoxes = T.spineBoxes or {}; T.spineBoxes[#T.spineBoxes + 1] = { x = x, z = z } end,
     }
 end
 X.SpineGeo, X.SpineEnv = SpineGeo, SpineEnv
@@ -1063,6 +1121,10 @@ StartSpine = function(T, frame)
     -- see the widget environment's globals (a bare WG was nil in the real game and killed this function here).
     if T.WG then CH.Publish(T.WG, "Spine", SPINE) end
     SPINE.Start(frame, { deferOpen = true })
+    if SPINE.GridPlan and SPINE.GCfg and SPINE.GCfg() then
+        -- GRID: the lattice's first rows straight on (blocks add their own box as they open, env.OnGridCell) instead of the stacked cells
+        T.spineBoxes = SPINE.GridPlan(6)
+    end
     if T.CFG.VP2 and SPINE.SetOpenAfter then SPINE.SetOpenAfter(math.huge) end      -- the first block waits for the second vehicle lab (UpdateSpineOpen)
     T.spineOn = true
     -- the spine's ground cons are a broker pool (C2): the sink / the line decoy labs borrow them through CB.TakeAny and give them back by owner

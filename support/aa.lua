@@ -18,7 +18,7 @@ local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
 
 local M = { name = "aa", ADOPT_OWNS = true, REJECT_POOL = true }
 M.CFG = { N = 6, BEHIND = 300, SPREAD = 60, MOVE = false, PICKS = { "aa_flak_truck", "aa_t1_veh" }, IN_ARTY = 100, TARGET_FRAC = 1.1, LIFT_DIST = 2500,
-          HOME_R = 1500, LIFT_PRIO = 8, LEAD_S = 3,
+          HOME_R = 1500, LIFT_PRIO = 8, LEAD_S = 3, per_air = false, n_min = 2,   -- per_air: size the when_air element to the air it answers (Gate)
           -- CHASE_R (2026-11-22, KPF 9; MOVE mode only): enemy air that can hit the ground (bombers, gunships; seen in the last CHASE_AGE frames)
           -- within CHASE_R of the element's post pulls the post toward it, at most CHASE_MAX, so the AA gets in range instead of waiting for it.
           -- false = off (the old rule: the AA only shoots what comes into range of its post).
@@ -55,6 +55,13 @@ function M.Gate(c, ctx)
     if not c.when_air then return true end
     if not air then return false end
     c.n = (T2Plant() and c.n_t2) or c.n_t1 or c.n
+    -- per_air (user 2026-11-23, game 3: 536 metal of enemy air near a raid at 7:09 made the element want 12 Lashers a group -- 39 Lashers by 9:00,
+    -- "Lashers are not very good at anything"): the element is sized to the air it answers, per_air x its value in AA metal, at least n_min
+    if c.per_air and ra.near then
+        local d = UnitDefNames[(T2Plant() and ROLES.Get("aa_flak_truck")) or ROLES.Get("aa_t1_veh")]
+        local cost = (d and d.metalCost) or 155
+        c.n = math.max(c.n_min or 2, math.min(c.n, math.ceil(c.per_air * ra.near / cost)))
+    end
     return true
 end
 

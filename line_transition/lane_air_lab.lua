@@ -96,6 +96,12 @@ function M.Install(X)
         local SP = T.spineOn and T.spineMod
         if not (SP and SP.ConWanted and SP.AdoptCon) or S.given >= (C.LANE_CON_TO_SPINE or 0) then return end
         local wanted = SP.ConWanted()
+        -- (the forward spine, slot_spine GRID: also when it just wants builders -- floating metal, a job with none: any done line con that can
+        -- place its vehicle plant / nanos)
+        if not next(wanted) and SP.WantsBuilders and SP.WantsBuilders() then
+            wanted = {}
+            for _, n in ipairs({ ROLES.Get("lab_t1_veh"), ROLES.Get("nano") }) do local d = UnitDefNames[n]; if d then wanted[d.id] = true end end
+        end
         if not next(wanted) then return end
         local busy = {}
         for _, L in ipairs(S.labs) do if (L.pending or 0) > 0 then busy[L.conID] = true end end

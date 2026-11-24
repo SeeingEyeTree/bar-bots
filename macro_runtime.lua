@@ -108,6 +108,7 @@ M.DEFAULTS = {
     -- cloaks only while an enemy is within CMDR_HIDE_CLOAK_R (100 E/s standing), and keeps evading.  Until the block is placed CMDR_TO_SPINE still runs.
     -- Falls back to commander_guard's own safe spot (behind the base) when there is no block.  false = off.
     CMDR_HIDE           = false,
+    CMDR_HIDE_AT        = "nc",      -- user 2026-11-23: "spine" = the hiding spot is just behind the spine's rearmost block (better defended), not the nano columns
     TICK_PHASE          = 0,         -- (2026-11-22, KPF 20) frames the 10-frame tick runs after frame % 10 == 0 (0 = the old timing; CORE_v4 3)
     CMDR_HIDE_CLOAK_R   = 1400,
     LINE_CONS_HIGH      = false,     -- user 2026-11-08: the line's cons build at HIGH builder priority (BAR GameCMD.PRIORITY; every builder but the commander is low), so the line eco gets first dibs on metal over the spine nanos
@@ -133,6 +134,9 @@ M.DEFAULTS = {
     -- CAP_MODE (user 2026-11-08; false = off, a table = bar_framework/cap_mode.lua's options): at the unit cap, T1 eco is reclaimed (self-destructed where
     -- no nano reaches) so FREE slots stay open for Dragons and the proxy; WG.CapMode tells the unit side (cull + attack) and the labs (the whitelist).
     CAP_MODE            = false,
+    -- DEFENCE_INTERRUPTS (user 2026-11-23; false = off, a table = bar_framework/defence_interrupts.lua's options): standby cons drop Twin Guards / Viper
+    -- pop-ups / AA at the forward spine and the nano columns when the units cannot hold a raid there (needs the unit side's AREA_DEFENCE threat list)
+    DEFENCE_INTERRUPTS  = false,
     -- Units the stances do not build but still want controlled (stance `extras`, added to every stance when SINK is on): the sink unit waits
     -- at the sink lab and raids in waves (behaviors/dragon_raid.lua, dragon_defend.lua).
     SINK_EXTRAS         = { { n = ROLES.Get("sink_unit"), behaviors = { "dragon_raid", "dragon_defend" }, cfg = { dragon_raid = { wave = 50 } } } },
@@ -645,10 +649,28 @@ end
 -- crew is suspended meanwhile and takes it back when the area is quiet) and cloaks it whenever energy allows.
 -- CMDR_HIDE: the hiding spot -- just outside the nano-column block's long side farthest from the enemy, within nano reach (nil until the block is placed)
 local function CommanderHideSpot()
+    if TS.hideX then return TS.hideX, TS.hideZ end
+    if CFG.CMDR_HIDE_AT == "spine" then
+        -- behind the spine's rearmost block (away from the enemy), within its nanos' reach; nil until a block stands
+        local SP = (WG and WG.Spine) or SPINE
+        local geo, blocks
+        if SP and SP.Front then geo, blocks = SP.Front() end
+        if not (geo and blocks and #blocks > 0) then return nil end
+        local best, bu
+        for _, b in ipairs(blocks) do
+            local u = b.x * geo.dx + b.z * geo.dz
+            if not bu or u < bu then best, bu = b, u end
+        end
+        local x, z = best.x - geo.dx * 260, best.z - geo.dz * 260
+        local mx, mz = Game.mapSizeX or 12288, Game.mapSizeZ or 12288
+        x, z = math.max(300, math.min(mx - 300, x)), math.max(300, math.min(mz - 300, z))
+        TS.hideX, TS.hideZ = x, z
+        Spring.Echo(string.format("[LN] commander hiding spot: behind the spine at (%d, %d)", x, z))
+        return x, z
+    end
     local nc = trans and trans.nc
     local L = nc and nc.L
     if not L then return nil end
-    if TS.hideX then return TS.hideX, TS.hideZ end
     local mb = WG and WG.MetalBot or {}
     local fx, fz = mb.foeX, mb.foeZ
     -- the two long sides at the origin row (the fronts grow along a, so the ends are not free for long)
@@ -680,6 +702,7 @@ local function UpdateCommanderSafety(frame, res)
         -- no block (nano cols off or no room): commander_guard's own spot behind the base; a block still being placed: wait (CMDR_TO_SPINE meanwhile)
         local ncOn = trans and trans.CFG and trans.CFG.NANO_COLS
         local noBlock = not ncOn or (trans.nc ~= nil and trans.nc.off == true)
+        if CFG.CMDR_HIDE_AT == "spine" then noBlock = false end           -- (waits for the spine's first block instead)
         if hx or noBlock then retire = true end
     end
     local state = CG.Update(frame, commanderID, res, {
@@ -975,6 +998,16 @@ function widget:Initialize()
             Spring.Echo("[CAP] ERROR loading cap_mode: " .. tostring(rC))
         end
     end
+    if CFG.DEFENCE_INTERRUPTS then
+        local okI, rI = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/defence_interrupts.lua")
+        if okI and rI then
+            TS.DI = rI
+            TS.DI.Init{ cfg = type(CFG.DEFENCE_INTERRUPTS) == "table" and CFG.DEFENCE_INTERRUPTS or nil, teamID = myTeamID, WG = WG, Clock = Clock,
+                        trans = function() return trans end }
+        else
+            Spring.Echo("[DINT] ERROR loading defence_interrupts: " .. tostring(rI))
+        end
+    end
     if CFG.HOME_DEFENCE then
         local okH, rH = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/home_defence.lua")
         local okQ2, rQ2 = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/unit_query.lua")
@@ -1014,6 +1047,7 @@ function widget:UnitCreated(unitID, unitDefID, teamID, builderID)
     if crew then LC.OnUnitCreated(crew, unitID, unitDefID, builderID) end
     if MS then MS.OnCreated(unitID, unitDefID, builderID, currentFrame) end
     if TS.PX then TS.PX.OnCreated(unitID, unitDefID, builderID, currentFrame) end
+    if TS.DI then TS.DI.OnCreated(unitID, unitDefID, builderID) end
     if trans then LT.OnUnitCreated(trans, unitID, unitDefID, builderID) end
     local d = UnitDefs[unitDefID]
     if not d then return end
@@ -1038,6 +1072,7 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
     if teamID ~= myTeamID then return end
     if MS then MS.OnFinished(unitID, currentFrame) end
     if TS.PX then TS.PX.OnFinished(unitID, currentFrame) end
+    if TS.DI then TS.DI.OnFinished(unitID) end
     if IsCommander(unitDefID) and not commanderID then
         commanderID = unitID
         StartBuildOrder()
@@ -1081,6 +1116,7 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDef
     if teamID ~= myTeamID then return end
     if MS then MS.OnDestroyed(unitID, attackerID, attackerDefID, currentFrame) end
     if TS.PX then TS.PX.OnDestroyed(unitID, currentFrame, attackerDefID) end
+    if TS.DI then TS.DI.OnDestroyed(unitID, attackerID) end
     if distState then BP_PLACER.OnUnitDestroyed(distState, unitID) end
     if crew then LC.OnUnitDestroyed(crew, unitID) end
     if trans then LT.OnUnitDestroyed(trans, unitID, CFG.SINK and attackerID or nil) end   -- the killer reaches the spine only with the sink on (as DRAGON_ECO)
@@ -1144,6 +1180,7 @@ function widget:GameFrame(frame)
     if MS then S("sink", MS.Update, frame, res) end
     if TS.PX then S("proxy", TS.PX.Update, frame) end
     if TS.CAP then S("cap_mode", TS.CAP.Update, frame) end
+    if TS.DI then S("defence_interrupts", TS.DI.Update, frame, res) end
     if DC then S("defense_crew", DC.Update, frame, WG and WG.MetalBot) end
     if frame % CFG.LOG_EVERY == 0 then
         S("status", function()
