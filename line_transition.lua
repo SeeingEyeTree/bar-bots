@@ -1094,6 +1094,14 @@ local function SpineEnv(T, g)
             return nil
         end,
         GridCellOK  = function(x, z) return not OnNanoCols(T, x, z, 336) end,
+        -- slot_spine GRID LEAP (2026-11-24): fly a spine nano to (x, z) with the unit side's air lift (WG.AirLift); false when there is none
+        Lift        = function(uid, x, z, key)
+            local L = T.WG and T.WG.AirLift
+            if not (L and L.Request) then return false end
+            L.Request(uid, x, z, 10, key)
+            return true
+        end,
+        LiftBusy    = function(uid) local L = T.WG and T.WG.AirLift; return L and L.Busy and L.Busy(uid) or false end,
         OnGridCell  = function(x, z) T.spineBoxes = T.spineBoxes or {}; T.spineBoxes[#T.spineBoxes + 1] = { x = x, z = z } end,
     }
 end

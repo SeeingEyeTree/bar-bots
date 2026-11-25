@@ -11,6 +11,11 @@
 --       aaFirst               enemy AA (dedicated AA, + aaNames) before anything else (user 2026-11-08: "I saw them target gators before lasher")
 --       stunCheck             a target is stunned when Spring.GetUnitIsStunned says so or its EMP (paralyze damage) is at its max health
 --       spares(uid)           a unit left with no target -- every target stunned and kept by one Shuriken -- is handed back through this
+--       keepR                 (2026-11-24, user after the Blitz mirror: "they will stun units and then pull off of them before they are killed ... not
+--                             leaving one shuriken to keep units stunned"): a stunner's own target stays a target while it is within keepR of the
+--                             pack's spot, even outside R (the pack moving on dropped it, its keeper left, the unit woke up)
+--       holdFrac              ... and a unit stunned a moment ago counts as stunned (one keeper) while its EMP is >= holdFrac x its health (the
+--                             need flipping 1 -> 2-6 -> 1 as the bar flickered round 100% sent stunners back and forth)
 
 local M = {}
 
@@ -124,7 +129,20 @@ function M.New(o)
         -- a raid group's own spot: the pack looks for targets there, not at the middle of packs on different sides
         if cx then sx, sz = cx, cz end
         local targets, byId = {}, {}
-        for _, eid in ipairs(spGetUnitsInCylinder(sx, sz, P.R) or {}) do
+        local scan = spGetUnitsInCylinder(sx, sz, P.R) or {}
+        if opts.keepR then                                    -- the stunners' own targets, a little further out (keepR)
+            local seen = {}
+            for _, eid in ipairs(scan) do seen[eid] = true end
+            for _, uid in ipairs(ids) do
+                local eid = stunTarget[uid]
+                if eid and not seen[eid] then
+                    local ex, _, ez = spGetUnitPosition(eid)
+                    if ex and (ex - sx) ^ 2 + (ez - sz) ^ 2 <= opts.keepR * opts.keepR then scan[#scan + 1] = eid; seen[eid] = true end
+                end
+            end
+        end
+        P.stunSeen = P.stunSeen or {}
+        for _, eid in ipairs(scan) do
             local defID = spGetUnitDefID(eid)
             if defID and spGetUnitAllyTeam(eid) ~= myAllyID and UQ.is_mobile(defID) then
                 local hp, mhp, para = spGetUnitHealth(eid)
@@ -135,6 +153,10 @@ function M.New(o)
                     if P.STUNS and opts.stunCheck then
                         stunned = (Spring.GetUnitIsStunned and Spring.GetUnitIsStunned(eid)) or (para or 0) >= mhp
                         stunned = stunned and true or false
+                    end
+                    if P.STUNS and opts.holdFrac then              -- hysteresis: stunned a moment ago and the bar still high = still stunned
+                        if stunned then P.stunSeen[eid] = frame
+                        elseif P.stunSeen[eid] and frame - P.stunSeen[eid] <= 150 and (para or 0) >= opts.holdFrac * mhp then stunned = true end
                     end
                     local aa = opts.aaFirst and ((UQ.is_dedicated_aa and UQ.is_dedicated_aa(defID)) or (opts.aaNames and opts.aaNames[ud.name])) and true or false
                     local t = { id = eid, stunned = stunned, mhp = mhp, v = v, have = {}, r = rank and rank(eid) or nil, aa = aa }

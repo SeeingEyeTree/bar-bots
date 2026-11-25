@@ -54,7 +54,27 @@ local LB = {}
 -- PENDING_FIRST (2026-11-01, CORE_v4): an "ahead" want on a busy queue is not asked for a pick while the lab's pending gate is shut.
 -- Without it the pick ran first (its bookkeeping: room, budget, lastOrder) and the broker then dropped the unit, so group-support
 -- counted orders that were never given and stopped ordering flak trucks.  Off by default: other bots' order streams stay as they were.
-LB.CFG = { ORDER_GRACE = 120, PENDING_TIMEOUT = 600, LOG_EVERY = 3600, PENDING_FIRST = false }
+-- UNIT_ALLOW (nil = off; 2026-11-23, CORE_T1G "T1 units only"): { unitname = true, ... } -- a COMBAT unit (mobile, armed, not a builder or a
+-- factory) whose name is not in the set is never ordered: the want's pick is treated as nil and the next want is tried (once-per-name
+-- "[LabCtrl] UNIT_ALLOW" row).  Cons, scouts without weapons, transports, rez bots are not combat units and always pass.
+LB.CFG = { ORDER_GRACE = 120, PENDING_TIMEOUT = 600, LOG_EVERY = 3600, PENDING_FIRST = false, UNIT_ALLOW = nil }
+
+local allowMemo = {}
+-- true when lb's UNIT_ALLOW lets defID through
+local function Allowed(lb, defID)
+    local allow = lb.cfg.UNIT_ALLOW
+    if not allow or not defID then return true end
+    local m = allowMemo[defID]
+    if m == nil then
+        local d = UnitDefs and UnitDefs[defID]
+        local combat = d and (d.speed or 0) > 0 and d.weapons and #d.weapons > 0 and not d.isBuilder and not d.isFactory
+        m = (not combat) or (allow[d.name] == true)
+        allowMemo[defID] = m
+        if not m then lb.echo("[LabCtrl] UNIT_ALLOW: " .. tostring(d.name) .. " is not an allowed combat unit, never ordered") end
+    end
+    return m
+end
+LB.Allowed = Allowed
 
 local CMD_OPT_ALT, CMD_OPT_CTRL, CMD_OPT_INTERNAL = 128, 64, 8
 
@@ -198,6 +218,7 @@ function LB.Service(lb, lab, frame)
         if not gated and not (last and frame - last < grace) and (not w.applies or w.applies(lab))
            and ((w.mode ~= "topup" and w.mode ~= "flush") or flush or len < DepthOf(lb, w, lab)) then
             local defID, why = w.pick(lab, frame, flush and 1 or len + 1)
+            if defID and not Allowed(lb, defID) then defID = nil end
             if defID and flush then
                 -- clear the queue (the unit in progress too), then fill it from slot 1
                 lb.clear(id)
@@ -228,7 +249,7 @@ function LB.Service(lb, lab, frame)
                 LB.Announce(lb, w, defID, lab, label, "tail", frame, n)
                 for slot = len + 2, depth do
                     local more = w.pick(lab, frame, slot)
-                    if not more then break end
+                    if not more or not Allowed(lb, more) then break end
                     n = n + 1
                     Give(lb, more, lab, "tail", frame)
                     Record(lb, w, more, lab, "tail", frame, n)
@@ -252,6 +273,7 @@ end
 -- An order from outside the wants (the macro's cons for the air lab).  opts.ahead: insert ahead of a busy queue.
 function LB.Order(lb, labID, defID, frame, opts)
     opts = opts or {}
+    if not Allowed(lb, defID) then return end
     local lab = { id = labID, defID = Spring.GetUnitDefID and Spring.GetUnitDefID(labID), nOrdered = 0 }
     local w = lb.byName.external
     if not w then w = { name = "external", prio = 0, pick = function() end, mode = "ahead", seq = 0, log = false }; lb.byName.external = w; lb.stats.external = 0 end

@@ -192,6 +192,29 @@ M.GRID_DEFAULTS = {
     BUILD_HELP_LAB = 24,    -- ... and each T2 / T3 lab frame
     EARLY_BLOCKS  = 3,      -- user 2026-11-23 (game 3: 2 spine nanos at 7:00, the stacked spine had 10): the first blocks open together
     REACH_NANOS   = { t1 = 8, t2 = 32, t3 = 60 },   -- nanos that reach a lab of each tier (its block / lane / quad, with fill): caps what it absorbs (M.Counts)
+    -- LEAP (2026-11-24, user: "give the spine labs the ability to leap frog.  You can open a new grid that is closer to target by 2 grids, instead
+    -- of one directly next to existing ones.  You can just air trans 2 nanos to help build the first few leapfrogged grids out ... Only do the
+    -- leap frogging if it is really far like more than 4k elmos and safe"): while a complete front row stands more than LEAP_DIST from the pull
+    -- point, the next block may open LEAP_CELLS rows ahead of it (safe: no threat within LEAP_SAFE_R; up to LEAP_MAX_FRAC of home -> enemy), and
+    -- ahead of every other candidate.  The first LEAP_LIFT_BLOCKS leap blocks get LEAP_LIFT_NANOS of the spine's rearmost nanos flown in
+    -- (env.Lift: the unit side's air_lift) to help build them.  false = adjacent cells only (as before).
+    -- SHORT_GROW (2026-11-24, user: "The problem is how fast the spine expands ... You just need way more nanos and labs"; game I1: 32 spine
+    -- nanos stood at 12:40 for a need of 50, the army got 20-25% of the spend from 12:00 at an army share of 0.6-0.7): while the nanos the
+    -- spend needs exceed the released ones by more than MARGIN (from frame FROM), the lattice grows as if metal floated -- a block every
+    -- FLOAT_GAP_S, PARALLEL blocks at once, FLOAT_CONS spine cons (and no CON_CAP).  false = off (growth only for a lab or a float).
+    --   { MARGIN = 4, FROM = 6 * 60 * 30, AHEAD = 1.5 }
+    --   AHEAD (game vs DRAGON_ECO 2026-11-24: the lab plan asked 12-24 labs, 6-9 stood 10:40-14:40 -- the labs come ~2 min behind an income that
+    --   doubles every 2-3 min): from FROM, labs and nanos are planned for AHEAD x the spend (nil = 1).
+    SHORT_GROW    = false,
+    LEAP          = false,
+    LEAP_DIST     = 4000,
+    LEAP_CELLS    = 2,
+    LEAP_SAFE_R   = 1500,
+    LEAP_MAX_FRAC = 0.55,
+    LEAP_LIFT_BLOCKS = 3,
+    LEAP_LIFT_NANOS  = 2,
+    LEAP_MIN_BLOCKS  = 4,          -- no leap before this many blocks stand (never in the opening: game C1 2026-11-24, the 3rd opening block leaped
+    LEAP_FROM        = 7 * 60 * 30, -- out of the line nanos' reach and the first army came ~1 min late) nor before this frame
 }
 
 local S = nil
@@ -638,7 +661,7 @@ end
 -- all, counting residents and every kind of order (AdoptLab quotas, a job's wanted con, block residents).  A lost con is replaced (the count drops).
 ConCapReached = function()
     local K = Cfg()
-    if S.gridFloat then
+    if S.gridFloat or S.gridShort then
         local n = 0
         for uid in pairs(S.cons) do if Alive(uid) then n = n + 1 end end
         return n + math.max(0, S.conOrders - S.conOut) >= GCfg().FLOAT_CONS + 1
@@ -786,7 +809,7 @@ local function PullPoint()
 end
 
 -- Can block (i, j) open?  Returns its world centre, or nil and why.
-local function GridCellOK(i, j)
+local function GridCellOK(i, j, maxFrac)
     local G, env = GCfg(), S.env
     if i < 0 or j < -G.SIDE or j > G.COLS - 1 + G.SIDE then return nil, "range" end
     local key = i .. ":" .. j
@@ -800,7 +823,7 @@ local function GridCellOK(i, j)
     if env.Foe then
         local fx, fz = env.Foe()
         local hx, hz = GridHome()
-        if fx and hx and math.sqrt(Dist2(x, z, hx, hz)) > G.MAX_FRAC * math.sqrt(Dist2(fx, fz, hx, hz)) then return nil, "too far" end
+        if fx and hx and math.sqrt(Dist2(x, z, hx, hz)) > (maxFrac or G.MAX_FRAC) * math.sqrt(Dist2(fx, fz, hx, hz)) then return nil, "too far" end
     end
     if env.Safe and not env.Safe(x, z, G.SAFE_R) then return nil, "threat" end
     if Spring.TestBuildOrder then
@@ -850,6 +873,25 @@ local function GridPickCell()
         for j = 0, G.COLS - 1 do Try(0, j) end
     else
         for _, b in ipairs(S.blocks) do Try(b.gi + 1, b.gj); Try(b.gi - 1, b.gj); Try(b.gi, b.gj + 1); Try(b.gi, b.gj - 1) end
+        -- LEAP: a complete front row far from the pull point -> a cell LEAP_CELLS rows ahead of each of its blocks, tried first
+        if G.LEAP then
+            local fi, inFront = nil, 0
+            for _, b in ipairs(S.blocks) do if b.gi and (not fi or b.gi > fi) then fi = b.gi end end
+            for _, b in ipairs(S.blocks) do if b.gi == fi then inFront = inFront + 1 end end
+            if fi and inFront >= G.COLS and #S.blocks >= math.max(G.LEAP_MIN_BLOCKS, G.EARLY_BLOCKS or 0) and S.frame >= G.LEAP_FROM then
+                for _, b in ipairs(S.blocks) do
+                    if b.gi == fi and math.sqrt(Dist2(b.ax, b.az, px, pz)) > G.LEAP_DIST then
+                        local i, j = fi + G.LEAP_CELLS, b.gj
+                        local k = i .. ":" .. j
+                        if not seen[k] and not S.cells[k] then
+                            seen[k] = true
+                            local x, z = SG.ToWorld(S.grid, SG.BlockUV(S.grid, i, j))
+                            cand[#cand + 1] = { i = i, j = j, tier = -1, score = math.sqrt(Dist2(x, z, px, pz)), leap = true }
+                        end
+                    end
+                end
+            end
+        end
     end
     table.sort(cand, function(a, b)
         if a.tier ~= b.tier then return a.tier < b.tier end
@@ -859,7 +901,8 @@ local function GridPickCell()
     end)
     local fails = {}
     for _, c in ipairs(cand) do
-        local x, z = GridCellOK(c.i, c.j)
+        local x, z = GridCellOK(c.i, c.j, c.leap and G.LEAP_MAX_FRAC or nil)
+        if x and c.leap and S.env.Safe and not S.env.Safe(x, z, G.LEAP_SAFE_R) then x, z = nil, "leap: threat" end
         if x then
             c.x, c.z, c.why = x, z, why
             return c
@@ -1093,7 +1136,31 @@ local function OpenBlock()
         S.cells[cell.i .. ":" .. cell.j] = block
         GridAddSlots(block)
         if env.OnGridCell then env.OnGridCell(ax, az) end
-        Log("opened block #%d at (%d, %d) [%d:%d] toward the %s: %d nanos (%d held)", block.index, ax, az, cell.i, cell.j, cell.why or "?", n, #block.held)
+        Log("opened block #%d at (%d, %d) [%d:%d] toward the %s: %d nanos (%d held)%s", block.index, ax, az, cell.i, cell.j, cell.why or "?", n, #block.held,
+            cell.leap and " -- a LEAP" or "")
+        if cell.leap then
+            block.leap = true
+            S.leaps = (S.leaps or 0) + 1
+            -- the first few leap blocks: fly in the spine's rearmost nanos (farthest from the new block) to help build it
+            if (S.leapLifts or 0) < G.LEAP_LIFT_BLOCKS and env.Lift then
+                local pool = {}
+                for uid, N in pairs(S.nanos) do
+                    if not N.adopted and Alive(uid) and not (env.LiftBusy and env.LiftBusy(uid)) then
+                        local x, _, z = Spring.GetUnitPosition(uid)
+                        if x then pool[#pool + 1] = { uid = uid, d = Dist2(x, z, ax, az) } end
+                    end
+                end
+                table.sort(pool, function(p, q) if p.d ~= q.d then return p.d > q.d end return p.uid < q.uid end)
+                local sent = 0
+                for k = 1, math.min(G.LEAP_LIFT_NANOS, #pool) do
+                    local side = (k % 2 == 1) and 1 or -1
+                    local lx, lz = ax + S.grid.px * 190 * side, az + S.grid.pz * 190 * side
+                    if env.Lift(pool[k].uid, lx, lz, "spine leap " .. block.index) then sent = sent + 1 end
+                end
+                if sent > 0 then S.leapLifts = (S.leapLifts or 0) + 1 end
+                Log("grid: leap block #%d: %d nano(s) asked to be flown in (lifted leaps %d of %d)", block.index, sent, S.leapLifts or 0, G.LEAP_LIFT_BLOCKS)
+            end
+        end
         return block
     end
     Log("opened block #%d at (%d, %d): %d nanos (%d held), %d slots", block.index, ax, az, n, #block.held, #block.slotsIdx)
@@ -1168,6 +1235,7 @@ local function ThrottleNanos()
     local nanoShare = math.max(S.share, S.nanoFloor, ahead)
     if K.NANO_SHARE_CAP then nanoShare = math.min(nanoShare, K.NANO_SHARE_CAP) end
     local mult = S.freeRun and K.FLOAT_MULT or 1
+    do local SGr = GCfg and GCfg() and GCfg().SHORT_GROW; if SGr and SGr.AHEAD and S.frame >= (SGr.FROM or 0) and not S.freeRun then mult = SGr.AHEAD end end
     local need = math.ceil(K.NANO_HEADROOM * nanoShare * S.income * mult / math.max(S.nanoRate, 1e-6) - 1e-9)
     if (S.spendFloor or 0) > 0 then
         local g = UnitDefNames.corgator
@@ -1175,6 +1243,15 @@ local function ThrottleNanos()
         if g and nd and (g.buildTime or 0) > 0 and (g.metalCost or 0) > 0 then
             local gRate = (nd.buildSpeed or 200) * g.metalCost / g.buildTime    -- metal/s one nano puts into gators
             need = math.max(need, math.ceil(K.NANO_HEADROOM * S.spendFloor / gRate - 1e-9))
+        end
+    end
+    do
+        local G = GCfg and GCfg()
+        local SGr = G and G.SHORT_GROW
+        local was = S.gridShort
+        S.gridShort = (SGr and S.frame >= (SGr.FROM or 0) and need > allowed + (SGr.MARGIN or 4)) and true or false
+        if S.gridShort ~= was and SGr then
+            Log("grid: %s (nanos released %d, the spend needs %d)", S.gridShort and "SHORT of nanos -- grows as if floating" or "nanos caught up", allowed, need)
         end
     end
     S.nanoAllowed, S.nanoNeed = allowed, need    -- nanoNeed (what the spend uses) drives guarding; slack nanos stay parked
@@ -1937,6 +2014,7 @@ local function PlanLabs()
     end
     local ahead = (((not S.env.MexGridsReady) or S.mexReady) and S.income >= K.BUILD_AHEAD_INCOME and UtilOpen()) and K.BUILD_AHEAD or 0
     local spend = S.income * math.min(math.max(S.share, S.nanoFloor, ahead), K.NANO_SHARE_CAP or 1) * (S.freeRun and K.FLOAT_MULT or 1)
+    do local SGr = GCfg() and GCfg().SHORT_GROW; if SGr and SGr.AHEAD and S.frame >= (SGr.FROM or 0) and not S.freeRun then spend = spend * SGr.AHEAD end end
     local need = M.Counts(S.units, plan, tab, spend)
     -- FIRST_VP: until that many labs stand (or are building), the missing ones are vehicle plants, whatever the comp says
     local forcedVp, forcedNeed = false, 0
@@ -2461,14 +2539,15 @@ local function GridGrow()
     end
     local forLab = S.slotWant and S.frame - S.slotWant <= 2 * Cfg().UPDATE_EVERY
     local float = S.gridFloat
+    local short = S.gridShort and not float          -- SHORT_GROW: grow like a float (gap, parallel), but no fill release
     if #S.blocks > 0 and #S.blocks < (G.EARLY_BLOCKS or 0) then          -- the opening: the first blocks together
         S.growF = S.frame
         local b = OpenBlock()
         if b then Log("grid: block %d opened (the first %d go up together)", b.index, G.EARLY_BLOCKS) end
         return
     end
-    if not forLab and not float then return end
-    local gap = float and G.FLOAT_GAP_S or G.GROW_GAP_S
+    if not forLab and not float and not short then return end
+    local gap = (float or short) and G.FLOAT_GAP_S or G.GROW_GAP_S
     if S.frame - (S.growF or -1e9) < gap * 30 then return end
     local building = 0
     for _, ses in ipairs(S.sessions) do
@@ -2480,7 +2559,7 @@ local function GridGrow()
             if n == 0 or built < Cfg().BLOCK_OPEN_FRAC * n then building = building + 1 end
         end
     end
-    if building >= (float and G.PARALLEL or 1) then return end
+    if building >= ((float or short) and G.PARALLEL or 1) then return end
     -- floating: held fill nanos go first (they stand next to a T2 / T3 lab), then a new block
     if float then
         local k = 0
@@ -2489,7 +2568,7 @@ local function GridGrow()
     end
     S.growF = S.frame
     local b = OpenBlock()
-    if b then Log("grid: block %d opened %s", b.index, forLab and ("for a " .. tostring(S.slotWantName) .. " (no free slot of its tier)") or "(metal floats)") end
+    if b then Log("grid: block %d opened %s", b.index, forLab and ("for a " .. tostring(S.slotWantName) .. " (no free slot of its tier)") or (short and "(short of nanos)" or "(metal floats)")) end
 end
 
 function M.Start(frame, opts)
@@ -2976,7 +3055,7 @@ function M.NextOrder(labID, labDefID)
             if not Alive(uid) then S.cons[uid] = nil elseif st ~= "res" and st ~= "resbusy" then alive = alive + 1 end
         end
         local target = math.min(Cfg().CONS_MAX, Cfg().CONS_MIN + math.floor(S.income / Cfg().CONS_PER_INCOME))
-        if S.gridFloat then target = math.max(target, GCfg().FLOAT_CONS) end
+        if S.gridFloat or S.gridShort then target = math.max(target, GCfg().FLOAT_CONS) end
         if EarlyConCap() then target = math.min(target, Cfg().EARLY_CONS) end
         if alive + math.max(0, S.conOrders - S.conOut) < target and not ConCapReached() then
             -- the con that can place the most wanted job; else any ground con this lab makes

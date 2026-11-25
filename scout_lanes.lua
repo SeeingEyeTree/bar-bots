@@ -73,6 +73,8 @@ local foeFound  = false
 local mode      = "find"
 local reopenFrame = 0      -- ReopenFind: contacts older than this do not pin a new foe
 local cornerDone  = {}     -- [unitID] = true once it has been to its corner
+local boxDone     = {}     -- [unitID] = true once its part of the enemy start box has been seen
+M.START_BOX = true         -- FIND starts in the enemy's start box when there is one (no box: no change)
 
 -- The ally ID is passed in rather than read from Spring.GetMyAllyTeamID(): the test
 -- harness patches team IDs in bot files only, and bar_framework is copied unpatched.
@@ -165,6 +167,24 @@ local function NearestSector(x, z)
     return bestKey
 end
 
+-- The point in the enemy start box a scout of this lane checks: the box is split along its longer side into two halves, and the
+-- scout of lane -1 takes the one with the lower lateral, lane +1 the other (no lane: the centre).  nil without a box.
+local function BoxPoint(lane)
+    if not MM.EnemyStartBox then return nil end
+    local x1, z1, x2, z2 = MM.EnemyStartBox()
+    if not x1 then return nil end
+    local cx, cz = (x1 + x2) / 2, (z1 + z2) / 2
+    if not lane then return { x = cx, z = cz } end
+    local a, b
+    if (x2 - x1) >= (z2 - z1) then
+        a, b = { x = x1 + (x2 - x1) * 0.25, z = cz }, { x = x1 + (x2 - x1) * 0.75, z = cz }
+    else
+        a, b = { x = cx, z = z1 + (z2 - z1) * 0.25 }, { x = cx, z = z1 + (z2 - z1) * 0.75 }
+    end
+    if MM.Lateral(a.x, a.z) > MM.Lateral(b.x, b.z) then a, b = b, a end
+    return lane < 0 and a or b
+end
+
 -- Give a new scout a lane: -1 if free, else +1, else alternate.
 local function AssignLane(uid, scoutIDs)
     if laneOf[uid] then return end
@@ -202,6 +222,15 @@ local function FindTarget(uid, frame, taken)
     local ux, _, uz = Spring.GetUnitPosition(uid)
     if not ux then return nil end
     local lane = laneOf[uid]
+
+    -- 0. the enemy's START BOX first (when the game has one): each scout takes its half, the spawn is somewhere inside it
+    if M.START_BOX and not boxDone[uid] then
+        local p = BoxPoint(lane)
+        local key = p and NearestSector(p.x, p.z)
+        local s = key and sectors[key]
+        if s and not taken[key] and Unseen(s, frame) then return key end
+        boxDone[uid] = true
+    end
 
     -- 1. its corner first: the far end of the enemy half, where the sweep starts
     if lane and not cornerDone[uid] then
@@ -343,7 +372,7 @@ function M.Plan(frame, scoutIDs, metalIncome)
 end
 
 function M.Forget(unitID)
-    sectorOf[unitID], laneOf[unitID], cornerDone[unitID] = nil, nil, nil
+    sectorOf[unitID], laneOf[unitID], cornerDone[unitID], boxDone[unitID] = nil, nil, nil, nil
 end
 
 -- For tests and logs: the lane a scout sweeps (-1 / +1) and its corner.

@@ -36,7 +36,7 @@ local myTeamID, myAllyID
 local mapX, mapZ
 local homeX, homeZ
 local foeX, foeZ
-local foeSource   = nil    -- "start_pos" | "mirror" | "sighted"
+local foeSource   = nil    -- "start_pos" | "start_box" | "mirror" | "sighted"
 local axisX, axisZ = 0, 0  -- normalised home -> foe
 local perpX, perpZ = 0, 0
 local axisDist     = 0
@@ -73,6 +73,30 @@ end
 -- enemy team, so the symmetric-map mirror is the working assumption until a scout
 -- corrects it.  On this map spawns sit anywhere along a strip, so the mirror can
 -- be well off ALONG that strip -- which is the whole reason scouting mode A exists.
+-- The enemy's START BOX (Spring.GetAllyTeamStartBox: xmin, zmin, xmax, zmax), cached.  nil when the game has none: the engine
+-- then gives nothing or the whole map, so a box covering over 60% of the map's area counts as "no box".
+local boxCache, boxChecked = nil, false
+function M.EnemyStartBox()
+    if boxChecked then
+        if boxCache then return boxCache[1], boxCache[2], boxCache[3], boxCache[4] end
+        return nil
+    end
+    if not (Spring.GetAllyTeamStartBox and Spring.GetAllyTeamList and myAllyID and mapX) then return nil end   -- not checked: retry later
+    boxChecked = true
+    for _, a in ipairs(Spring.GetAllyTeamList() or {}) do
+        if a ~= myAllyID then
+            local x1, z1, x2, z2 = Spring.GetAllyTeamStartBox(a)
+            if x1 and z1 and x2 and z2 and x2 > x1 and z2 > z1
+               and (x2 - x1) * (z2 - z1) <= 0.6 * mapX * mapZ then
+                boxCache = { x1, z1, x2, z2 }
+                Spring.Echo(string.format("[MM] enemy start box %d,%d - %d,%d", x1, z1, x2, z2))
+                return x1, z1, x2, z2
+            end
+        end
+    end
+    return nil
+end
+
 local function ResolveFoe()
     if Spring.GetTeamStartPosition and Spring.GetTeamList and Spring.GetTeamInfo then
         for _, t in ipairs(Spring.GetTeamList() or {}) do
@@ -85,6 +109,8 @@ local function ResolveFoe()
             end
         end
     end
+    local bx1, bz1, bx2, bz2 = M.EnemyStartBox()     -- the box centre beats the mirror guess: the spawn is somewhere inside it
+    if bx1 then return (bx1 + bx2) / 2, (bz1 + bz2) / 2, "start_box" end
     if homeX then return mapX - homeX, mapZ - homeZ, "mirror" end
     return nil, nil, nil
 end

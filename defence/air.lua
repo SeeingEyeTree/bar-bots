@@ -17,6 +17,8 @@ M.CFG = {
     ORBIT_R   = 350,
     WORTH     = 1.0,      -- (logs only: air is not counted against a threat's need)
     AA_NAMES  = { cormist = true, corsent = true, coraak = true, corcrash = true, armsam = true, armyork = true, armaak = true, armjeth = true },   -- AA first, as well as UQ.is_dedicated_aa
+    KEEP_R    = false,    -- (air_micro keepR / holdFrac, 2026-11-24: a keeper stays on its stunned unit; false = off)  e.g. 2400 / 0.6
+    HOLD_FRAC = false,
 }
 
 function M.New(o)
@@ -111,6 +113,7 @@ function M.New(o)
             -- user 2026-11-08: their AA first ("I saw them target gators before lasher"); stunned = EMP at max health (or the engine says so); one
             -- Shuriken stays on a stunned unit and the rest are handed back (they orbit home until something there needs a stun)
             AM.AssignStuns(frame, e.ids, e.P, e.t.x, e.t.z, { rank = rank, aaFirst = true, aaNames = C.AA_NAMES, stunCheck = true,
+                keepR = C.KEEP_R, holdFrac = C.HOLD_FRAC,
                 spares = function(uid)
                     local ow = owner[uid]
                     if ow and not ow.spare then ow.spare = true; Unclaim(uid) end

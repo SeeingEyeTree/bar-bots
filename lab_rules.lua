@@ -20,9 +20,9 @@
 
 local M = {}
 
-M.TUNABLES = { "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
+M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
 
-M.TABLE_OPTIONS = { "LAB_ORDERS", "AA_PICKS", "AA_FLOOR_PICKS", "ARMY_PICKS", "BLACKLIST", "NOT_SCOUTS", "GUARD_NAMES", "RAID", "RR", "AIR_AA_GATE" }
+M.TABLE_OPTIONS = { "PUSH", "UNIT_ALLOW", "LAB_ORDERS", "AA_PICKS", "AA_FLOOR_PICKS", "ARMY_PICKS", "BLACKLIST", "NOT_SCOUTS", "GUARD_NAMES", "RAID", "RR", "AIR_AA_GATE" }
 -- AIR_AA_GATE (nil = off; user 2026-10-29, the BM_akumar6 game: 24% of all metal went into Shurikens and Wasps that flew into 25-84 flak and
 -- Hawks -- 232 Shurikens killed, Wasps 84 -> 27): while the enemy's anti-air is large, no want may queue a stunner or an air raider (roles
 -- "stunner" / "raider": Shuriken, Wasp); the next want picks instead.  A live ground raid at home lifts it (the home answer keeps its stunners).
@@ -778,7 +778,7 @@ function widget:Initialize()
     local okL, rL = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/lab_broker.lua")
     if okL then
         LB = rL
-        lb = LB.New{ cfg = { ORDER_GRACE = LAB_ORDER_GRACE, PENDING_FIRST = O("PENDING_FIRST", false) } }
+        lb = LB.New{ cfg = { ORDER_GRACE = LAB_ORDER_GRACE, PENDING_FIRST = O("PENDING_FIRST", false), UNIT_ALLOW = K.UNIT_ALLOW } }
         RegisterWants()
         CH.Publish(WG, "LabBroker", { LB = LB, lb = lb })    -- the macro's con orders (line_transition) go through the same broker
     else Spring.Echo("[LabCtrl] ERROR loading lab_broker: " .. tostring(rL)) end
@@ -958,6 +958,76 @@ local C = {}   -- this tick's counts, room, stall and resource state (GameFrame 
 -- ── The sink: sink labs, decoy commanders (RAID_BOT has none; DRAGON_ECO's lab controller is where this came from) ────────────
 local CMD_GUARD = (CMD and CMD.GUARD) or 25
 local function DefIDOf(name) local d = UnitDefNames and UnitDefNames[name]; return d and d.id end
+
+-- PUSH (2026-11-25, user: "a pounder attack ... As the spine gets closer to the enemy try and force a pounder wall.  It needs to be added in slowly
+-- so the fast units can keep raiding ... Just 3-5 pounders in a group can be a real menace"; heavy_push.lua runs them): the heavy push units
+-- (PUSH.UNITS, in this order of preference per lab) are kept at a share of the army's value that grows from SHARE_MIN to SHARE_MAX as our ground
+-- lab nearest the enemy's start goes from FAR to NEAR of the start-to-start distance.  -> metal still to order (C.pushRoom).
+--   PUSH = { UNITS = { "corlevlr", "corthud" }, SHARE_MIN = 0.06, SHARE_MAX = 0.25, FAR = 0.75, NEAR = 0.4, FROM = 6 * 60 * 30, NEAR_K = 0.5 }
+-- NEAR_K (2026-11-25, user: "when they are made prioritize labs closer to the front ... tell it ~where a unit is going to be used and it picks the
+-- nearest lab to that location.  You still need to use many labs, just have a bias towards labs that are close"): the push units are used at the
+-- enemy's start; the labs that can build one are ranked by their distance to it (0 = nearest), and the k-th nearest takes a push order only while
+-- the push is short by more than NEAR_K x k units' cost -- the front lab whenever it is short, the back ones only for a big shortfall.
+local pushDefs, pushStart
+local function PushRoom(mb, frame)
+    local P = K.PUSH
+    if not P or frame < (P.FROM or 0) then return 0, 0 end
+    if not pushDefs then
+        pushDefs = {}
+        for _, n in ipairs(P.UNITS or { "corlevlr", "corthud" }) do local d = DefIDOf(n); if d then pushDefs[#pushDefs + 1] = d end end
+    end
+    if not pushStart then
+        local mx, _, mz = Spring.GetTeamStartPosition(myTeamID)
+        local myAlly = select(6, Spring.GetTeamInfo(myTeamID, false))
+        local gaia = Spring.GetGaiaTeamID and Spring.GetGaiaTeamID()
+        for _, t in ipairs(Spring.GetTeamList() or {}) do
+            local ally = select(6, Spring.GetTeamInfo(t, false))
+            if t ~= gaia and ally ~= myAlly then
+                local fx, _, fz = Spring.GetTeamStartPosition(t)
+                if fx and mx then pushStart = { mx = mx, mz = mz, fx = fx, fz = fz }; break end
+            end
+        end
+        if not pushStart then return 0, 0 end
+    end
+    local ps = pushStart
+    local D = math.max(1, math.sqrt((ps.fx - ps.mx) ^ 2 + (ps.fz - ps.mz) ^ 2))
+    local near = 1e9
+    for _, uid in ipairs(Spring.GetTeamUnits(myTeamID) or {}) do
+        local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+        if d and d.isFactory and not (d.name or ""):find("ap$") then
+            local x, _, z = Spring.GetUnitPosition(uid)
+            if x then near = math.min(near, math.sqrt((x - ps.fx) ^ 2 + (z - ps.fz) ^ 2)) end
+        end
+    end
+    local frac = near / D
+    local far, nr = P.FAR or 0.75, P.NEAR or 0.4
+    local q = math.max(0, math.min(1, (far - frac) / math.max(0.01, far - nr)))
+    local share = (P.SHARE_MIN or 0.06) + ((P.SHARE_MAX or 0.25) - (P.SHARE_MIN or 0.06)) * q
+    local have = 0
+    for _, uid in ipairs(Spring.GetTeamUnitsByDefs(myTeamID, pushDefs) or {}) do
+        local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+        if d then have = have + (d.metalCost or 0) end
+    end
+    local army = (mb and (mb.armyValue or mb.armyGround)) or 0
+    -- NEAR_K: rank the labs that can build a push unit by their distance to where it is used (the enemy's start)
+    local ranked = {}
+    for _, uid in ipairs(Spring.GetTeamUnits(myTeamID) or {}) do
+        local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+        if d and d.isFactory and not Spring.GetUnitIsBeingBuilt(uid) then
+            local can = CanBuildSet(d.id)
+            local ok = false
+            for _, pd in ipairs(pushDefs) do if can[pd] then ok = true; break end end
+            if ok then
+                local x, _, z = Spring.GetUnitPosition(uid)
+                if x then ranked[#ranked + 1] = { id = uid, d = math.sqrt((x - ps.fx) ^ 2 + (z - ps.fz) ^ 2) } end
+            end
+        end
+    end
+    table.sort(ranked, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.id < b.id end)
+    C.pushRank = {}
+    for k, e in ipairs(ranked) do C.pushRank[e.id] = k - 1 end
+    return share * army - have, share
+end
 local function SinkLabs()          -- the finished sink labs, in id order
     local out = {}
     for _, L in pairs(CH.SinkLabs(WG)) do
@@ -1665,6 +1735,23 @@ RegisterWants = function()
              local d = name and DefIDOf(name)
              if d and CanBuildSet(lab.defID)[d] then return d end
          end }
+    -- PUSH: a heavy push unit (Pounder / Thug) ahead of the queue in a lab that builds one, while the push is short of its share (PushRoom above)
+    add{ name = "push", prio = 72, mode = "ahead", why = "push",
+         applies = function(lab) return K.PUSH ~= nil and lab.picks ~= nil and lab.picks ~= false and not lab.isSink and not lab.isRezLab and not lab.only end,
+         pick = function(lab)
+             if (C.pushRoom or 0) <= 0 then return nil end
+             local can = CanBuildSet(lab.defID)
+             for _, n in ipairs(K.PUSH.UNITS or { "corlevlr", "corthud" }) do
+                 local d = DefIDOf(n)
+                 if d and can[d] then
+                     local cost = (UnitDefs[d] and UnitDefs[d].metalCost) or 200
+                     local rank = (C.pushRank and C.pushRank[lab.id]) or 0       -- (NEAR_K: the front labs first)
+                     if C.pushRoom <= (K.PUSH.NEAR_K or 0) * rank * cost then return nil end
+                     C.pushRoom = C.pushRoom - cost
+                     return d
+                 end
+             end
+         end }
     add{ name = "rez", prio = 60, mode = "empty",
          applies = function(lab) return lab.picks ~= nil and lab.picks ~= false and RezLabID() == nil end,
          pick = function(lab) if C.rezRoom > 0 and lab.picks.rez then return lab.picks.rez end end }
@@ -1932,6 +2019,7 @@ function widget:GameFrame(frame)
     C.scoutsHave    = Have("scout", frame)
     C.scoutRoom     = ((mb and mb.scoutWant) or SCOUT_TARGET) - C.scoutsHave
     C.rezRoom       = SQUAD.RezRoom(mb, frame, metalIncome, Have("rez", frame))     -- floor / rez_broker demand (+ SUPPORT: the groups' rez bots)
+    C.pushRoom, C.pushShare = PushRoom(mb, frame)                                  -- PUSH: heavy push units still to order (metal)
     C.supRoom       = SQUAD.SupportRooms(mb and mb.support, frame)                                    -- SUPPORT: the "group-support" want's room per element
     C.supHold       = SQUAD.SupportHold(mb, frame)                                                    -- SUPPORT: a raid group waits for these ("support-rush")
     C.airAlarm      = (mb and mb.airAlarm and frame - mb.airAlarm.frame <= AIR_ALARM_TTL) and true or false

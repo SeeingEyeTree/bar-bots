@@ -62,6 +62,12 @@ M.CFG = {
     SPOT_AIR_MAX    = 600,    -- ...only while the enemy air we know of is worth less than this (not many enemy fighters)
     RALLY_FIGHTERS = true,    -- false (unit_runtime / AIR_TIMING): between waves the fighters are left to the air wing (hunts, cover);
                               -- a launch still takes every free fighter as the escort
+    -- OPPORTUNE (2026-11-24, user: "have the bombers be opportunistic.  They can drop bombs on the way to their main target.  You know what the
+    -- reload time is and the distance to the main target so you can attack command shift move attach the main"): a striking bomber whose bomb
+    -- is loaded and that is still far from its point first ATTACKs the best enemy eco building inside CORRIDOR of its straight line there, no
+    -- nearer the point than its reload x speed x SAFETY (it has reloaded when it gets there) and under the wave's AA cap, with the point queued
+    -- behind it (shift).  While it reloads it flies straight at the point.  nil = off.  { CORRIDOR = 400, SAFETY = 1.2, AHEAD_MIN = 300, MIN_VALUE = 40 }
+    OPPORTUNE     = nil,
 }
 local CFG = M.CFG
 
@@ -88,7 +94,7 @@ local function Fresh()
              lostBombers = 0, lostFighters = 0, kills = 0, killValue = 0, points = {}, assign = {}, scouts = {} }
 end
 
-M.NIL_OPTIONS = { "ECO_BONUS", "VALUE_WEIGHT" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
+M.NIL_OPTIONS = { "ECO_BONUS", "VALUE_WEIGHT", "OPPORTUNE" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
 function M.Init(o)
     MM, UQ, EI, ARMY = o.MM, o.UQ, o.EI, o.ARMY
     bombersSet, combat, guards = o.bombers, o.combat, o.guards or {}
@@ -139,8 +145,70 @@ end
 
 local function SumV(list) local v = 0; for _, u in ipairs(list) do v = v + u.v end; return v end
 
-local function Claim(frame, uid, cmd, x, z)
-    ARMY.Claim(ARMY.PRIO.RAID, uid, { role = "BOMBRUN", cmd = cmd, x = x, z = z, opts = {} }, frame)
+local function Claim(frame, uid, cmd, x, z, targetID)
+    ARMY.Claim(ARMY.PRIO.RAID, uid, { role = "BOMBRUN", cmd = cmd, x = x, z = z, targetID = targetID, opts = {} }, frame)
+end
+
+-- OPPORTUNE: reload (s) and speed (elmo/s) of a bomber type
+local bomberMemo = {}
+local function BomberStats(defID)
+    local m = bomberMemo[defID]
+    if m == nil then
+        local d = UnitDefs[defID]
+        local reload = 0
+        for _, w in ipairs((d and d.weapons) or {}) do
+            local wd = WeaponDefs and WeaponDefs[w.weaponDef]
+            if wd and (wd.reload or 0) > reload then reload = wd.reload end
+        end
+        m = { reload = reload, speed = (d and d.speed) or 0 }
+        bomberMemo[defID] = m
+    end
+    return m
+end
+local function BombReady(uid, frame)
+    if not Spring.GetUnitWeaponState then return true end
+    local r = Spring.GetUnitWeaponState(uid, 1, "reloadState")
+    return not r or r <= frame
+end
+-- the best eco building on the way from (bx, bz) to the point p (nil when none fits)
+local function EnRoute(frame, b, p, aaCap, cands)
+    local O = CFG.OPPORTUNE
+    local defID = Spring.GetUnitDefID(b.uid)
+    if not defID then return nil end
+    local st = BomberStats(defID)
+    local dx, dz = p.x - b.x, p.z - b.z
+    local D = math.sqrt(dx * dx + dz * dz)
+    local keep = st.reload * st.speed * (O.SAFETY or 1.2)
+    if D <= keep + (O.AHEAD_MIN or 300) or D < 1 then return nil end
+    local ux, uz = dx / D, dz / D
+    local best, bv
+    for _, t in ipairs(cands) do
+        local tx, tz = t.x - b.x, t.z - b.z
+        local along = tx * ux + tz * uz
+        if along >= (O.AHEAD_MIN or 300) and along <= D - keep then
+            local lat = math.abs(tx * -uz + tz * ux)
+            if lat <= (O.CORRIDOR or 400) and t.dv >= (O.MIN_VALUE or 40) and (not bv or t.dv > bv) and EI.ThreatAt(frame, t.x, t.z, "air") <= aaCap then
+                best, bv = t, t.dv
+            end
+        end
+    end
+    return best
+end
+
+-- GOAL TARGET (2026-11-23, goal_system ACT / CORE_T1G): plan.target = { kind = "commander", x, z, uid } replaces the eco points with ONE point on
+-- that unit (every bomber ATTACKs it, on the unit itself while it is in view, else its last position), under the same AA cap.  Returns a
+-- points list like M.Points, or nil when there is no such target.
+local function TargetPoints(frame, plan, aaCap)
+    local t = plan and plan.target
+    if not t or not t.x then return nil end
+    local x, z, uid = t.x, t.z, t.uid
+    if uid then
+        local ux, _, uz = Spring.GetUnitPosition(uid)
+        if ux then x, z = ux, uz else uid = nil end
+    end
+    local aa = EI.ThreatAt(frame, x, z, "air")
+    if aa > aaCap then return {} end
+    return { { x = x, z = z, damage = t.value or 1000, aa = aa, score = 1, uid = uid, goal = t.kind or "target" } }
 end
 
 -- Targets ----------------------------------------------------------------------------------------------------
@@ -327,7 +395,9 @@ function M.Update(frame, plan)
             -- targets became too dangerous and turn back before it has dropped anything (first real run: 6 fighters shot down,
             -- cap fell, "no targets", 14 bombers went home having bombed nothing).
             local aaCap = CFG.AA_MAX * wave.startValue * CFG.COMMIT_AA
-            pts = M.Points(frame, math.max(1, math.min(CFG.MAX_POINTS, math.floor(#bombers / CFG.PER_TARGET + 0.5))), aaCap)
+            -- (a goal wave follows the goal's fresh target; once the goal drops it -- dead, or another posture -- the eco points)
+            pts = (wave.goal and plan and plan.target and TargetPoints(frame, plan, aaCap))
+                  or M.Points(frame, math.max(1, math.min(CFG.MAX_POINTS, math.floor(#bombers / CFG.PER_TARGET + 0.5))), aaCap)
             if #pts == 0 and #(S.points or {}) > 0 and (S.noPts or frame) - frame > -CFG.NO_TARGET_GRACE then
                 S.noPts = S.noPts or frame
                 pts = S.points            -- keep bombing where we were going; the picture may just have flickered
@@ -337,13 +407,41 @@ function M.Update(frame, plan)
         if why then EndWave(frame, why, fighters, bombers); GoHome(frame, fighters); GoHome(frame, bombers); return end
         local who = Assign(bombers, pts)
         S.assign = {}
+        local oppCands
+        if CFG.OPPORTUNE then
+            oppCands = {}
+            for _, t in ipairs(EI.RaidTargets(frame)) do
+                if not t.mobile then oppCands[#oppCands + 1] = { x = t.x, z = t.z, uid = t.uid, dv = DamageValue(t) } end
+            end
+            S.opp = S.opp or {}
+        end
+        local nOpp = 0
         for _, b in ipairs(bombers) do
             local i = who[b.uid]
             local p = pts[i]
             if p then
                 S.assign[b.uid] = p
-                Claim(frame, b.uid, CMD_ATTACK, p.x, p.z)
+                local t
+                if oppCands and BombReady(b.uid, frame) then
+                    local old = S.opp[b.uid]
+                    if old and Alive(old.uid or -1) then t = EnRoute(frame, b, p, CFG.AA_MAX * wave.startValue * CFG.COMMIT_AA, { old }) end
+                    t = t or EnRoute(frame, b, p, CFG.AA_MAX * wave.startValue * CFG.COMMIT_AA, oppCands)
+                end
+                if t then
+                    S.opp[b.uid] = t
+                    nOpp = nOpp + 1
+                    local tid = (t.uid and Spring.GetUnitPosition(t.uid)) and t.uid or nil
+                    ARMY.Claim(ARMY.PRIO.RAID, b.uid, { role = "BOMBRUN", cmd = CMD_ATTACK, x = t.x, z = t.z, targetID = tid, opts = {},
+                        queue = { { cmd = CMD_ATTACK, x = p.x, z = p.z, targetID = p.uid } }, qkey = "opp:" .. tostring(p.uid or (p.x .. ":" .. p.z)) }, frame)
+                else
+                    if S.opp then S.opp[b.uid] = nil end
+                    Claim(frame, b.uid, CMD_ATTACK, p.x, p.z, p.uid)
+                end
             end
+        end
+        if nOpp > 0 and frame >= (S.nextOppLog or 0) then
+            S.nextOppLog = frame + 600
+            Log(frame, "wave %d: %d bombers drop on the way first (eco on their line, reloaded before their point)", S.waves, nOpp)
         end
         S.points = pts
         local lead = pts[1]
@@ -372,7 +470,7 @@ function M.Update(frame, plan)
     for _, b in ipairs(bombers) do Claim(frame, b.uid, CMD_MOVE, stx, stz) end
 
     -- eyes: a couple of fighters over the enemy economy until the bombers know where to go
-    local pts = M.Points(frame, CFG.MAX_POINTS, CFG.AA_MAX * math.max(bv + fv, 1))
+    local pts = TargetPoints(frame, plan, CFG.AA_MAX * math.max(bv + fv, 1)) or M.Points(frame, CFG.MAX_POINTS, CFG.AA_MAX * math.max(bv + fv, 1))
     local fx, fz = MM.Foe()
     if CFG.RALLY_FIGHTERS then
         for i, f in ipairs(fighters) do
@@ -420,6 +518,16 @@ function M.Update(frame, plan)
     local blind = dmg < CFG.MIN_LAUNCH_DAMAGE and not (S.bombStart and frame - S.bombStart >= CFG.LAUNCH_WAIT + CFG.LAUNCH_BLIND)
     local now = plan.launch and not S.launched and S.waves == 0   -- the burst is over: the first wave goes with what stands (later: RELAUNCH_MIN)
     if now then need, blind = math.max(1, CFG.LAUNCH_NOW_MIN or 1), false end
+    -- goal_system: plan.need = the wave the goal sized for its target; plan.hold = not yet (keep rallying); a goal target is never "blind"
+    if plan.need then need = plan.need end
+    if plan.target then blind = false end
+    if plan.hold then
+        if frame >= (S.nextHoldLog or 0) then
+            S.nextHoldLog = frame + 900
+            Log(frame, "rally: %d / %d bombers, %d fighters, holding for the goal (%s)", #bombers, need, #fighters, tostring(plan.why or "-"))
+        end
+        return
+    end
     -- GATHER_R: only the bombers that stand at the station go (the wave arrives together, not as a stream)
     if CFG.GATHER_R then
         local ready = {}
@@ -443,7 +551,7 @@ function M.Update(frame, plan)
             end
         end
         S.mode, S.t0, S.wave = "strike", frame, { startValue = fv + bv, bombers = #bombers, fighters = #fighters, members = members,
-                                                  scouts = waveScouts }
+                                                  scouts = waveScouts, goal = plan.target }
         S.nextLog = 0
         local nSc = 0
         for _ in pairs(waveScouts or {}) do nSc = nSc + 1 end
@@ -453,7 +561,7 @@ function M.Update(frame, plan)
         local who = Assign(bombers, pts)
         for _, b in ipairs(bombers) do
             local p = pts[who[b.uid]]
-            if p then S.assign[b.uid] = p; Claim(frame, b.uid, CMD_ATTACK, p.x, p.z) end
+            if p then S.assign[b.uid] = p; Claim(frame, b.uid, CMD_ATTACK, p.x, p.z, p.uid) end
         end
     end
 end

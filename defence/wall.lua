@@ -50,6 +50,13 @@ M.CFG = {
     RECLAIM_OFF = 70,     -- a surplus Pounder stands this far from the nano that reclaims it
     LIFT_DIST  = 1800,
     LIFT_PRIO  = 10,
+    -- LIFT_POUNDERS (2026-11-23, user: "fill them in as far from the labs first ... use air trans to get them there as fast as possible"):
+    -- a Pounder farther than LIFT_R from its wall's spot is flown there (air_lift), like the Tzars.  Off = they walk (as before).
+    LIFT_POUNDERS = false,
+    LIFT_R     = 1500,
+    -- HANDOFF (2026-11-25, user: "a pounder attack ... separate from the raid groups"): the walls take a new Pounder only while they hold fewer than
+    -- their want + RESERVE, and a surplus Pounder is released (for heavy_push.lua's squads) instead of being reclaimed.  false = as before.
+    HANDOFF    = false,
     LOG_EVERY  = 900,
 }
 
@@ -122,7 +129,9 @@ function M.New(o)
         local d = UnitDefs[defID]
         if not d then return false end
         if d.name == pounder then
+            if C.HANDOFF and not home and (W.haveP or 0) >= (W.wantP or 0) then return false end   -- (HANDOFF: the walls are full -- the push's)
             owner[uid] = { kind = "p", defID = defID, home = home }
+            W.haveP = (W.haveP or 0) + 1
             return true
         end
         if d.name == tzar and (home or TzarHave() < TzarWant(allWalls())) then     -- (the proxy's own Tzars always: its T2 lab makes them for its walls)
@@ -235,6 +244,7 @@ function M.New(o)
         end
         local haveP = 0
         for uid, ow in pairs(owner) do if ow.kind == "p" and not reclaim[uid] and Alive(uid) and Mine(uid, ow) then haveP = haveP + 1 end end
+        W.haveP, W.wantP = haveP, wantWalls * C.N + C.RESERVE              -- (HANDOFF: Offer reads these)
         local n = math.min(C.GROUPS_MAX, math.max(wantWalls, math.ceil(haveP / C.N)))
         local slots = Slots(area, n)
         -- keep wall identity: the walls stay sorted by angle, extra walls are added / the last ones removed (their units go to the others)
@@ -351,8 +361,16 @@ function M.New(o)
                     if not bd or d > bd then bi, bd = i, d end
                 end
                 local uid = w.units[bi]
-                local nano = W.NearestNano and W.NearestNano(uid)
-                if not nano then break end                      -- nothing to reclaim it: it stays
+                local nano = (not C.HANDOFF) and W.NearestNano and W.NearestNano(uid) or nil
+                if C.HANDOFF then                               -- HANDOFF: released to the heavy push, not reclaimed
+                    table.remove(w.units, bi)
+                    owner[uid] = nil
+                    if ARMY.RoleOf(uid) == "DEF_WALL" then ARMY.Release(uid) end
+                    sentF[#sentF + 1] = frame
+                    spare = spare - 1
+                    Spring.Echo(string.format("[DEF] %s surplus Pounder %d of quiet wall %d handed to the push", Clock(frame), uid, w.id))
+                elseif not nano then break                      -- nothing to reclaim it: it stays
+                else
                 table.remove(w.units, bi)
                 owner[uid].w = nil
                 reclaim[uid] = { nano = nano.uid, x = nano.x, z = nano.z, frame = frame }
@@ -361,6 +379,7 @@ function M.New(o)
                 stats.sent = stats.sent + 1
                 Spring.Echo(string.format("[DEF] %s %d Pounders over the %d wanted walls (+%d kept): Pounder %d of quiet wall %d (idle %ds) to nano %d for reclaim",
                     Clock(frame), spare + 1 + C.RESERVE, wantWalls, C.RESERVE, uid, w.id, math.floor((frame - w.idleF) / 30), nano.uid))
+                end
             end
         end
         if frame - (list.logF or -1e9) >= C.LOG_EVERY then           -- (per area: one shared timer never logged the proxy's walls)
@@ -378,6 +397,12 @@ function M.New(o)
     end
 
     function W.Walls(areaId) return walls[areaId] or {} end
+    -- Pounders this area's walls still lack (0 before its first Sync made walls)
+    function W.Short(areaId)
+        local n = 0
+        for _, w in ipairs(walls[areaId] or {}) do n = n + math.max(0, (w.want or 0) - #w.units) end
+        return n
+    end
 
     local function WallState(w)
         local sx, sz, n, v, sp = 0, 0, 0, 0, math.huge
@@ -471,7 +496,18 @@ function M.New(o)
             local off = (i - (n + 1) / 2) * C.SPACING
             local x, z = bx + qx * off, bz + qz * off
             if MM and MM.Clamp then x, z = MM.Clamp(x, z, 100) end
-            Claim(frame, e.uid, CMD_MOVE, x, z, prio)
+            if C.LIFT_POUNDERS and LIFT then
+                local ux0, _, uz0 = Spring.GetUnitPosition(e.uid)
+                if LIFT.Busy(e.uid) or (ux0 and Dist(ux0, uz0, x, z) > C.LIFT_R) then
+                    LIFT.Request(e.uid, x, z, C.LIFT_PRIO, "wall " .. w.id)
+                    if not LIFT.Busy(e.uid) then Claim(frame, e.uid, CMD_MOVE, x, z, prio) end
+                else
+                    if LIFT.Waiting(e.uid) then LIFT.Cancel(e.uid) end
+                    Claim(frame, e.uid, CMD_MOVE, x, z, prio)
+                end
+            else
+                Claim(frame, e.uid, CMD_MOVE, x, z, prio)
+            end
         end
     end
 

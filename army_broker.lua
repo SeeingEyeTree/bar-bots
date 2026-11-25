@@ -159,6 +159,9 @@ end
 -- Call it every tick.  Repeating an unchanged claim is free.
 function M.Claim(prio, unitID, spec, frame)
     if not Alive(unitID) or not spec then return false end
+    -- HUMAN TAKEOVER (bar_framework/human_takeover.lua): a unit the person has ordered is never claimed again
+    local HT = HUMAN_TAKEOVER                                   -- (a global only in the takeover's include env; nil otherwise)
+    if HT and HT.owned[unitID] then return false end
     -- An order needs a target unit or a position; one with neither used to crash Issue and
     -- take the whole unit controller down.
     if not spec.targetID and not (spec.x and spec.z) then return false end

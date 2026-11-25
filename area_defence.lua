@@ -47,6 +47,12 @@ M.CFG = {
     WALLS_PER_THREAT = 2, -- a threat takes at most this many (3-Pounder) walls; the others keep covering their part of the front
     AIR_R        = 2000,  -- the air squad goes at the closest threat this close to the eco (user: "stun anything within 1-2k elmos of the base") ...
     AIR_SLACK    = 400,   -- ... and stays on it until it is AIR_R + this out
+    -- AIR_SPLIT (2026-11-24, user after the Blitz mirror: "the shuriken need to be able to figure out how to handle more than one threat"; every
+    -- one of them went at the single closest threat and all switched when another came closer): every threat within AIR_R (+ AIR_SLACK for the
+    -- one a unit is on) gets a share of the area's air in proportion to its value, at least AIR_SPLIT_MIN, the closest to the eco first; a unit
+    -- stays on its threat while that threat is not over its share.  false = the closest threat only (as before).
+    AIR_SPLIT    = false,
+    AIR_SPLIT_MIN = 2,
     -- raid pressure (support/t1stop.lua): a threat worth >= max(PRESS_FLOOR, PRESS_SHARE x income x PRESS_S) within PRESS_R of the area's eco
     -- is "on"; its exponential average over PRESS_TAU_S -> 1 / 2 / 3 walls at full size at PRESS_1 / 2 / 3, back down under PRESS_DOWN x those
     PRESS_SHARE  = 0.1, PRESS_S = 20, PRESS_FLOOR = 200, PRESS_TAU_S = 180, PRESS_1 = 0.15, PRESS_2 = 0.30, PRESS_3 = 0.45, PRESS_DOWN = 0.7,
@@ -75,6 +81,10 @@ M.CFG = {
     FAR_HOLD_S   = 15,
     FAR_AIR_FRAC = 0.5,
     FAR_WALL_POUNDERS = false,   -- true: the labs make the Pounders the spine's / nano columns' walls lack (lab_orders "defence:far_wall")
+    -- WALL_FILL (2026-11-23, user: "with pounder walls you want to fill them in as far from the labs first"): "nearest" = a new Pounder joins the walls
+    -- of the area nearest to it (as before); "far" = the short walls of the area FARTHEST from our labs fill first (each area takes at most its
+    -- shortfall per tick, then the next farthest; every wall full -> nearest).  Pair with WALL = { LIFT_POUNDERS = true } so they are flown there.
+    WALL_FILL    = "nearest",
 }
 M.NIL_OPTIONS = { "AREAS", "THREATS", "WALL", "AIR", "ARMY", "CHECKLIST", "BUILD" }
 
@@ -257,9 +267,41 @@ function M.New(o)
             end
             return best
         end
+        local chooser = NearestArea
+        if C.WALL_FILL == "far" then
+            -- the labs' centre (our factories), else home
+            local lx, lz, ln = 0, 0, 0
+            for _, uid in ipairs(Spring.GetTeamUnits(myTeamID) or {}) do
+                local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+                if d and d.isFactory then
+                    local x, _, z = Spring.GetUnitPosition(uid)
+                    if x then lx, lz, ln = lx + x, lz + z, ln + 1 end
+                end
+            end
+            if ln > 0 then lx, lz = lx / ln, lz / ln else lx, lz = MM.Home() end
+            local order = {}
+            for _, a in ipairs(areas) do
+                local short = a.N() > 0 and wall.Short(a.id) or 0
+                if short > 0 then
+                    local ax, az = a.Anchor()
+                    order[#order + 1] = { id = a.id, left = short, d = ax and Dist(ax, az, lx, lz) or 0 }
+                end
+            end
+            table.sort(order, function(p, q) if p.d ~= q.d then return p.d > q.d end return p.id < q.id end)
+            local memo = {}
+            chooser = function(x, z)
+                local key = math.floor(x) .. ":" .. math.floor(z)
+                if memo[key] then return memo[key] end
+                local pick
+                for _, e in ipairs(order) do if e.left > 0 then e.left = e.left - 1; pick = e.id; break end end
+                pick = pick or NearestArea(x, z)
+                memo[key] = pick
+                return pick
+            end
+        end
         for _, a in ipairs(areas) do
             local _, g = Pressure(a.id)
-            wall.Sync(frame, a, g, CL.TzarsOn(), NearestArea)
+            wall.Sync(frame, a, g, CL.TzarsOn(), chooser)
         end
         build.Step(frame)
 
@@ -424,11 +466,67 @@ function M.New(o)
             t.airWhy = (t ~= tg) and (t.dEco > C.AIR_R and "far" or "closer raid") or nil
         end
         local nAir = {}
+        if C.AIR_SPLIT then
+            -- every threat in reach of each area's eco, a share of that area's air by value (min AIR_SPLIT_MIN), sticky
+            local byArea = {}
+            for uid, ow in pairs(units) do
+                if ARMY.RoleOf(uid) ~= "RETREAT" then
+                    local k = ow.area or (areas[1] and areas[1].id) or "main"
+                    byArea[k] = byArea[k] or {}
+                    table.insert(byArea[k], uid)
+                end
+            end
+            for k, list in pairs(byArea) do
+                table.sort(list)
+                local inReach, total = {}, 0
+                for _, t in ipairs(threats) do
+                    local ta = (t.area or areas[1] or {}).id or "main"
+                    if ta == k then
+                        local held = false
+                        for _, uid in ipairs(list) do if (units[uid].threat == t.id) then held = true; break end end
+                        if t.dEco <= C.AIR_R + (held and C.AIR_SLACK or 0) then inReach[#inReach + 1] = t; total = total + math.max(1, t.v or 1) end
+                    end
+                end
+                table.sort(inReach, function(a, b) return a.dEco < b.dEco end)
+                local quota, n = {}, #list
+                for _, t in ipairs(inReach) do quota[t.id] = math.max(C.AIR_SPLIT_MIN, math.floor(n * math.max(1, t.v or 1) / math.max(1, total) + 0.5)) end
+                local keep, freeU = {}, {}
+                for _, uid in ipairs(list) do
+                    local tid = units[uid].threat
+                    if tid and quota[tid] and (nAir[tid] or 0) < quota[tid] then keep[uid] = tid; nAir[tid] = (nAir[tid] or 0) + 1
+                    else freeU[#freeU + 1] = uid end
+                end
+                for _, uid in ipairs(freeU) do
+                    local x, _, z = Spring.GetUnitPosition(uid)
+                    local best, bd
+                    for _, t in ipairs(inReach) do                 -- the closest-to-eco threat still under its share, then the nearest
+                        if (nAir[t.id] or 0) < quota[t.id] then
+                            local d = x and Dist(x, z, t.x, t.z) or 0
+                            if not best or t.dEco < best.dEco - 300 or (math.abs(t.dEco - best.dEco) <= 300 and d < bd) then best, bd = t, d end
+                        end
+                    end
+                    if not best then best = inReach[1] end           -- every share full: the closest threat takes the rest
+                    if best then keep[uid] = best.id; nAir[best.id] = (nAir[best.id] or 0) + 1 end
+                end
+                local byIdT = {}
+                for _, t in ipairs(inReach) do byIdT[t.id] = t end
+                for _, uid in ipairs(list) do
+                    if keep[uid] then air.Take(uid, byIdT[keep[uid]]) else air.Release(uid) end
+                end
+                if #inReach > 1 and Clock and frame - (st.airSplitLogF or -99999) >= 900 then
+                    st.airSplitLogF = frame
+                    local parts = {}
+                    for _, t in ipairs(inReach) do parts[#parts + 1] = string.format("#%d %d", t.id, nAir[t.id] or 0) end
+                    Spring.Echo(string.format("[DEF] %s air (%s) split over %d threats: %s", Clock(frame), k, #inReach, table.concat(parts, ", ")))
+                end
+            end
+        else
         for uid, ow in pairs(units) do
             if ARMY.RoleOf(uid) ~= "RETREAT" then
                 local target = targets[ow.area or (areas[1] and areas[1].id) or "main"]
                 if target then air.Take(uid, target); nAir[target.id] = (nAir[target.id] or 0) + 1 else air.Release(uid) end
             end
+        end
         end
         for _, a in ipairs(areas) do
             local target = targets[a.id]

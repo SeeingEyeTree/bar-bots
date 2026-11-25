@@ -78,7 +78,7 @@ function M.ArmyMode(cur, x, o)
     return "defend", ratio
 end
 
-M.OPTIONS = { FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, PROXY_ARMY = true, LRPC = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true }
+M.OPTIONS = { FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, PROXY_ARMY = true, LRPC = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true }
 -- KIDNAP (user 2026-11-23, KIDNAP_BOT; nil = off, true or a table of bar_framework/kidnap.lua's M.CFG keys): the kidnapping tool, one saved-up
 -- strike at a time -- fighters, then Shurikens, then transports are built up; then every fighter, Shuriken and pool transport is reserved
 -- (army_broker Reserve), goes out together, stuns, fills the transports and comes home; the cargo is reclaimed at a jail just outside our base
@@ -1786,7 +1786,8 @@ local function UpdateStunKill(frame)
     local pool = {}
     local function consider(uid, defID)
         local d = UnitDefs[defID]
-        if d and not d.canFly and d.weapons and #d.weapons > 0 and spGetUnitDefID(uid) and not STUN_BUSY[ARMY.RoleOf(uid) or ""] then
+        if d and not d.canFly and d.weapons and #d.weapons > 0 and spGetUnitDefID(uid) and not STUN_BUSY[ARMY.RoleOf(uid) or ""]
+           and not (CA and CA.IsSweeping and CA.IsSweeping(uid)) then      -- (click_army ECO_SWEEP: a sweeping raider keeps running through the eco)
             local x, _, z = spGetUnitPosition(uid)
             if x then pool[#pool + 1] = { uid = uid, x = x, z = z } end
         end
@@ -2117,7 +2118,8 @@ function widget:Initialize()
     if NET.gs then
         NET.gs.Init{ EI = EI, RC = RC, TL = Load("tool_loader"), MM = MM, teamID = myTeamID,
                      cfg = type(K.GOALS) == "table" and K.GOALS or nil,
-                     ArmyValue = function() return (WG and WG.MetalBot and WG.MetalBot.armyValue) or 0 end }
+                     ArmyValue = function() return (WG and WG.MetalBot and WG.MetalBot.armyValue) or 0 end,
+                     CA = function() return CA end, UQ = UQ, WG = WG }      -- (GOALS.ACT: the mass plan holds / focuses click_army; CA is loaded after this)
     end
     RB = (RC and K.REZ_BROKER) and Load("rez_broker") or nil
     if RB then RB.Init{ RC = RC, MM = MM, ARMY = ARMY, EI = EI, UQ = UQ, combat = combatUnits,
@@ -2142,7 +2144,9 @@ function widget:Initialize()
                      if NET.capOn then return false end                  -- CAP: at the unit cap everything goes
                      -- RAID_RESPONSE.COVER (user 2026-10-30): no raid launches, and no batch leaves, while a threat on our side is uncovered (cover_defence;
                      -- AREA_DEFENCE publishes the same mb.cover)
-                     local cv = WG and WG.MetalBot and WG.MetalBot.cover
+                     -- (HOLD_COVER = false, 2026-11-23 CORE_T1G, user: "fighting as much as it can on the enemy side ... only pulling back to defend a little
+                     -- bit"): the walls / area_defence answer the threat, raids still launch)
+                     local cv = K.HOLD_COVER ~= false and WG and WG.MetalBot and WG.MetalBot.cover
                      if cv and Spring.GetGameFrame() - (cv.frame or -1e9) <= 90 and (cv.uncovered or 0) > 0 then
                          if Spring.GetGameFrame() - (NET.coverHoldLogF or -1e9) >= 450 then
                              NET.coverHoldLogF = Spring.GetGameFrame()
@@ -2379,6 +2383,14 @@ function widget:Initialize()
                 end }
         end
     end
+    -- HEAVY_PUSH (user 2026-11-25; nil = off, true or a table of bar_framework/heavy_push.lua's M.CFG keys): Pounder / Thug squads of 3-5 that
+    -- gather at the spine's front lab and attack-move at the enemy, separate from the raid groups.  [PUSH] rows.
+    if K.HEAVY_PUSH and ARMY and EI and MM then
+        NET.push = Load("heavy_push")
+        if NET.push then
+            NET.push.Init{ ARMY = ARMY, EI = EI, MM = MM, teamID = myTeamID, cfg = type(K.HEAVY_PUSH) == "table" and K.HEAVY_PUSH or nil }
+        end
+    end
     -- KIDNAP / SPY_BOMB (user 2026-11-23, KIDNAP_BOT)
     if K.KIDNAP and ARMY and EI and MM then
         NET.kid = Load("kidnap")
@@ -2403,6 +2415,7 @@ function widget:Initialize()
         NET.spy = Load("spy_bomb")
         if NET.spy then
             NET.spy.Init{ ARMY = ARMY, UQ = UQ, EI = EI, MM = MM, WG = WG, teamID = myTeamID, allyID = myAllyID,
+                Sweeping = function(uid) return CA and CA.IsSweeping and CA.IsSweeping(uid) end,   -- (crush leaves a sweeping raider alone)
                 groups = function() return CA and CA.Groups and CA.Groups() or nil end,     -- click_army's raid groups (spy ESCORT)
                 cfg = type(K.SPY_BOMB) == "table" and K.SPY_BOMB or nil }
         end
@@ -3699,6 +3712,9 @@ function widget:GameFrame(frame)
         -- while a wave is out so it does not pull the escort away
         local bplan = WG and WG.Strategy and WG.Strategy.Plan and WG.Strategy:Plan()
         local bombPlan = bplan and bplan.bomb_run and { bomb = true, launch = bplan.bomb_run == "launch" } or nil
+        -- GOALS.ACT: the goal system's bomb plan (target, wave size, hold / go) flies the bombers whatever the stance says
+        local gplan = NET.gs and NET.gs.BombPlan and NET.gs.BombPlan()
+        if gplan then bombPlan = gplan end
         if bombPlan then brUsed = true end
         local brAir = false
         if BR and brUsed and not (EG and EG.Hunting()) then
@@ -3754,6 +3770,7 @@ function widget:GameFrame(frame)
         if NET.ag then S("army_groups", function() NET.ag.Sync(frame); NET.ag.Update(frame) end) end
         if NET.lift then S("air_lift", NET.lift.Update, frame) end       -- AIR_LIFT: after the elements asked for their lifts
         if NET.kid then S("kidnap", NET.kid.Update, frame) end           -- KIDNAP: after the air lift (its transports are claimed over the lift's)
+        if NET.push then S("heavy_push", NET.push.Update, frame) end      -- HEAVY_PUSH: the Pounder / Thug squads
         if NET.spy then S("spy_bomb", NET.spy.Update, frame) end         -- SPY_BOMB: targets and the lab request
         if SF and not HUMAN_SLOW then S("slow_front", SF.Update, frame) end
     end

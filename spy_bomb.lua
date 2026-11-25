@@ -420,7 +420,7 @@ local function Crush(frame)
         local got = {}
         for _, u in ipairs(list) do
             if #got >= want then break end
-            if not used[u.uid] then got[#got + 1] = u end
+            if not used[u.uid] and not (O.Sweeping and O.Sweeping(u.uid)) then got[#got + 1] = u end   -- (click_army ECO_SWEEP raiders keep running)
         end
         if #got > 0 then
             nt = nt + 1
