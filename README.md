@@ -3,6 +3,13 @@
 Shared Lua modules for Beyond All Reason bots (Spring / Recoil widgets). Split out of MetalBot on 2026-11-22 (its git history came
 along) so several bots can use one framework.
 
+**Before adding a module or a feature, read [PERFORMANCE.md](PERFORMANCE.md):**
+- use the shared data (snapshot, EI subsets), never a fresh walk over units or records;
+- no nested scans over units or records;
+- planners at 1-2 Hz, O(1) per-event callins;
+- debug log rows on a `log.lua` channel;
+- measure with `speed_bench.py`.
+
 ## Using it in a bot repo
 - **Mounting.** Add it as a git submodule at `bar_framework/` in the bot repo:
   `git submodule add https://github.com/SeeingEyeTree/bar-framework.git bar_framework`.
