@@ -78,7 +78,7 @@ function M.ArmyMode(cur, x, o)
     return "defend", ratio
 end
 
-M.OPTIONS = { FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, PROXY_ARMY = true, LRPC = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true }
+M.OPTIONS = { FAST_REPLAN = true, FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, PROXY_ARMY = true, LRPC = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true }
 -- KIDNAP (user 2026-11-23, KIDNAP_BOT; nil = off, true or a table of bar_framework/kidnap.lua's M.CFG keys): the kidnapping tool, one saved-up
 -- strike at a time -- fighters, then Shurikens, then transports are built up; then every fighter, Shuriken and pool transport is reserved
 -- (army_broker Reserve), goes out together, stuns, fills the transports and comes home; the cargo is reclaimed at a jail just outside our base
@@ -3891,7 +3891,9 @@ function widget:GameFrame(frame)
     -- Half-step planning pass while any unit is in the clock's HIGH tier (raiding / an enemy near): the groups, retreats
     -- and responses are re-planned at 2 Hz instead of 1 Hz, so the 2 Hz units have fresh orders to send.
     -- FAST_RAIDERS: while any unit is in the FAST tier, groups and responders are also re-planned at frames 10 and 20 of every second (with 0 and 15 that is 4 passes a second)
-    if K.FAST_RAIDERS and (frame % 30 == 10 or frame % 30 == 20) and ARMY.Clock() and ARMY.Clock().AnyFast and ARMY.Clock().AnyFast() then
+    -- FAST_REPLAN = false (speed refactor stage 3, 2026-11-25, user: "cut re-plan to 2 Hz"): no extra passes -- the planners re-plan at frames 0 and
+    -- 15 at most (2 Hz); the FAST tier still sets each unit's order rate in army_broker, kites / behaviours keep their own clock.  nil / true = 4 passes.
+    if K.FAST_RAIDERS and K.FAST_REPLAN ~= false and (frame % 30 == 10 or frame % 30 == 20) and ARMY.Clock() and ARMY.Clock().AnyFast and ARMY.Clock().AnyFast() then
         S("sweep", ARMY.Sweep, frame)
         if RESP then S("raid_response", RESP.Dispatch, frame) end
         NET.DefenceStep(frame)
