@@ -81,14 +81,32 @@ local function Clock(f) return string.format("%d:%02d", math.floor(f / 1800), ma
 local function Dist(ax, az, bx, bz) local dx, dz = ax - bx, az - bz; return math.sqrt(dx * dx + dz * dz) end
 
 -- enemy anti-air at (x, z): enemy_intel's (fresh) plus, with AA_MEMORY, mobile AA seen 30 s .. AA_MEMORY ago, fading
-local function AirThreat(frame, x, z)
+-- the remembered mobile AA (seen 30 s .. AA_MEMORY ago), in record order: built once per danger refresh and passed to AirThreat for every cell
+-- (speed refactor 2026-11-25: each cell walked EVERY enemy record, buildings included -- ~400 cells x thousands of records every 5 s)
+local function AAMemory(frame)
+    local EI = D.EI
+    local out = {}
+    if not (C.AA_MEMORY and EI and EI.Records) then return out end
+    local list = EI.ArmedRecords and EI.ArmedRecords()
+    if not list then list = {}; for _, rec in pairs(EI.Records()) do list[#list + 1] = rec end end
+    for i = 1, #list do
+        local rec = list[i]
+        local c = rec.c
+        local age = frame - rec.frame
+        if c and c.mobile and c.armed and (c.aaOnly or c.hitsAir) and age > 900 and age < C.AA_MEMORY and rec.x then out[#out + 1] = rec end
+    end
+    return out
+end
+local function AirThreat(frame, x, z, mem)
     local EI = D.EI
     local v = (EI and EI.ThreatAt) and EI.ThreatAt(frame, x, z, "air") or 0
     if C.AA_MEMORY and EI and EI.Records then
-        for _, rec in pairs(EI.Records()) do
+        mem = mem or AAMemory(frame)
+        for i = 1, #mem do
+            local rec = mem[i]
             local c = rec.c
             local age = frame - rec.frame
-            if c and c.mobile and c.armed and (c.aaOnly or c.hitsAir) and age > 900 and age < C.AA_MEMORY and rec.x then
+            do
                 local r = c.air and C.FIGHTER_R or ((c.range or 0) + 300)
                 if (rec.x - x) ^ 2 + (rec.z - z) ^ 2 <= r * r then
                     v = v + (c.value or 0) * (c.aaOnly and 1 or 0.35) * (1 - (age - 900) / (C.AA_MEMORY - 900))
@@ -286,9 +304,10 @@ local function UpdateCells(frame)
     end
     if frame - state.lastDanger >= C.DANGER_PERIOD then
         state.lastDanger = frame
+        local mem = AAMemory(frame)
         for _, c in ipairs(cells) do
             local d = 0
-            if EI and EI.ThreatAt then d = AirThreat(frame, c.x, c.z) / C.AA_AVOID end
+            if EI and EI.ThreatAt then d = AirThreat(frame, c.x, c.z, mem) / C.AA_AVOID end
             for _, l in ipairs(losses) do
                 local age = frame - l.f
                 if age <= C.LOSS_MEMORY and math.abs(l.x - c.x) <= C.CELL * 0.75 and math.abs(l.z - c.z) <= C.CELL * 0.75 then

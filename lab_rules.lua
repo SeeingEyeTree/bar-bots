@@ -28,6 +28,9 @@ M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST"
 -- the army's value (at most MAX alive) through a lab_orders request -- which also makes the spine plan one LAB for it (lab_orders Wanted ->
 -- slot_spine SetRequired; LAB must be in the spine's LAB_CANDIDATES).  Nothing else of the army changes.  Log rows "[CMP]".
 --   COMPLEMENT = { UNIT = "correap", LAB = "coravp", NANOS = 8, PAY_S = 30, OFF_FRAC = 0.6, SHARE = 0.10, MAX = 12, FROM = 6 * 60 * 30, TIER = "normal" }
+-- MIN_INCOME (nil = 0; 2026-11-25, the Mammoth variant, user: "the tigers were a little bit too early and mammoths take even longer to pay off ...
+-- 600 m/s"): also wait for this metal income (off again under OFF_FRAC of it).
+-- PLAN_INCOME (nil = off): from this income (below MIN_INCOME) the lab is planned already, with no units asked (a T2 bot lab took ~3 min to stand).
 M.TABLE_OPTIONS = { "PUSH", "COMPLEMENT", "UNIT_ALLOW", "LAB_ORDERS", "AA_PICKS", "AA_FLOOR_PICKS", "ARMY_PICKS", "BLACKLIST", "NOT_SCOUTS", "GUARD_NAMES", "RAID", "RR", "AIR_AA_GATE" }
 -- AIR_AA_GATE (nil = off; user 2026-10-29, the BM_akumar6 game: 24% of all metal went into Shurikens and Wasps that flew into 25-84 flak and
 -- Hawks -- 232 Shurikens killed, Wasps 84 -> 27): while the enemy's anti-air is large, no want may queue a stunner or an air raider (roles
@@ -985,13 +988,20 @@ local function ComplementStep(mb, frame, income)
     local cost = (ld.metalCost or 0) + (P.NANOS or 8) * ((nd and nd.metalCost) or 0)
     local pay = (income or 0) * (P.PAY_S or 30)
     local was = compOn
-    if not compOn and frame >= (P.FROM or 0) and pay >= cost then compOn = true
-    elseif compOn and pay < (P.OFF_FRAC or 0.6) * cost then compOn = false end
+    local minInc = P.MIN_INCOME or 0
+    if not compOn and frame >= (P.FROM or 0) and pay >= cost and (income or 0) >= minInc then compOn = true
+    elseif compOn and (pay < (P.OFF_FRAC or 0.6) * cost or (income or 0) < (P.OFF_FRAC or 0.6) * minInc) then compOn = false end
     if was ~= compOn then
         Spring.Echo(string.format("[CMP] %d:%02d %s: %s (the %s + %d nanos cost %.0f; %ds of income = %.0f)", math.floor(frame / 1800), math.floor(frame / 30) % 60,
             unit, compOn and "ON -- they can be paid" or "off", labN, P.NANOS or 8, cost, P.PAY_S or 30, pay))
     end
-    if not compOn then LO.Drop("complement"); return end
+    if not compOn then
+        -- PLAN_INCOME: from this income the lab is already planned (the request with n = 0), so it stands when MIN_INCOME opens the units
+        if P.PLAN_INCOME and frame >= (P.FROM or 0) and (income or 0) >= P.PLAN_INCOME then
+            LO.Request("complement", { picks = { unit }, n = 0, tier = P.TIER or "normal" })
+        else LO.Drop("complement") end
+        return
+    end
     compDefs = compDefs or { ud.id }
     local n, have = 0, 0
     for _, uid in ipairs(Spring.GetTeamUnitsByDefs(myTeamID, compDefs) or {}) do n = n + 1; have = have + (ud.metalCost or 0) end
@@ -1659,7 +1669,8 @@ RegisterWants = function()
     add{ name = "spine-con-first", prio = 126, mode = "ahead", why = "spine-con", note = false, ignorePending = true, noPending = true,
          applies = function(lab)
              local SP = C.SP
-             return SPINE_CON_FIRST and lab.isSpine and lab.t1Spine and SP and SP.FirstConWanted and SP.FirstConWanted(lab.id) and frame_now_ok(C.frame, lab.id)
+             return SPINE_CON_FIRST and lab.isSpine and lab.t1Spine and SP and frame_now_ok(C.frame, lab.id)
+                    and ((SP.FirstConWanted and SP.FirstConWanted(lab.id)) or (SP.MissingConWanted and SP.MissingConWanted(lab.id, lab.defID)))   -- (+ a con type no spine con is: the T2 bot lab's con bot)
          end,
          pick = function(lab)
              local d = C.SP.NextOrder(lab.id, lab.defID)

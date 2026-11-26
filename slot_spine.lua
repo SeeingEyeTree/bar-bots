@@ -606,6 +606,28 @@ function M.FirstConWanted(labID)
     local L = S and S.labs[labID]
     return L ~= nil and not L.leaving and L.conWant ~= nil and (L.conMade or 0) < L.conWant and not ConCapReached()
 end
+-- A pending job waits for a con type none of the spine's cons is, and this lab makes one (2026-11-25, CORE_v5_MAMMOTH: the T2 bot lab needs a
+-- con BOT, the spine's cons are vehicles, and its bot lab's queue stayed full of rez bots, so the "spine" top-up never asked; the lab job sat with
+-- 0 builders for minutes).  lab_rules' spine-con-first puts that con ahead of the queue.
+function M.MissingConWanted(labID, labDefID)
+    local L = S and S.labs[labID]
+    if not L or L.leaving or next(S.conWanted) == nil then return false end
+    local ld = UnitDefs[labDefID]
+    if not ld then return false end
+    for wanted in pairs(S.conWanted) do
+        local nobody = true
+        for uid in pairs(S.cons) do
+            local bd = Alive(uid) and Spring.GetUnitDefID(uid)
+            if bd and BT.CanBuild(bd, wanted) then nobody = false; break end
+        end
+        if nobody then
+            for _, od in ipairs(BT.ConsMadeBy(ld)) do
+                if BT.CanBuild(od.id, wanted) and not S.conPending[od.id] then return true end
+            end
+        end
+    end
+    return false
+end
 function M.PoolCount()
     local total, idle = 0, 0
     if S then

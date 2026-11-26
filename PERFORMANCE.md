@@ -123,9 +123,11 @@ A feature that is O(n²) in units is a bug at 3,000 units, even if it is fine in
 ## 7. Refactoring without changing decisions
 
 - **The checks:**
-  - `python order_check.py check` (eco_sim, every order of 4-7 games);
-  - `speed_bench.py --digest` on the real replay. The replay has two reproducible branches from minute 14: a run must match one of
-    the baseline runs.
+  - `python order_check.py check` (eco_sim, every order of 4-7 games). This is the strict test.
+  - `speed_bench.py --digest` on the real replay: evidence, not proof. Its digests drift between identical runs from about minute
+    14, and any change in how much the Lua allocates can move them. Some code iterates `pairs()` over tables keyed by tables, and
+    that order follows memory addresses. A run that matches a baseline run up to a minute decided identically up to it; a later
+    difference with no other sign is usually this drift.
 - **Floating-point sums depend on order.** When you replace a scan with a subset or a grid, keep the original iteration order:
   - per-version subsets are built in `pairs(seen)` order;
   - grid neighbours are sorted by index before summing.

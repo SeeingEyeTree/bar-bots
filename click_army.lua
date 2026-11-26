@@ -1620,6 +1620,8 @@ end
 -- Next leg: toward (tx,tz), turned up to ~70 degrees if that avoids enemy armed value.
 -- The unit being attacked (skipUid) is not something to steer round: an armed target such as the
 -- enemy commander would otherwise push every leg sideways and the group would circle it.
+M._leg = { ang = { 0, 0.6, -0.6, 1.2, -1.2 }, cos = {}, sin = {} }   -- (the headings LegPoint tries, with cos / sin computed once; on M: the file is at Lua's 200-locals limit)
+for i, a in ipairs(M._leg.ang) do M._leg.cos[i], M._leg.sin[i] = math.cos(a), math.sin(a) end
 local function LegPoint(frame, cx, cz, tx, tz, groupValue, skipUid, units)
     local dx, dz = tx - cx, tz - cz
     local d = math.sqrt(dx * dx + dz * dz)
@@ -1635,8 +1637,9 @@ local function LegPoint(frame, cx, cz, tx, tz, groupValue, skipUid, units)
         step = math.min(d, math.max(step, front + CFG.LEG_LEAD))
     end
     local bx, bz, bestCost
-    for _, ang in ipairs({ 0, 0.6, -0.6, 1.2, -1.2 }) do
-        local c, s = math.cos(ang), math.sin(ang)
+    local LG = M._leg
+    for i = 1, #LG.ang do
+        local ang, c, s = LG.ang[i], LG.cos[i], LG.sin[i]
         local rx, rz = dx * c - dz * s, dx * s + dz * c
         local px, pz = MM.Clamp(cx + rx * step, cz + rz * step, CFG.MARGIN)
         local cost = SteerValueNear(frame, px, pz, CFG.ENEMY_NEAR_R, skipUid)
@@ -2030,15 +2033,38 @@ end
 local FocusOf = nil    -- FOCUS_FIRE: set below (ESC.ff), uid -> focused?
 -- SET_TARGET: give each unit of the core the most damaging enemy building inside its weapon range, without stopping it.
 -- g.st[uid] = {id|pos key, frame}; a unit with nothing in range has its target cancelled.  Returns the count set.
+-- (speed refactor 2026-11-25) the static raid targets with their damage value, once per EI version and read-only: SetTargets built a
+-- fresh RaidTargets list (a table per enemy building) for every group every tick -- a third of the unit controller's garbage
+local stV, stList = nil, nil
+local function StaticTargets()
+    local v = EI.Version and EI.Version() or nil
+    if v == nil or not EI.EcoRecords then
+        local out = {}
+        for _, t in ipairs(EI.RaidTargets(Spring.GetGameFrame())) do if not t.mobile then out[#out + 1] = { t = t, dv = DamageValue(t) } end end
+        return out
+    end
+    if stV ~= v then
+        stV, stList = v, {}
+        for _, rec in ipairs(EI.EcoRecords()) do
+            local c = rec.c
+            if not c.mobile then
+                local t = { uid = rec.uid, x = rec.x, z = rec.z, value = c.value, factory = c.factory, builder = c.builder,
+                            bp = c.bp, eco = c.eco, mobile = c.mobile, defID = rec.defID }
+                stList[#stList + 1] = { t = t, dv = DamageValue(t) }
+            end
+        end
+    end
+    return stList
+end
 local function SetTargets(frame, g, core, cx, cz)
     if frame - (g.stF or -1e9) < CFG.SET_TARGET_EVERY then return 0 end
     g.stF = frame
     g.st = g.st or {}
     local cands = {}
-    for _, t in ipairs(EI.RaidTargets(frame)) do
-        if not t.mobile and Dist(cx, cz, t.x, t.z) <= CFG.SET_TARGET_SCAN then
-            local dv = DamageValue(t)
-            if dv > 0 or not CFG.SET_TARGET_NO_ECO then cands[#cands + 1] = { t = t, dv = dv } end
+    for _, e in ipairs(StaticTargets()) do
+        local t = e.t
+        if Dist(cx, cz, t.x, t.z) <= CFG.SET_TARGET_SCAN then
+            if e.dv > 0 or not CFG.SET_TARGET_NO_ECO then cands[#cands + 1] = e end
         end
     end
     local set = 0

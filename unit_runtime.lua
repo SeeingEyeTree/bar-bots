@@ -2037,8 +2037,9 @@ local function PublishState(frame)
             if not o.adopt and spGetUnitDefID(uid) then n = n + 1; armyV = armyV + Value(o.defID) end
         end
     end
+    local adUnits = NET.ad and NET.ad.Units() or nil  -- (built once: both loops below read it; the same table, the same order)
     if NET.ad then                                    -- AREA_DEFENCE: the wall's and the air squad's units are army spend too
-        for uid, defID in pairs(NET.ad.Units()) do
+        for uid, defID in pairs(adUnits) do
             if spGetUnitDefID(uid) then n = n + 1; armyV = armyV + Value(defID) end
         end
     end
@@ -2069,7 +2070,7 @@ local function PublishState(frame)
         if spGetUnitDefID(uid) and not combatUnits[uid] then gv = gv + ((UQ and UQ.metal_cost(defID)) or 0) end
     end
     if NET.ad then
-        for uid, defID in pairs(NET.ad.Units()) do
+        for uid, defID in pairs(adUnits) do
             if spGetUnitDefID(uid) and not combatUnits[uid] then
                 if UQ and UQ.is_air(defID) then av = av + (UQ.metal_cost(defID) or 0) else gv = gv + ((UQ and UQ.metal_cost(defID)) or 0) end
             end
@@ -2848,10 +2849,16 @@ function NET.pk.Update(frame)
 end
 
 local function UpdatePush(frame)
+    local t0, m0
+    if NET.prof then t0, m0 = NET.ProfBegin() end       -- (sub-step tags "push/...", profiling only)
     NET.av.Update(frame)
+    if t0 then NET.ProfEnd("push/av", t0, m0); t0, m0 = NET.ProfBegin() end
     NET.iv.Update(frame)
+    if t0 then NET.ProfEnd("push/idle_value", t0, m0); t0, m0 = NET.ProfBegin() end
     NET.pk.Update(frame)
+    if t0 then NET.ProfEnd("push/picket", t0, m0); t0, m0 = NET.ProfBegin() end
     if NET.sw then NET.sw.Step(frame) end      -- SCOUT_WING
+    if t0 then NET.ProfEnd("push/scout_wing", t0, m0) end
     local plan = WG and WG.Strategy and WG.Strategy.Plan and WG.Strategy:Plan()
     if CA and CA.SetSurvive then CA.SetSurvive((plan and plan.survive) or (K.RAID_SQUAD ~= nil and plan ~= nil and plan.army ~= "raid")) end        -- the stance's plan.survive (raid_start): click_army steers away and dives only into holes
     if CA and CA.SetLine then CA.SetLine(plan and plan.line) end      -- the stance's plan.line (t3_demons): Demon groups march as a line abreast
@@ -3538,8 +3545,11 @@ function widget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer,
     if not TM or unitTeam ~= myTeamID then return end
     if TL then TL.OnDamaged(unitID, unitDefID, damage, weaponDefID, projectileID,
                             attackerID, attackerDefID, Spring.GetGameFrame()) end
+    local t0, m0
+    if NET.prof then t0, m0 = NET.ProfBegin() end
     TM.OnDamaged(unitID, unitDefID, damage, weaponDefID, projectileID,
                  attackerID, attackerDefID, Spring.GetGameFrame())
+    if t0 then NET.ProfEnd("dmg/threat_map", t0, m0) end
 end
 
 function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDefID, attackerTeam)
@@ -3697,13 +3707,14 @@ local incidentSeen = setmetatable({}, { __mode = "k" })   -- (weak keys: an inci
 local function EchoThreat(frame)
     if not TM then return end
     -- (2026-11-25: the air / ground ChannelScore results were computed here every second and never used)
+    local urgency, worst                      -- (once per call, on the first band change: it was re-done for every changed incident -- 275 ms frames)
     for _, inc in ipairs(TM.Incidents()) do
         local score = TM.IncidentScore(inc)
         local band  = TM.IncidentBand(inc, score)
         if band ~= "ignore" and incidentSeen[inc] ~= band then
             incidentSeen[inc] = band
             local sec = math.floor(frame / 30)
-            local urgency, worst = TM.ProductionUrgency()
+            if urgency == nil then urgency, worst = TM.ProductionUrgency() end
             local ch = inc.channel == "unknown" and "ground" or inc.channel
             Spring.Echo(string.format(
                 "[UC/threat] %d:%02d %-7s %-7s score=%-6.0f at %d,%d leaving=%-5s | reach=%-6.0f total=%-6.0f | deficit=%.2f %s",

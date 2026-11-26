@@ -37,8 +37,9 @@ local function Grid(list, cell)
     for _, p in ipairs(list) do
         local k = (math.floor(p.x / cell) + 1024) * 4096 + (math.floor(p.z / cell) + 1024)   -- (numeric keys: a string per cell visited was most of this module's time)
         local b = g[k]
-        if not b then b = {}; g[k] = b end
+        if not b then b = { sum = 0 }; g[k] = b end
         b[#b + 1] = p
+        b.sum = b.sum + (p.v or 0)
     end
     return g
 end
@@ -47,14 +48,24 @@ local function SumNear(g, cell, x, z, r)
     local s, r2 = 0, r * r
     local x0, x1 = math.floor((x - r) / cell), math.floor((x + r) / cell)
     local z0, z1 = math.floor((z - r) / cell), math.floor((z + r) / cell)
+    -- (speed refactor 2026-11-25) a cell wholly inside the circle adds its total; only cells the circle's edge cuts are checked point by point
+    -- (a clustered army made this O(n^2): every unit summed every neighbour within 2500)
     for i = x0, x1 do
+        local cx0, cx1 = i * cell, (i + 1) * cell
+        local fx = math.max(math.abs(x - cx0), math.abs(x - cx1))
         for j = z0, z1 do
             local b = g[(i + 1024) * 4096 + (j + 1024)]
             if b then
-                for q = 1, #b do
-                    local p = b[q]
-                    local dx, dz = p.x - x, p.z - z
-                    if dx * dx + dz * dz <= r2 then s = s + (p.v or 0) end
+                local cz0, cz1 = j * cell, (j + 1) * cell
+                local fz = math.max(math.abs(z - cz0), math.abs(z - cz1))
+                if fx * fx + fz * fz <= r2 then
+                    s = s + b.sum
+                else
+                    for q = 1, #b do
+                        local p = b[q]
+                        local dx, dz = p.x - x, p.z - z
+                        if dx * dx + dz * dz <= r2 then s = s + (p.v or 0) end
+                    end
                 end
             end
         end

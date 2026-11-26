@@ -200,8 +200,42 @@ end
 
 -- Remember a sighting.  "Not visible" is not "dead": contacts age out on a timer
 -- so a raider that ducks out of LOS does not instantly stop existing.
+-- contactsV: bumped on every change to `contacts` (the per-frame channel grid below is rebuilt when it moves)
+local contactsV = 0
+-- (speed refactor 2026-11-25) contacts by INCIDENT_MERGE cell, kept up to date on every Note / removal, for OnDamaged's "what channel is near
+-- this unattributed hit" (it walked every contact per hit, and a full rebuild per hit was no better: hits with a known attacker Note in between)
+local cells, cellOf, idxOf, cellR = {}, {}, {}, nil
+local function CellRemove(uid)
+    local k = cellOf[uid]
+    if not k then return end
+    local l, i = cells[k], idxOf[uid]
+    local last = l[#l]
+    l[i] = last; idxOf[last] = i
+    l[#l] = nil
+    if #l == 0 then cells[k] = nil end
+    cellOf[uid], idxOf[uid] = nil, nil
+end
+local function CellPut(uid, x, z)
+    local R = M.INCIDENT_MERGE
+    if cellR ~= R then                                   -- (first use, or INCIDENT_MERGE changed: index everything again)
+        cells, cellOf, idxOf, cellR = {}, {}, {}, R
+        for id, c in pairs(contacts) do if id ~= uid then
+            local k = math.floor(c.x / R) * 65536 + math.floor(c.z / R)
+            local l = cells[k]; if not l then l = {}; cells[k] = l end
+            l[#l + 1] = id; idxOf[id] = #l; cellOf[id] = k
+        end end
+    end
+    local k = math.floor(x / R) * 65536 + math.floor(z / R)
+    if cellOf[uid] == k then return end
+    CellRemove(uid)
+    local l = cells[k]
+    if not l then l = {}; cells[k] = l end
+    l[#l + 1] = uid; idxOf[uid] = #l; cellOf[uid] = k
+end
 function M.Note(enemyID, x, z, defID, frame)
     if not enemyID or not x then return end
+    contactsV = contactsV + 1
+    CellPut(enemyID, x, z)
     contacts[enemyID] = {
         x = x, z = z, defID = defID, frame = frame,
         v   = M.Intrinsic(defID),
@@ -475,12 +509,26 @@ function M.OnDamaged(victimID, victimDefID, damage, weaponDefID, projectileID,
 
     -- An unattributed hit still tells us the channel if something of that channel
     -- was recently seen nearby -- the contact memory is doing the identification.
+    -- (speed refactor 2026-11-25) the nearest FRESH contact within INCIDENT_MERGE from the cell index (the 3x3 cells round the hit), not a walk
+    -- over every contact per hit.  An exact tie in distance goes to the lower unit id (the old walk took whichever pairs() met first).
     if channel == "unknown" then
-        local bestD = M.INCIDENT_MERGE
-        for _, c in pairs(contacts) do
-            if frame - c.frame < M.CONTACT_TTL then
-                local d = math.sqrt((c.x - vx) ^ 2 + (c.z - vz) ^ 2)
-                if d < bestD then bestD, channel = d, c.air and "air" or "ground" end
+        local R = M.INCIDENT_MERGE
+        if cellR ~= R then CellPut(-1, 0, 0); CellRemove(-1) end       -- (index built on first use)
+        local bestD, bestU = R, nil
+        local gx, gz = math.floor(vx / R), math.floor(vz / R)
+        for ix = gx - 1, gx + 1 do
+            for iz = gz - 1, gz + 1 do
+                local l = cells[ix * 65536 + iz]
+                if l then
+                    for q = 1, #l do
+                        local uid = l[q]
+                        local c = contacts[uid]
+                        if c and frame - c.frame < M.CONTACT_TTL then
+                            local d = math.sqrt((c.x - vx) ^ 2 + (c.z - vz) ^ 2)
+                            if d < bestD or (d == bestD and bestU and uid < bestU) then bestD, bestU, channel = d, uid, c.air and "air" or "ground" end
+                        end
+                    end
+                end
             end
         end
     end
@@ -506,6 +554,8 @@ function M.OnUnitDestroyed(unitID, defID, isMine, frame, attackerID)
     ownSnap = nil
     if not isMine then
         contacts[unitID] = nil
+        contactsV = contactsV + 1
+        CellRemove(unitID)
         return
     end
     pending[unitID] = nil
@@ -545,7 +595,7 @@ function M.Update(frame)
     end
 
     for id, c in pairs(contacts) do
-        if frame - c.frame > M.CONTACT_TTL then contacts[id] = nil end
+        if frame - c.frame > M.CONTACT_TTL then contacts[id] = nil; contactsV = contactsV + 1; CellRemove(id) end
     end
 
     for i = #incidents, 1, -1 do
@@ -557,12 +607,46 @@ end
 
 -- Score an incident: what is actually standing there now, plus what it has already
 -- cost us.  Damage alone under-rates a raider that is eating undefended mexes.
+-- (speed refactor 2026-11-25) every contact in an INCIDENT_MERGE grid, rebuilt when `contacts` changes; each entry keeps its pairs() position
+-- and the matches are summed in that order, so the score is the one the walk over every contact gave (it ran per incident, several times a second)
+local scGrid, scGridV, scIdx = {}, nil, {}
 function M.IncidentScore(inc)
+    local R = M.INCIDENT_MERGE
+    if scGridV ~= contactsV then
+        scGridV, scGrid = contactsV, {}
+        local k = 0
+        for _, c in pairs(contacts) do
+            k = k + 1
+            local key = math.floor(c.x / R) * 65536 + math.floor(c.z / R)
+            local l = scGrid[key]
+            if not l then l = {}; scGrid[key] = l end
+            l[#l + 1] = k
+            l[#l + 1] = c
+        end
+    end
+    local n = 0
+    local gx, gz = math.floor(inc.x / R), math.floor(inc.z / R)
+    local byK = scIdx
+    for ix = gx - 1, gx + 1 do
+        for iz = gz - 1, gz + 1 do
+            local l = scGrid[ix * 65536 + iz]
+            if l then
+                for q = 1, #l, 2 do
+                    local c = l[q + 1]
+                    local d = math.sqrt((c.x - inc.x) ^ 2 + (c.z - inc.z) ^ 2)
+                    if d <= R then n = n + 1; byK[n] = l[q]; byK[-l[q]] = c end
+                end
+            end
+        end
+    end
     local live = 0
-    for _, c in pairs(contacts) do
-        local d = math.sqrt((c.x - inc.x) ^ 2 + (c.z - inc.z) ^ 2)
-        if d <= M.INCIDENT_MERGE then
+    if n > 0 then
+        for q = #byK, n + 1, -1 do byK[q] = nil end
+        if n > 1 then table.sort(byK) end
+        for q = 1, n do
+            local c = byK[-byK[q]]
             live = live + c.v * M.PosWeight(c.air and "air" or "ground", c.x, c.z)
+            byK[-byK[q]] = nil
         end
     end
     return live + inc.valueLost * M.PosWeight(inc.channel, inc.x, inc.z)
