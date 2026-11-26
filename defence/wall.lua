@@ -24,6 +24,8 @@
 --   wall.Offer(uid, defID, home) -> bool (home: an area id the unit belongs to -- the proxy's own Pounders / Tzars)   wall.Sync(frame, area, pressureGroups, tzarsOn)   wall.Walls(areaId)   wall.Candidates(t)
 --   wall.Assign(w, t)   wall.Orders(frame, threatsById)   wall.OnDestroyed(uid)   wall.Owns(uid)   wall.Summary()
 
+local LOG_DEF = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("DEF")   -- [DEF] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=DEF / bot_testing --log DEF turns them on)
+local function LogDEF(s) if LOG_DEF then Spring.Echo(s) end end
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
 local DA = VFS.Include("LuaUI/Widgets/bar_framework/defence/army.lua")
 
@@ -253,7 +255,7 @@ function M.New(o)
             local w = table.remove(list)
             for _, uid in ipairs(w.units) do owner[uid].w = nil end
             for _, uid in ipairs(w.tzars) do owner[uid].w = nil end
-            Spring.Echo(string.format("[DEF] %s wall %d (%s) folded: %d Pounders, %d Tzars to the other walls", Clock(frame), w.id, area.id, #w.units, #w.tzars))
+            LogDEF(string.format("[DEF] %s wall %d (%s) folded: %d Pounders, %d Tzars to the other walls", Clock(frame), w.id, area.id, #w.units, #w.tzars))
         end
         for i, w in ipairs(list) do w.angle, w.x, w.z = slots[i].angle, slots[i].x, slots[i].z end
         -- wants: every wall N Pounders (Tzars only with TZARS > 0: the busiest walls under pressure)
@@ -339,7 +341,7 @@ function M.New(o)
                     local ow = owner[uid]
                     owner[uid] = nil
                     if ARMY.RoleOf(uid) == "DEF_WALL" then ARMY.Release(uid) end
-                    Spring.Echo(string.format("[DEF] %s wall %d: surplus Tzar %d handed back", Clock(frame), w.id, uid))
+                    LogDEF(string.format("[DEF] %s wall %d: surplus Tzar %d handed back", Clock(frame), w.id, uid))
                     if o.giveBack then o.giveBack(uid, ow.defID) end
                 end
                 if #w.units > 0 then byQuiet[#byQuiet + 1] = w end
@@ -368,7 +370,7 @@ function M.New(o)
                     if ARMY.RoleOf(uid) == "DEF_WALL" then ARMY.Release(uid) end
                     sentF[#sentF + 1] = frame
                     spare = spare - 1
-                    Spring.Echo(string.format("[DEF] %s surplus Pounder %d of quiet wall %d handed to the push", Clock(frame), uid, w.id))
+                    LogDEF(string.format("[DEF] %s surplus Pounder %d of quiet wall %d handed to the push", Clock(frame), uid, w.id))
                 elseif not nano then break                      -- nothing to reclaim it: it stays
                 else
                 table.remove(w.units, bi)
@@ -377,7 +379,7 @@ function M.New(o)
                 sentF[#sentF + 1] = frame
                 spare = spare - 1
                 stats.sent = stats.sent + 1
-                Spring.Echo(string.format("[DEF] %s %d Pounders over the %d wanted walls (+%d kept): Pounder %d of quiet wall %d (idle %ds) to nano %d for reclaim",
+                LogDEF(string.format("[DEF] %s %d Pounders over the %d wanted walls (+%d kept): Pounder %d of quiet wall %d (idle %ds) to nano %d for reclaim",
                     Clock(frame), spare + 1 + C.RESERVE, wantWalls, C.RESERVE, uid, w.id, math.floor((frame - w.idleF) / 30), nano.uid))
                 end
             end
@@ -391,7 +393,7 @@ function M.New(o)
             end
             local nr = 0
             for _ in pairs(reclaim) do nr = nr + 1 end
-            Spring.Echo(string.format("[DEF] %s walls %s: floor %d, pressure %d, wanted %d, %d Pounders%s | %s | reclaiming %d (sent %d, done %d)", Clock(frame), area.id, floor,
+            LogDEF(string.format("[DEF] %s walls %s: floor %d, pressure %d, wanted %d, %d Pounders%s | %s | reclaiming %d (sent %d, done %d)", Clock(frame), area.id, floor,
                 pressureGroups or 0, wantWalls, haveP, tzarsOn and ", Tzars on" or "", table.concat(parts, "; "), nr, stats.sent, stats.reclaimed))
         end
     end

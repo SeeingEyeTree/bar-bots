@@ -22,7 +22,13 @@ local M = {}
 
 M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
 
-M.TABLE_OPTIONS = { "PUSH", "UNIT_ALLOW", "LAB_ORDERS", "AA_PICKS", "AA_FLOOR_PICKS", "ARMY_PICKS", "BLACKLIST", "NOT_SCOUTS", "GUARD_NAMES", "RAID", "RR", "AIR_AA_GATE" }
+-- COMPLEMENT (nil = off; 2026-11-25, CORE_v5, user: "find a spot where you can work in tigers without losing too much tempo.  The lab and nanos
+-- that need to be built are the cost.  If it can be paid start adding in a few tigers ... not a full swap, a complement to the t1 units"):
+-- once the lab + its nanos cost at most PAY_S seconds of metal income (from FROM; off again under OFF_FRAC of that), UNIT is kept at SHARE of
+-- the army's value (at most MAX alive) through a lab_orders request -- which also makes the spine plan one LAB for it (lab_orders Wanted ->
+-- slot_spine SetRequired; LAB must be in the spine's LAB_CANDIDATES).  Nothing else of the army changes.  Log rows "[CMP]".
+--   COMPLEMENT = { UNIT = "correap", LAB = "coravp", NANOS = 8, PAY_S = 30, OFF_FRAC = 0.6, SHARE = 0.10, MAX = 12, FROM = 6 * 60 * 30, TIER = "normal" }
+M.TABLE_OPTIONS = { "PUSH", "COMPLEMENT", "UNIT_ALLOW", "LAB_ORDERS", "AA_PICKS", "AA_FLOOR_PICKS", "ARMY_PICKS", "BLACKLIST", "NOT_SCOUTS", "GUARD_NAMES", "RAID", "RR", "AIR_AA_GATE" }
 -- AIR_AA_GATE (nil = off; user 2026-10-29, the BM_akumar6 game: 24% of all metal went into Shurikens and Wasps that flew into 25-84 flak and
 -- Hawks -- 232 Shurikens killed, Wasps 84 -> 27): while the enemy's anti-air is large, no want may queue a stunner or an air raider (roles
 -- "stunner" / "raider": Shuriken, Wasp); the next want picks instead.  A live ground raid at home lifts it (the home answer keeps its stunners).
@@ -968,6 +974,38 @@ local function DefIDOf(name) local d = UnitDefNames and UnitDefNames[name]; retu
 -- nearest lab to that location.  You still need to use many labs, just have a bias towards labs that are close"): the push units are used at the
 -- enemy's start; the labs that can build one are ranked by their distance to it (0 = nearest), and the k-th nearest takes a push order only while
 -- the push is short by more than NEAR_K x k units' cost -- the front lab whenever it is short, the back ones only for a big shortfall.
+local compOn, compLogF, compDefs = false, -1e9, nil
+local function ComplementStep(mb, frame, income)
+    local P = K.COMPLEMENT
+    local LO = WG and WG.LabOrders
+    if not (P and LO) then return end
+    local unit, labN = P.UNIT or "correap", P.LAB or "coravp"
+    local ud, ld, nd = UnitDefNames[unit], UnitDefNames[labN], UnitDefNames[ROLES.Get("nano")] or UnitDefNames.cornanotc
+    if not (ud and ld) then return end
+    local cost = (ld.metalCost or 0) + (P.NANOS or 8) * ((nd and nd.metalCost) or 0)
+    local pay = (income or 0) * (P.PAY_S or 30)
+    local was = compOn
+    if not compOn and frame >= (P.FROM or 0) and pay >= cost then compOn = true
+    elseif compOn and pay < (P.OFF_FRAC or 0.6) * cost then compOn = false end
+    if was ~= compOn then
+        Spring.Echo(string.format("[CMP] %d:%02d %s: %s (the %s + %d nanos cost %.0f; %ds of income = %.0f)", math.floor(frame / 1800), math.floor(frame / 30) % 60,
+            unit, compOn and "ON -- they can be paid" or "off", labN, P.NANOS or 8, cost, P.PAY_S or 30, pay))
+    end
+    if not compOn then LO.Drop("complement"); return end
+    compDefs = compDefs or { ud.id }
+    local n, have = 0, 0
+    for _, uid in ipairs(Spring.GetTeamUnitsByDefs(myTeamID, compDefs) or {}) do n = n + 1; have = have + (ud.metalCost or 0) end
+    local army = (mb and (mb.armyValue or mb.armyGround)) or 0
+    local want = math.min((P.MAX or 12) - n, math.ceil(((P.SHARE or 0.10) * army - have) / math.max(1, ud.metalCost or 1)))
+    want = math.max(0, want)
+    -- (renewed with n = 0 too: the request keeps the spine's lab for it planned)
+    LO.Request("complement", { picks = { unit }, n = want, tier = P.TIER or "normal" })
+    if frame - compLogF >= 1800 then
+        compLogF = frame
+        Spring.Echo(string.format("[CMP] %d:%02d %s: %d alive (%.0f metal), army %.0f -> %d more asked", math.floor(frame / 1800), math.floor(frame / 30) % 60, unit, n, have, army, want))
+    end
+end
+
 local pushDefs, pushStart
 local function PushRoom(mb, frame)
     local P = K.PUSH
@@ -2020,6 +2058,7 @@ function widget:GameFrame(frame)
     C.scoutRoom     = ((mb and mb.scoutWant) or SCOUT_TARGET) - C.scoutsHave
     C.rezRoom       = SQUAD.RezRoom(mb, frame, metalIncome, Have("rez", frame))     -- floor / rez_broker demand (+ SUPPORT: the groups' rez bots)
     C.pushRoom, C.pushShare = PushRoom(mb, frame)                                  -- PUSH: heavy push units still to order (metal)
+    ComplementStep(mb, frame, metalIncome)                                         -- COMPLEMENT: a few T2 units once their lab can be paid
     C.supRoom       = SQUAD.SupportRooms(mb and mb.support, frame)                                    -- SUPPORT: the "group-support" want's room per element
     C.supHold       = SQUAD.SupportHold(mb, frame)                                                    -- SUPPORT: a raid group waits for these ("support-rush")
     C.airAlarm      = (mb and mb.airAlarm and frame - mb.airAlarm.frame <= AIR_ALARM_TTL) and true or false

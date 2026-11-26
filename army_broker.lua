@@ -67,6 +67,7 @@ M.ORDER_LOW_INTERVAL = 150  -- floor between orders to a LOW-tier unit (unit_clo
 local CLK = nil      -- bar_framework/unit_clock.lua (ARMY.SetClock); nil = every order goes out the moment it is claimed
 local router = nil   -- SAFE_ROUTE (2026-11-09, ARMY.SetRouter): fn(unitID, spec, frame) -> x, z for a far MOVE / FIGHT; nil = straight
 local pending = {}   -- [unitID] = frame its held order was claimed: sent by Flush on the unit's own frame
+local htSeen = {}    -- [unitID] = the HUMAN_TAKEOVER hand-over number this broker has acted on (Claim)
 
 function M.SetClock(clock) CLK = clock end
 -- A far MOVE / FIGHT position order goes to the router's waypoint instead (bar_framework/safe_route.lua via unit_runtime); spec.route = false opts out.
@@ -161,7 +162,12 @@ function M.Claim(prio, unitID, spec, frame)
     if not Alive(unitID) or not spec then return false end
     -- HUMAN TAKEOVER (bar_framework/human_takeover.lua): a unit the person has ordered is never claimed again
     local HT = HUMAN_TAKEOVER                                   -- (a global only in the takeover's include env; nil otherwise)
-    if HT and HT.owned[unitID] then return false end
+    if HT then
+        -- a unit that changed hands (taken or handed back) forgets its duty: a unit handed back is ordered afresh, not "already doing the right thing"
+        local g = HT.gen and HT.gen[unitID]
+        if g and g ~= htSeen[unitID] then htSeen[unitID] = g; duty[unitID], pending[unitID] = nil, nil end
+        if HT.owned[unitID] then return false end
+    end
     -- An order needs a target unit or a position; one with neither used to crash Issue and
     -- take the whole unit controller down.
     if not spec.targetID and not (spec.x and spec.z) then return false end
@@ -241,6 +247,9 @@ function M.Claim(prio, unitID, spec, frame)
     end
     return true
 end
+
+-- Is an order of this unit held for its frame (the broker keeps that claim's spec table until then)?  click_army reuses its spec tables otherwise.
+function M.IsPending(unitID) return pending[unitID] ~= nil end
 
 -- Send the held orders whose unit's frame has come.  Call every frame (it walks only the held orders).
 function M.Flush(frame)

@@ -7,6 +7,8 @@
 -- back to the nano front (built now if the pattern wants them, else left for the T2 fill).  Moves: bar_framework/air_transport.lua.
 -- Part of line_transition (installed before nano_cols/fronts.lua).  Log rows "[NC] ferry ...".  Options read (LT.CFG): NC_FERRY_*.
 
+local LOG_NC = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("NC")   -- [NC] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=NC / bot_testing --log NC turns them on)
+local function LogNC(s) if LOG_NC then Spring.Echo(s) end end
 local M = {}
 
 function M.Install(X)
@@ -15,7 +17,7 @@ function M.Install(X)
     local AT = VFS.Include("LuaUI/Widgets/bar_framework/air_transport.lua")
     local TBm = VFS.Include("LuaUI/Widgets/bar_framework/transport_broker.lua")
 
-    local function Echo(T, fmt, ...) Spring.Echo(string.format("[NC] %s ferry: " .. fmt, Clock(T.frame or 0), ...)) end
+    local function Echo(T, fmt, ...) LogNC(string.format("[NC] %s ferry: " .. fmt, Clock(T.frame or 0), ...)) end
     local function TransportDef() return UnitDefNames[ROLES.Get("transport_air")] end
     local function NanoDef() return UnitDefNames[ROLES.Get("nano")] end
 

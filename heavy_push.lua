@@ -12,6 +12,8 @@
 -- stance behaviour (range_kite) steps them back from an enemy inside their range and hands them back; the next order sends them forward again.
 -- A squad down to one unit joins another within MERGE_R.  Orders through army_broker at MUSTER priority, role "PUSH" (click_army's raid groups
 -- leave PUSH units alone; home defence / raid response at higher priority can still borrow them).  Log rows: [PUSH].
+local LOG_PUSH = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("PUSH")   -- [PUSH] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=PUSH / bot_testing --log PUSH turns them on)
+local function LogPUSH(s) if LOG_PUSH then Spring.Echo(s) end end
 local M = {}
 
 M.CFG = {
@@ -61,9 +63,9 @@ function M.Init(o)
         local d = UnitDefNames[name]
         if d then defs[d.id] = true; defList[#defList + 1] = d.id end
     end
-    Log = function(frame, fmt, ...) Spring.Echo(string.format("[PUSH] %s " .. fmt, Clock(frame), ...)) end
+    Log = function(frame, fmt, ...) LogPUSH(string.format("[PUSH] %s " .. fmt, Clock(frame), ...)) end
     squads, of, nextId = {}, {}, 1
-    Spring.Echo("[PUSH] heavy push on: " .. #defList .. " unit types, squads of " .. C.MIN_N .. "-" .. C.MAX_N)
+    LogPUSH("[PUSH] heavy push on: " .. #defList .. " unit types, squads of " .. C.MIN_N .. "-" .. C.MAX_N)
 end
 
 -- our finished ground lab nearest the enemy's start (the spine's front), refreshed every 10 s

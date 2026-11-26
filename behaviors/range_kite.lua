@@ -18,6 +18,8 @@
 -- ctx needs:  ctx.EnemiesNear(x, z, r) -> { {uid, x, z, range, value, mobile} }
 -- optional:   ctx.Range(defID) -> our max weapon range   ctx.Defending(uid) -> bool   ctx.Clamp(x, z)   ctx.Speed(defID)
 
+local LOG_RKITE = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("RKITE")   -- [RKITE] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=RKITE / bot_testing --log RKITE turns them on)
+local function LogRKITE(s) if LOG_RKITE then Spring.Echo(s) end end
 local M = {
     name = "range_kite",
     cfg = {
@@ -112,7 +114,7 @@ function M.Update(st, group, ctx, frame, host)
                 if frame - st.logF >= cfg.log_every then
                     st.logF = frame
                     local sec = math.floor(frame / 30)
-                    Spring.Echo(string.format("[RKITE] %d:%02d unit %d %s %dm: enemy at %dm (range %d vs ours %d), %d steps so far",
+                    LogRKITE(string.format("[RKITE] %d:%02d unit %d %s %dm: enemy at %dm (range %d vs ours %d), %d steps so far",
                         math.floor(sec / 60), sec % 60, u.uid, inward and "in" or "back", step, nd, near.range or 0, R, st.n))
                 end
             elseif frame < (st.holdUntil[u.uid] or -1) then

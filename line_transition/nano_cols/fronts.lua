@@ -19,6 +19,8 @@
 -- Nanos (focus, parking to the army share, reclaim behind finished retrofits): nano_cols/nanos.lua.
 -- Log rows "[NC] ...".  Options read (LT.CFG): NANO_COLS NC_* (see LT.CFG).
 
+local LOG_NC = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("NC")   -- [NC] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=NC / bot_testing --log NC turns them on)
+local function LogNC(s) if LOG_NC then Spring.Echo(s) end end
 local M = {}
 
 function M.Install(X)
@@ -187,7 +189,7 @@ function M.Install(X)
             local q = RowOfStep(f)
             if not nc.L.RowOK(nc.L.RowOfNano(q)) then
                 f.done = true
-                Spring.Echo(string.format("[NC] %s nano front %d%s reached the map edge (%d rows)", Clock(T.frame), f.col, f.dir > 0 and "+" or "-", f.step))
+                LogNC(string.format("[NC] %s nano front %d%s reached the map edge (%d rows)", Clock(T.frame), f.col, f.dir > 0 and "+" or "-", f.step))
                 return nil
             end
             local ahead = K.NC_NANO_AHEAD
@@ -212,7 +214,7 @@ function M.Install(X)
         local r = RowOfStep(f)
         if not nc.L.RowOK(r) then
             f.done = true
-            Spring.Echo(string.format("[NC] %s build front %d%s reached the map edge (%d blocks)", Clock(T.frame), f.col, f.dir > 0 and "+" or "-", f.step))
+            LogNC(string.format("[NC] %s build front %d%s reached the map edge (%d blocks)", Clock(T.frame), f.col, f.dir > 0 and "+" or "-", f.step))
             return nil
         end
         local reach = X.NcLeapReach and X.NcLeapReach(T, nc, f)            -- NC_LEAP (nano_cols/crews.lua): the front's crew paces it
@@ -314,7 +316,7 @@ function M.Install(X)
         return st
     end
 
-    local function Echo(T, fmt, ...) Spring.Echo(string.format("[NC] %s " .. fmt, Clock(T.frame), ...)) end
+    local function Echo(T, fmt, ...) LogNC(string.format("[NC] %s " .. fmt, Clock(T.frame), ...)) end
     local function FrontName(f) return string.format("%s %d%s", f.kind, f.col, f.dir > 0 and "+" or "-") end
 
     -- NC_LAB_FEED (2026-11-22, KPF 27; user: "Instead of adding labs when more air is needed add nanos around the lab ... increase the fill in the
@@ -727,7 +729,7 @@ function M.Install(X)
                 L.RowOK = MakeRowOK(T, L)
                 local up, down = 0, 0
                 if L.RowOK(0) then up, down = Room(L, 30) end
-                Spring.Echo(string.format("[NC] placement %s: %d nano columns (%d wide) at (%d, %d): room %d block rows up, %d down",
+                LogNC(string.format("[NC] placement %s: %d nano columns (%d wide) at (%d, %d): room %d block rows up, %d down",
                     cnd.name, n, L.width, cnd.ox, cnd.oz, up, down))
                 if up + down >= math.min(K.NC_MIN_ROOM, 8) then
                     local score = n * 1000 + math.min(up + down, K.NC_MIN_ROOM)
@@ -737,7 +739,7 @@ function M.Install(X)
             end
         end
         if not best then
-            Spring.Echo("[NC] no room for the block next to the line: nano columns off")
+            LogNC("[NC] no room for the block next to the line: nano columns off")
             T.nc = { off = true }
             return false
         end
@@ -762,6 +764,8 @@ function M.Install(X)
                 end,
                 -- the strip's frame: origin, the rows' axis (u), across it (v, 0 .. width)
                 Axes = function() return L.ox, L.oz, L.ux, L.uz, L.vx, L.vz, L.width end,
+                -- the predicted full extent along u (local a0 .. a1; slot_spine OFFSHOOTS' base outline)
+                Extent = function() local e = nc.extent; if e then return e.a0, e.a1 end; return nil end,
             }
         end
         if X.NcLiftApi then X.NcLiftApi(T, nc) end      -- nc.LiftPick / nc.Forget (the metal sink's air lift, nanos.lua)
@@ -786,8 +790,20 @@ function M.Install(X)
         end)
         if not (X.NcLeapOpen and X.NcLeapOpen(T, nc, frame)) then X.NcFerryOpen(T, nc, frame) end     -- NC_LEAP: crews instead of the ferry
         local up, down = Room(L, 200)
+        -- the block's predicted FULL length (2026-11-25, slot_spine OFFSHOOTS: the base's final outline): rows of room each way, cut to the unit
+        -- budget (the cheapest row: mex blocks + 4 nano rows per block row), split evenly as the fronts grow both ways
+        do
+            local per = 0
+            for j = 0, L.nb - 1 do per = per + #L.BlockItems("mex", j, 0) end
+            for i = 0, L.nc - 1 do for q = 0, 3 do per = per + #L.NanoItems(i, q) end end
+            local total = math.floor(Budget(T) / math.max(1, per))
+            local u = math.min(up, math.ceil(total / 2))
+            local d = math.min(down, total - u)
+            u = math.min(up, total - d)
+            nc.extent = { a0 = -d * LAYOUT.ROW_H - 96, a1 = (u - 1) * LAYOUT.ROW_H + 96, rows = total, perRow = per }
+        end
         local cx, cz = L.World(0, L.width)
-        Spring.Echo(string.format("[NC] %s layout (%s side): %d nano + %d building columns, %d wide, origin (%d, %d) along (%d, %d), across (%d, %d) to (%d, %d); room %d block rows up, %d down; unit budget %d",
+        LogNC(string.format("[NC] %s layout (%s side): %d nano + %d building columns, %d wide, origin (%d, %d) along (%d, %d), across (%d, %d) to (%d, %d); room %d block rows up, %d down; unit budget %d",
             Clock(frame), best.name, L.nc, L.nb, L.width, ox, oz, ux, uz, vx, vz, cx, cz, up, down, math.floor(Budget(T))))
         return true
     end
@@ -828,7 +844,7 @@ function M.Install(X)
                 lo, hi = math.min(lo, r), math.max(hi, r)
             end
         end
-        Spring.Echo(string.format("[NC] map %s (rows %d..%d; columns B N B ..., away side to the right)", Clock(T.frame), lo, hi))
+        LogNC(string.format("[NC] map %s (rows %d..%d; columns B N B ..., away side to the right)", Clock(T.frame), lo, hi))
         for r = hi, lo, -1 do
             local s = {}
             for j = 0, nc.L.nb - 1 do
@@ -847,7 +863,7 @@ function M.Install(X)
                     s[#s + 1] = tostring(n)
                 end
             end
-            Spring.Echo(string.format("[NC] map %+4d |%s|", r, table.concat(s, " ")))
+            LogNC(string.format("[NC] map %+4d |%s|", r, table.concat(s, " ")))
         end
     end
 
@@ -861,7 +877,7 @@ function M.Install(X)
         local parked, focus = 0, 0
         for _ in pairs(nc.parked) do parked = parked + 1 end
         for _ in pairs(nc.focus) do focus = focus + 1 end
-        Spring.Echo(string.format("[NC] %s blocks T1 mex %d wind %d gap %d | T2 moho %d fusion %d afus %d | labs %d | nano rows %d, nanos %d (parked %d, focus %d) | cons on nano %d build %d retro %d, work waiting %d / %d / %d | eco units %d / %d | t2 %s",
+        LogNC(string.format("[NC] %s blocks T1 mex %d wind %d gap %d | T2 moho %d fusion %d afus %d | labs %d | nano rows %d, nanos %d (parked %d, focus %d) | cons on nano %d build %d retro %d, work waiting %d / %d / %d | eco units %d / %d | t2 %s",
             Clock(frame), c.mexT1, c.windT1, c.gap, c.moho or 0, c.fusion or 0, c.afus or 0, nc.labsPlanned, nc.nanoRowsBuilt, nc.nanoN, parked, focus,
             active.nano or 0, active.build or 0, active.retro or 0, want.nano or 0, want.build or 0, want.retro or 0,
             nc.ecoUnits, math.floor(Budget(T)), tostring(nc.t2)))

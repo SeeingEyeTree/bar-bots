@@ -26,6 +26,8 @@
 -- LO.Wanted() is read by slot_spine (SetRequired): a lab that builds a wanted unit is planned even when the stance has no use for it (how the T2
 -- vehicle plant comes for the Quakers before the T2 stance).  Logs [LO] rows.  Published as WG.LabOrders.
 
+local LOG_LO = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("LO")   -- [LO] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=LO / bot_testing --log LO turns them on)
+local function LogLO(s) if LOG_LO then Spring.Echo(s) end end
 local M = {}
 
 M.CFG = {
@@ -189,7 +191,7 @@ function M.Install(o)
            applies = function(lab) return Applies(lab, "normal") end,
            pick = function(lab, frame) return Pick("normal", lab, frame) end }
     if O.WG then O.WG.LabOrders = { Request = M.Request, Drop = M.Drop, Status = M.Status, Wanted = M.Wanted } end
-    Spring.Echo("[LO] lab orders on (high " .. M.CFG.HIGH_PRIO .. ", normal " .. M.CFG.NORMAL_PRIO .. ")")
+    LogLO("[LO] lab orders on (high " .. M.CFG.HIGH_PRIO .. ", normal " .. M.CFG.NORMAL_PRIO .. ")")
 end
 
 -- ── events ────────────────────────────────────────────────────────────────────
@@ -232,7 +234,7 @@ function M.Tick(frame, labs, spine, mb)
     for i = #keys, 1, -1 do
         local r = reqs[keys[i]]
         if not r or frame - (r.renewed or 0) > M.CFG.STALE then
-            if r then Spring.Echo(string.format("[LO] %s %s dropped (not renewed)", Clock(frame), keys[i])) end
+            if r then LogLO(string.format("[LO] %s %s dropped (not renewed)", Clock(frame), keys[i])) end
             reqs[keys[i]] = nil
             table.remove(keys, i)
         end
@@ -289,7 +291,7 @@ function M.Tick(frame, labs, spine, mb)
         end
     end
     if paused ~= was then
-        Spring.Echo(string.format("[LO] %s high tier %s", Clock(frame), paused and "PAUSED: a raid group is at the spine" or "resumed"))
+        LogLO(string.format("[LO] %s high tier %s", Clock(frame), paused and "PAUSED: a raid group is at the spine" or "resumed"))
     end
     if frame - lastLog >= M.CFG.LOG_EVERY and #keys > 0 then
         lastLog = frame
@@ -299,7 +301,7 @@ function M.Tick(frame, labs, spine, mb)
             parts[#parts + 1] = string.format("%s %s n %d wait %d build %d made %d", key, r.best and NameOf(r.best) or ("no lab for " .. tostring(r.picks[1])),
                 N(r), WaitingAll(key), Building(key), r.made)
         end
-        Spring.Echo("[LO] " .. Clock(frame) .. (paused and " (high paused) " or " ") .. table.concat(parts, " | "))
+        LogLO("[LO] " .. Clock(frame) .. (paused and " (high paused) " or " ") .. table.concat(parts, " | "))
     end
 end
 

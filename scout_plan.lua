@@ -79,11 +79,12 @@ function M.FoeFound() return foeFound end
 -- in line of sight -- a scout never needs to walk into the middle of a sector to
 -- clear it.  Counting every mobile unit, not just scouts, means the army maintains
 -- the map for free as it moves.
-function M.Observe(frame, unitIDs)
+function M.Observe(frame, unitIDs, xs, zs)     -- xs, zs: the units' positions when the caller has them (one fetch for scout_plan + scout_net)
     EnsureSectors()
     if not sectors then return end
     for i = 1, #unitIDs do
-        local x, _, z = Spring.GetUnitPosition(unitIDs[i])
+        local x, z
+        if xs then x, z = xs[i], zs[i] else local _; x, _, z = Spring.GetUnitPosition(unitIDs[i]) end
         if x then
             local s = sectors[MM.SectorKey(x, z, sectorSize)]
             if s then s.lastScouted = frame end

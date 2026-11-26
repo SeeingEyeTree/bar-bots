@@ -10,6 +10,8 @@
 -- Its only job is attribution: a [BEH] row every `log_every` frames with how many units carry it and who is driving them.
 -- The same file serves brute_raid.lua (the name differs, so a stance can tune or tell them apart).
 
+local LOG_BEH = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("BEH")   -- [BEH] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=BEH / bot_testing --log BEH turns them on)
+local function LogBEH(s) if LOG_BEH then Spring.Echo(s) end end
 local M = {
     name = "gator_raid",
     cfg = { log_every = 1800 },
@@ -30,12 +32,14 @@ function M.Update(st, group, ctx, frame, host)
         local parts = {}
         for role, n in pairs(drivers) do parts[#parts + 1] = role .. "=" .. n end
         table.sort(parts)
-        Spring.Echo(string.format("[BEH] %d:%02d %s: %d units (%s)", math.floor(frame / 1800), math.floor(frame / 30) % 60,
+        LogBEH(string.format("[BEH] %d:%02d %s: %d units (%s)", math.floor(frame / 1800), math.floor(frame / 30) % 60,
             M.name, #group.list, table.concat(parts, " ")))
     end
     return nil
 end
 
 function M.Describe() return M.describes end
+-- noop: with its log off it does nothing at all, so the host skips it (no per-unit record each tick; speed refactor 2026-11-25)
+M.noop = not LOG_BEH
 
 return M

@@ -183,6 +183,7 @@ end
 
 local function Fits(cb, job, c, skip)
     if skip and skip[c.id] then return false end
+    if HUMAN_TAKEOVER and HUMAN_TAKEOVER.owned[c.id] then return false end      -- the person's con (bar_framework/human_takeover.lua)
     local t = TierNo(job.tier)
     if t and c.tier ~= t then return false end
     if not KindOK(c, job.kind or (job.defs and "any" or "air"), job.defs) then return false end
@@ -402,6 +403,11 @@ local function Assign(cb, frame, res)
     if cb.hooks.before then cb.hooks.before(frame, res) end
     for _, c in ipairs(cb.list) do
         if not alive(c.id) then c.dead = true end
+        if c.owner and HUMAN_TAKEOVER and HUMAN_TAKEOVER.owned[c.id] then   -- the person took a con a job holds: the job forgets it, no STOP (it is theirs)
+            local h = cb.byName[c.owner]
+            if h and h.onPreempt then h.onPreempt(c.id) end
+            c.owner = nil
+        end
     end
     for i = #cb.list, 1, -1 do
         if cb.list[i].dead then CB.Remove(cb, cb.list[i].id) end

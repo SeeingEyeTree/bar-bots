@@ -447,9 +447,12 @@ function M.SetRequired(names) if S then S.required = names end end
 
 local function NewSession(kind, layout, ax, az, extra)
     local env = S.env
-    local st = env.BP_PLACER.NewDistributed({ layout = layout }, ax, az, S.geo.rot, {})
+    -- OFFSHOOTS: a block / lab of an offshoot lattice faces that lattice's own way (its doors point out of the base)
+    local L = extra and (extra.lat or (extra.slot and extra.slot.lat) or (extra.block and extra.block.lat))
+    local geo = (L and L.geo) or S.geo
+    local st = env.BP_PLACER.NewDistributed({ layout = layout }, ax, az, geo.rot, {})
     for _, item in ipairs(st.queue) do
-        if item.cls == "factory" then item.f = S.geo.facing end
+        if item.cls == "factory" then item.f = geo.facing end
     end
     local ses = { kind = kind, state = st, ax = ax, az = az, since = S.frame }
     for k, v in pairs(extra or {}) do ses[k] = v end
@@ -692,6 +695,15 @@ local function ResidentWanted(ld)
     return nil
 end
 
+-- OFFSHOOTS: may an offshoot's jobs take air cons (GRID.OFFSHOOTS.AIR_CON)?
+local function OffAirCon()
+    local G = GCfg()
+    local O = G and G.OFFSHOOTS
+    if not O then return false end
+    if type(O) == "table" and O.AIR_CON ~= nil then return O.AIR_CON end
+    return M.OFFSHOOT_DEFAULTS.AIR_CON
+end
+
 local function ServiceBuilders(ses)
     local env, st = S.env, ses.state
     local defs, reclaim = PendingDefs(st)
@@ -707,8 +719,11 @@ local function ServiceBuilders(ses)
             local sx, sz = ses.slot and ses.slot.wx, ses.slot and ses.slot.wz
             -- (GRID: a T2 / T3 lab takes any con that can place it -- a ground T2 con from the spine's plants, or an air con from the broker)
             local anyCon = GCfg() ~= nil and ses.slot ~= nil and (ses.slot.kind == "t3" or ses.slot.kind == "t2")
-            local uid = (ses.slot and not air and TakeResident(ses.slot.block, defID)) or (not air and TakeOwnCon(defID, sx, sz))
-                        or ((not env.GroundOnly or air or anyCon) and env.TakeCon(defID, false))
+            -- (OFFSHOOTS AIR_CON: an offshoot's lab may take an air con from the broker -- the spine's ground cons are far away, at the front)
+            local offAir = ses.slot ~= nil and ses.slot.off ~= nil and OffAirCon()
+            local uid = (ses.slot and not air and TakeResident(ses.slot.block, defID)) or (not air and not offAir and TakeOwnCon(defID, sx, sz))
+                        or ((not env.GroundOnly or air or anyCon or offAir) and env.TakeCon(defID, false))
+                        or (offAir and TakeOwnCon(defID, sx, sz))
                         or (ses.kind ~= "block" and not air and Cfg().LAB_TAKES_BLOCK_CON and TakeBlockCon(defID)) or nil
             if uid then env.BP_PLACER.AddBuilder(st, uid)
             else
@@ -730,7 +745,8 @@ local function ServiceBuilders(ses)
     if ses.kind == "block" then
         local nano = UnitDefNames.cornanotc
         while nano and #st.builders < Cfg().BUILDERS_PER_JOB do
-            local uid = TakeOwnCon(nano.id) or (not env.GroundOnly and env.TakeCon(nano.id, true)) or nil
+            local offAir = ses.lat ~= nil and ses.lat.off and OffAirCon()
+            local uid = (offAir and env.TakeCon(nano.id, true)) or TakeOwnCon(nano.id) or (not env.GroundOnly and env.TakeCon(nano.id, true)) or nil
             if not uid or not env.BP_PLACER.AddBuilder(st, uid) then break end
         end
     end
@@ -766,19 +782,24 @@ local function BlockQueues(b)
     return out
 end
 
+-- OFFSHOOTS (2026-11-25): the spine may hold more than one lattice.  S.lat0 is the main one (S.grid / S.cells / S.gslots / S.badCells are its
+-- tables); an offshoot lattice is { id, grid, cells, gslots, badCells, geo, off = true, ... } in S.lats.  A block / slot of an offshoot carries .lat.
+local function LatOf(x) return (x and x.lat) or S.lat0 end
+
 -- The lattice as spine_grid sees it, from the slots (a lab counts from the moment its job starts until its clear is done)
-local function GridState(extra)
+local function GridState(extra, L)
+    L = L or S.lat0
     local st = { blocks = {}, lanes = {}, cross = {} }
     local function Lab(s) return (s.state == "lab" or s.state == "build" or s.state == "clear") and (s.labName or "corvp") or nil end
     for _, b in ipairs(S.blocks) do
-        if b.gi then
+        if b.gi and LatOf(b) == L then
             st.blocks[b.gi] = st.blocks[b.gi] or {}
             local s1 = b.slotsIdx[1]
             st.blocks[b.gi][b.gj] = { lab = (s1 and Lab(s1)) or false, nanos = b.filled and "fill" or "corner" }
         end
     end
     for _, s in ipairs(S.slots) do
-        if s.kind == "t2" or s.kind == "t3" then
+        if (s.kind == "t2" or s.kind == "t3") and LatOf(s) == L then
             local t = (s.kind == "t2") and st.lanes or st.cross
             local v = Lab(s) or (s.fill and "fill") or nil
             if v then t[s.gi] = t[s.gi] or {}; t[s.gi][s.gj] = v end
@@ -787,8 +808,9 @@ local function GridState(extra)
     if extra then extra(st) end
     return st
 end
-local function GridDoorsOK(extra)
-    local ok = SG.DoorPaths(SG.Items(S.grid, GridState(extra)))
+local function GridDoorsOK(extra, L)
+    L = L or S.lat0
+    local ok = SG.DoorPaths(SG.Items(L.grid, GridState(extra, L)))
     return ok
 end
 
@@ -809,29 +831,34 @@ local function PullPoint()
 end
 
 -- Can block (i, j) open?  Returns its world centre, or nil and why.
-local function GridCellOK(i, j, maxFrac)
+local function GridCellOK(i, j, maxFrac, L)
     local G, env = GCfg(), S.env
-    if i < 0 or j < -G.SIDE or j > G.COLS - 1 + G.SIDE then return nil, "range" end
+    L = L or S.lat0
+    local side = L.side or G.SIDE
+    if i < 0 or j < -side or j > G.COLS - 1 + side then return nil, "range" end
     local key = i .. ":" .. j
-    if S.cells[key] then return nil, "taken" end
-    if S.badCells[key] and S.frame < S.badCells[key] then return nil, "rests" end
-    local x, z = SG.ToWorld(S.grid, SG.BlockUV(S.grid, i, j))
+    if L.cells[key] then return nil, "taken" end
+    if L.badCells[key] and S.frame < L.badCells[key] then return nil, "rests" end
+    local x, z = SG.ToWorld(L.grid, SG.BlockUV(L.grid, i, j))
     local m = 200 + 96
     if x < m or z < m or x > env.mapX - m or z > env.mapZ - m then return nil, "map edge" end
     if env.CellOK and not env.CellOK(x, z) then return nil, "line" end
-    if env.GridCellOK and not env.GridCellOK(x, z) then return nil, "eco" end
-    if env.Foe then
+    if env.GridCellOK and not env.GridCellOK(x, z, L ~= S.lat0) then return nil, "eco" end
+    if L ~= S.lat0 then
+        -- an offshoot keeps off the other lattices' blocks (and the main spine's next row)
+        if M.OnLattice(x, z, 200, true, L) then return nil, "lattice" end
+    elseif env.Foe then
         local fx, fz = env.Foe()
         local hx, hz = GridHome()
         if fx and hx and math.sqrt(Dist2(x, z, hx, hz)) > (maxFrac or G.MAX_FRAC) * math.sqrt(Dist2(fx, fz, hx, hz)) then return nil, "too far" end
     end
-    if env.Safe and not env.Safe(x, z, G.SAFE_R) then return nil, "threat" end
+    if env.Safe and not env.Safe(x, z, L.safeR or G.SAFE_R) then return nil, "threat" end
     if Spring.TestBuildOrder then
         local vp, nd = UnitDefNames[Cfg().FIRST_VP_NAME or "corvp"], UnitDefNames.cornanotc
-        if vp and Spring.TestBuildOrder(vp.id, x, Spring.GetGroundHeight(x, z) or 0, z, S.geo.facing) == 0 then return nil, "ground" end
+        if vp and Spring.TestBuildOrder(vp.id, x, Spring.GetGroundHeight(x, z) or 0, z, (L.geo or S.geo).facing) == 0 then return nil, "ground" end
         if nd then
             for _, c in ipairs({ { 72, 72 }, { 72, -72 }, { -72, 72 }, { -72, -72 } }) do
-                local cx, cz = x + S.grid.dx * c[1] + S.grid.px * c[2], z + S.grid.dz * c[1] + S.grid.pz * c[2]
+                local cx, cz = x + L.grid.dx * c[1] + L.grid.px * c[2], z + L.grid.dz * c[1] + L.grid.pz * c[2]
                 if Spring.TestBuildOrder(nd.id, cx, Spring.GetGroundHeight(cx, cz) or 0, cz, 0) == 0 then return nil, "ground" end
             end
         end
@@ -839,53 +866,59 @@ local function GridCellOK(i, j, maxFrac)
     local ok = GridDoorsOK(function(st)
         st.blocks[i] = st.blocks[i] or {}
         st.blocks[i][j] = { lab = Cfg().FIRST_VP_NAME or "corvp", nanos = "corner" }
-    end)
+    end, L)
     if not ok then return nil, "doors" end
     return x, z
 end
 
 -- The next block: the free lattice cell next to one we have (the first row at first) nearest the pull point.
-local function GridPickCell()
+local function GridPickCell(L)
     local G = GCfg()
-    local px, pz, why = PullPoint()
+    L = L or S.lat0
+    local main = L == S.lat0
+    local px, pz, why
+    if main then px, pz, why = PullPoint() else px, pz, why = L.Pull() end
+    local side = L.side or G.SIDE
+    local mine = {}
+    for _, b in ipairs(S.blocks) do if b.gi and LatOf(b) == L then mine[#mine + 1] = b end end
     local cand, seen = {}, {}
     local function Try(i, j)
         local k = i .. ":" .. j
-        if seen[k] or S.cells[k] then return end
+        if seen[k] or L.cells[k] then return end
         seen[k] = true
-        local x, z = SG.ToWorld(S.grid, SG.BlockUV(S.grid, i, j))
-        local side = (j < 0 and -j or 0) + (j > G.COLS - 1 and j - (G.COLS - 1) or 0)
+        local x, z = SG.ToWorld(L.grid, SG.BlockUV(L.grid, i, j))
+        local sideN = (j < 0 and -j or 0) + (j > G.COLS - 1 and j - (G.COLS - 1) or 0)
         -- a row is completed (COLS blocks side by side) before the lattice moves on: the blocks come in pairs, so every one gets a lane / quad.
         -- Any adjacent column counts (eco_sim 2026-11-23: with the axis turned toward the enemy, column 1 lay in the line, the chain went one
         -- wide and no lane ever formed); a column the row behind uses comes first, so the rows stack into quads.
         local inRow, beside = 0, false
-        for jj = -G.SIDE, G.COLS - 1 + G.SIDE do if S.cells[i .. ":" .. jj] then inRow = inRow + 1 end end
-        if S.cells[i .. ":" .. (j - 1)] or S.cells[i .. ":" .. (j + 1)] then beside = true end
+        for jj = -side, G.COLS - 1 + side do if L.cells[i .. ":" .. jj] then inRow = inRow + 1 end end
+        if L.cells[i .. ":" .. (j - 1)] or L.cells[i .. ":" .. (j + 1)] then beside = true end
         local tier = 3
         if inRow > 0 and inRow < G.COLS and beside then
-            tier = (i == 0 or S.cells[(i - 1) .. ":" .. j]) and 0 or 1
-        elseif i > 0 and S.cells[(i - 1) .. ":" .. j] then
+            tier = (i == 0 or L.cells[(i - 1) .. ":" .. j]) and 0 or 1
+        elseif i > 0 and L.cells[(i - 1) .. ":" .. j] then
             tier = 2                                              -- a new row, on a column the row behind has
         end
-        cand[#cand + 1] = { i = i, j = j, tier = tier, score = math.sqrt(Dist2(x, z, px, pz)) + side * G.SIDE_COST }
+        cand[#cand + 1] = { i = i, j = j, tier = tier, score = math.sqrt(Dist2(x, z, px, pz)) + sideN * G.SIDE_COST }
     end
-    if #S.blocks == 0 then
+    if #mine == 0 then
         for j = 0, G.COLS - 1 do Try(0, j) end
     else
-        for _, b in ipairs(S.blocks) do Try(b.gi + 1, b.gj); Try(b.gi - 1, b.gj); Try(b.gi, b.gj + 1); Try(b.gi, b.gj - 1) end
-        -- LEAP: a complete front row far from the pull point -> a cell LEAP_CELLS rows ahead of each of its blocks, tried first
-        if G.LEAP then
+        for _, b in ipairs(mine) do Try(b.gi + 1, b.gj); Try(b.gi - 1, b.gj); Try(b.gi, b.gj + 1); Try(b.gi, b.gj - 1) end
+        -- LEAP: a complete front row far from the pull point -> a cell LEAP_CELLS rows ahead of each of its blocks, tried first (main lattice only)
+        if G.LEAP and main then
             local fi, inFront = nil, 0
-            for _, b in ipairs(S.blocks) do if b.gi and (not fi or b.gi > fi) then fi = b.gi end end
-            for _, b in ipairs(S.blocks) do if b.gi == fi then inFront = inFront + 1 end end
-            if fi and inFront >= G.COLS and #S.blocks >= math.max(G.LEAP_MIN_BLOCKS, G.EARLY_BLOCKS or 0) and S.frame >= G.LEAP_FROM then
-                for _, b in ipairs(S.blocks) do
+            for _, b in ipairs(mine) do if b.gi and (not fi or b.gi > fi) then fi = b.gi end end
+            for _, b in ipairs(mine) do if b.gi == fi then inFront = inFront + 1 end end
+            if fi and inFront >= G.COLS and #mine >= math.max(G.LEAP_MIN_BLOCKS, G.EARLY_BLOCKS or 0) and S.frame >= G.LEAP_FROM then
+                for _, b in ipairs(mine) do
                     if b.gi == fi and math.sqrt(Dist2(b.ax, b.az, px, pz)) > G.LEAP_DIST then
                         local i, j = fi + G.LEAP_CELLS, b.gj
                         local k = i .. ":" .. j
-                        if not seen[k] and not S.cells[k] then
+                        if not seen[k] and not L.cells[k] then
                             seen[k] = true
-                            local x, z = SG.ToWorld(S.grid, SG.BlockUV(S.grid, i, j))
+                            local x, z = SG.ToWorld(L.grid, SG.BlockUV(L.grid, i, j))
                             cand[#cand + 1] = { i = i, j = j, tier = -1, score = math.sqrt(Dist2(x, z, px, pz)), leap = true }
                         end
                     end
@@ -901,25 +934,27 @@ local function GridPickCell()
     end)
     local fails = {}
     for _, c in ipairs(cand) do
-        local x, z = GridCellOK(c.i, c.j, c.leap and G.LEAP_MAX_FRAC or nil)
+        local x, z = GridCellOK(c.i, c.j, c.leap and G.LEAP_MAX_FRAC or nil, L)
         if x and c.leap and S.env.Safe and not S.env.Safe(x, z, G.LEAP_SAFE_R) then x, z = nil, "leap: threat" end
         if x then
             c.x, c.z, c.why = x, z, why
             return c
         end
         fails[#fails + 1] = string.format("%d:%d %s", c.i, c.j, tostring(z))
-        if c.tier <= 1 and z ~= "rests" and z ~= "range" then Log("grid: cell %d:%d (completes row %d) refused: %s", c.i, c.j, c.i, tostring(z)) end
-        if z ~= "range" and z ~= "taken" and z ~= "rests" then S.badCells[c.i .. ":" .. c.j] = S.frame + G.BAD_CELL_S * 30 end
+        if main and c.tier <= 1 and z ~= "rests" and z ~= "range" then Log("grid: cell %d:%d (completes row %d) refused: %s", c.i, c.j, c.i, tostring(z)) end
+        if z ~= "range" and z ~= "taken" and z ~= "rests" then L.badCells[c.i .. ":" .. c.j] = S.frame + G.BAD_CELL_S * 30 end
     end
-    if S.frame - (S.gridFailLogF or -1e9) >= 900 then
-        S.gridFailLogF = S.frame
-        Log("grid: no cell can open (%s)", table.concat(fails, ", "))
+    if S.frame - (L.failLogF or -1e9) >= 900 then
+        L.failLogF = S.frame
+        if main then Log("grid: no cell can open (%s)", table.concat(fails, ", "))
+        else Spring.Echo(string.format("[OFF] offshoot %d: no cell can open (%s)", L.id, table.concat(fails, ", "))) end
     end
     return nil
 end
 
 -- A new block (i, j) completes lanes (with its left / right neighbour) and crossings (with 3 neighbours of a quad): their slots
 local function GridAddSlots(block)
+    if LatOf(block) ~= S.lat0 then return end        -- OFFSHOOTS: an offshoot keeps T1 blocks only (no lanes, no crossings, no swaps)
     local i, j = block.gi, block.gj
     local function Cell(a, c) return S.cells[a .. ":" .. c] end
     local function Add(kind, gi, gj, anchorBlock, nbr)
@@ -969,6 +1004,8 @@ local function GridSetup()
     S.geo = geo
     S.grid = SG.New { ox = ox, oz = oz, dx = dx, dz = dz, px = pxr, pz = pzr, cols = G.COLS }
     S.cells, S.gslots, S.badCells = {}, {}, {}
+    S.lat0 = { id = 0, main = true, grid = S.grid, cells = S.cells, gslots = S.gslots, badCells = S.badCells, geo = geo }
+    S.lats = { S.lat0 }
     if env.blueprints and env.blueprints.GRID then env.blueprint = env.blueprints.GRID end
     Log("start (GRID): origin (%d, %d), axis (%d, %d) %s, lab facing %d, %d columns", ox, oz, dx, dz, fx and "toward the enemy" or "(the host's front)",
         geo.facing, G.COLS)
@@ -1032,31 +1069,38 @@ end
 -- GRID: is world point (x, z) on the lattice (a block, a lane or a crossing we hold, plus `pad`)?  Defences and other builders keep off it.
 -- ahead = true: also the ground the lattice grows into next (the next row, a column either side of its blocks): a defence put there
 -- was reclaimed as a blocker when a block came (game 1, 2026-11-23: ~80 of 102 interrupt buildings gone that way)
-function M.OnLattice(x, z, pad, ahead)
+function M.OnLattice(x, z, pad, ahead, except)
     if not (S and S.grid and S.cells) then return false end
-    local u, v = SG.ToLocal(S.grid, x, z)
-    local P = S.grid.pitch
-    local h = P / 2 + (pad or 0)
-    if ahead then
-        -- (the next row and one column either side of the blocks we have: a wider box left a con in the lattice's middle no spot in reach)
-        local maxI, minJ, maxJ = nil, nil, nil
-        for _, b in ipairs(S.blocks) do
-            if b.gi then
-                maxI = math.max(maxI or b.gi, b.gi)
-                minJ, maxJ = math.min(minJ or b.gj, b.gj), math.max(maxJ or b.gj, b.gj)
+    -- OFFSHOOTS: every lattice, each in its own frame (`except`: one lattice left out -- an offshoot testing its own cells)
+    for _, L in ipairs(S.lats or { { grid = S.grid } }) do
+        if L ~= except then
+            local g = L.grid
+            local u, v = SG.ToLocal(g, x, z)
+            local P = g.pitch
+            local h = P / 2 + (pad or 0)
+            local function Mine(b) return b.gi and (not S.lat0 or LatOf(b) == L) end
+            if ahead then
+                -- (the next row and one column either side of the blocks we have: a wider box left a con in the lattice's middle no spot in reach)
+                local maxI, minJ, maxJ = nil, nil, nil
+                for _, b in ipairs(S.blocks) do
+                    if Mine(b) then
+                        maxI = math.max(maxI or b.gi, b.gi)
+                        minJ, maxJ = math.min(minJ or b.gj, b.gj), math.max(maxJ or b.gj, b.gj)
+                    end
+                end
+                if maxI then
+                    local _, v0 = SG.BlockUV(g, 0, minJ - 1)
+                    local _, v1 = SG.BlockUV(g, 0, maxJ + 1)
+                    local vlo, vhi = math.min(v0, v1) - h, math.max(v0, v1) + h
+                    if u >= -h and u <= (maxI + 1) * P + h and v >= vlo and v <= vhi then return true end
+                end
             end
-        end
-        if maxI then
-            local _, v0 = SG.BlockUV(S.grid, 0, minJ - 1)
-            local _, v1 = SG.BlockUV(S.grid, 0, maxJ + 1)
-            local vlo, vhi = math.min(v0, v1) - h, math.max(v0, v1) + h
-            if u >= -h and u <= (maxI + 1) * P + h and v >= vlo and v <= vhi then return true end
-        end
-    end
-    for _, b in ipairs(S.blocks) do
-        if b.gi then
-            local bu, bv = SG.BlockUV(S.grid, b.gi, b.gj)
-            if math.abs(u - bu) <= h and math.abs(v - bv) <= h then return true end
+            for _, b in ipairs(S.blocks) do
+                if Mine(b) then
+                    local bu, bv = SG.BlockUV(g, b.gi, b.gj)
+                    if math.abs(u - bu) <= h and math.abs(v - bv) <= h then return true end
+                end
+            end
         end
     end
     return false
@@ -1064,15 +1108,18 @@ end
 
 -- ── Blocks and slots ─────────────────────────────────────────────────────────
 
-local function OpenBlock()
+local function OpenBlock(L)
     local env, K = S.env, Cfg()
     local G = GCfg()
     local ax, az, cell
+    local off = L and L ~= S.lat0 and L or nil       -- OFFSHOOTS: a block of an offshoot lattice
     if G then
         -- GRID: the lattice cell nearest the pull point
-        if G.MAX_BLOCKS and #S.blocks >= G.MAX_BLOCKS then return nil end
-        if #S.blocks == 0 then GridAnchorToLine() end
-        cell = GridPickCell()
+        local nMain = 0
+        for _, b in ipairs(S.blocks) do if not b.lat or b.lat == S.lat0 then nMain = nMain + 1 end end
+        if not off and G.MAX_BLOCKS and nMain >= G.MAX_BLOCKS then return nil end
+        if not off and nMain == 0 then GridAnchorToLine() end
+        cell = GridPickCell(off)
         if not cell then return nil end
         ax, az = cell.x, cell.z
     else
@@ -1089,8 +1136,8 @@ local function OpenBlock()
     end
     if not ax then return nil end
     local bp = env.blueprint
-    local ses = NewSession("block", bp.layout, ax, az)
-    local block = { index = #S.blocks + 1, ax = ax, az = az, ses = ses, held = {}, heldStore = {}, slotsIdx = {} }
+    local ses = NewSession("block", bp.layout, ax, az, off and { lat = off } or nil)
+    local block = { index = #S.blocks + 1, ax = ax, az = az, ses = ses, held = {}, heldStore = {}, slotsIdx = {}, lat = G and (off or S.lat0) or nil }
     -- the first CORE_NANOS (nearest the labs) are built at once, the rest wait to be released
     local n = 0
     for _, it in ipairs(ses.state.queue) do
@@ -1126,14 +1173,14 @@ local function OpenBlock()
     for _, s in ipairs(bp.slots or {}) do
         local rx, rz = RotateOffset(s.x, s.z, S.geo.rot)
         local slot = { block = block, x = s.x, z = s.z, wx = ax + rx, wz = az + rz, state = "free", id = #S.slots + 1 }
-        if cell then slot.kind, slot.gi, slot.gj = "t1", cell.i, cell.j end
+        if cell then slot.kind, slot.gi, slot.gj, slot.lat, slot.off = "t1", cell.i, cell.j, block.lat, off and off.id or nil end
         S.slots[#S.slots + 1] = slot
         block.slotsIdx[#block.slotsIdx + 1] = slot
     end
     S.blocks[#S.blocks + 1] = block
     if cell then
         block.gi, block.gj = cell.i, cell.j
-        S.cells[cell.i .. ":" .. cell.j] = block
+        LatOf(block).cells[cell.i .. ":" .. cell.j] = block
         GridAddSlots(block)
         if env.OnGridCell then env.OnGridCell(ax, az) end
         Log("opened block #%d at (%d, %d) [%d:%d] toward the %s: %d nanos (%d held)%s", block.index, ax, az, cell.i, cell.j, cell.why or "?", n, #block.held,
@@ -1392,7 +1439,7 @@ local function GridFreeSlot(name)
     local px, pz = PullPoint()
     local list = {}
     for _, s in ipairs(S.slots) do
-        if s.kind == tier and s.state == "free" and not s.merged and not s.fill and not (s.reservedF and S.frame - s.reservedF < 5400) and not (s.badUntil and S.frame < s.badUntil) then
+        if s.kind == tier and s.state == "free" and not s.off and not s.merged and not s.fill and not (s.reservedF and S.frame - s.reservedF < 5400) and not (s.badUntil and S.frame < s.badUntil) then
             -- (while a gantry is wanted, a lane next to a free crossing -- its door lane or the lane whose door it is -- takes no T2 / air lab:
             -- eco_sim 2026-11-23, T2 and air labs took every gantry column's lanes and no crossing could be used for 2.5 min)
             local keepFree = false
@@ -1930,7 +1977,17 @@ local function IdleLabs()
                 else
                     L.emptySince = L.emptySince or S.frame
                     local b = slot.block
-                    if slot.labName ~= K.IDLE_LAB_UNIT and S.frame - L.emptySince >= K.IDLE_LAB_FRAMES
+                    -- (KEEP_REQUIRED: a lab that builds a unit a live lab_orders request names is never swapped -- COMPLEMENT's Tiger lab idles
+                    -- whenever the Tigers are at their share)
+                    local req = false
+                    if K.KEEP_REQUIRED and S.required then
+                        local Ld = UnitDefNames[slot.labName or ""]
+                        for name in pairs(S.required) do
+                            local ud = UnitDefNames[name]
+                            if Ld and ud and BT.Options(Ld.id)[ud.id] then req = true; break end
+                        end
+                    end
+                    if not req and slot.labName ~= K.IDLE_LAB_UNIT and S.frame - L.emptySince >= K.IDLE_LAB_FRAMES
                        and S.frame - (b.idleSwapAt or -1e9) >= K.IDLE_LAB_GAP and not slot.wide
                        and (not GCfg() or slot.kind == LabTier(K.IDLE_LAB_UNIT))     -- GRID: a T2 lab never goes into a T1 block's slot
                        and (S.floating or (S.bankFrac or 0) >= K.IDLE_LAB_MIN_BANK) and UnitDefNames[K.IDLE_LAB_UNIT]
@@ -2520,9 +2577,300 @@ local function GridHoldT3Con()
     end
 end
 
+-- ── GRID OFFSHOOTS (2026-11-25, CORE_v5) ────────────────────────────────────
+-- User: "add spine offshoots, to try and lower reinforce time over the base ... it is hard to protect the periphery of the base since there are
+-- never any labs there ... you would only need two off shoots ... expand them slowly and as needed ... if it is constantly being raided from a
+-- side you would want to expand so that it can put units on the field there faster.  It expands where units are most needed most often."
+-- Two small lattices (T1 blocks only: a lab + 4 nanos, no lanes / swaps) seeded at the base's far edge from the main spine (env.BaseOutline: the
+-- line box + the nano-column strip at its predicted full length), doors facing out of the base.  Each grows on CREDIT: BASE_PER_MIN blocks a minute,
+-- plus PRESSURE_PER_MIN x its side's share of the main area's approach traffic (area_defence's decaying 16-bin map, mb.defence.approach); a raid
+-- that its labs answer first (area_defence OFFSHOOTS) opens one at once if it has no lab standing.  Their labs are the plan's T1 ground lab, kept
+-- (never surplus), rebuilt when lost; they make stance units like any spine lab and, while their side is raided, area_defence's defenders.
+M.OFFSHOOT_DEFAULTS = {
+    N              = 2,              -- offshoot lattices
+    FROM           = 8 * 60 * 30,    -- seeded once the nano-column block is placed, from this frame (CON_CAP ends at 8:00) ...
+    AIR_CON        = false,          -- true: its block / lab jobs take air cons from the broker first.  OFF (user 2026-11-25, "way behind on eco after ~7 min"):
+                                     -- 2 offshoots x 2 builders took 4 of the nano-column block's T1 air cons at 8:00 (ncbuild 1-5 vs 5-12), the
+                                     -- block stalled; the spine's idle ground cons (15+ in its pool) build them instead
+    WAIT_NC_S      = 120,            -- ... or this long after FROM without it (the line box alone)
+    BASE_PER_MIN   = 0.25,           -- blocks a minute with no raids on its side
+    PRESSURE_PER_MIN = 2.0,          -- more blocks a minute at a 100% share of the approach traffic
+    ARC_DEG        = 50,             -- a side = the approach bins within this of the offshoot's bearing from the base centre
+    MAX_BLOCKS     = 8,              -- blocks per offshoot
+    START_CREDIT   = 1,              -- the first block opens when it is seeded
+    URGENT_GAP_S   = 60,             -- a raid on a side with no standing offshoot lab opens a block at most this often
+    MIN_SEP        = 2500,           -- the second offshoot this far from the first at least
+    STEP           = 256,            -- outline sampling step
+    OUT            = 260,            -- origin this far out of the outline (then outward by 96 until the first row fits)
+    OUT_TRIES      = 8,
+    SIDE           = 1,              -- columns past the first 2 the offshoot may bend toward its pull
+    SAFE_R         = 600,
+    REBUILD_GAP_S  = 30,
+    LAB            = nil,            -- nil: the plan's T1 ground lab with the largest share (else FIRST_VP_NAME)
+    LOG_EVERY      = 60 * 30,
+}
+
+local function OLog(fmtStr, ...)
+    local f = S and S.frame or 0
+    Spring.Echo(string.format("[OFF] %d:%02d " .. fmtStr, math.floor(f / 1800), math.floor(f / 30) % 60, ...))
+end
+
+local function OCfg()
+    local G = GCfg()
+    if not (G and G.OFFSHOOTS) then return nil end
+    if S.ocfg then return S.ocfg end
+    local out = {}
+    for k, v in pairs(M.OFFSHOOT_DEFAULTS) do out[k] = v end
+    if type(G.OFFSHOOTS) == "table" then
+        for k, v in pairs(G.OFFSHOOTS) do
+            if M.OFFSHOOT_DEFAULTS[k] == nil and k ~= "LAB" then OLog("offshoots: option '%s' unknown (typo?)", tostring(k)) end
+            out[k] = v
+        end
+    end
+    S.ocfg = out
+    return out
+end
+
+local function Offshoots()
+    local out = {}
+    for _, L in ipairs(S.lats or {}) do if L.off then out[#out + 1] = L end end
+    return out
+end
+
+-- the main area's approach map (area_defence publishes it): { cx, cz, bins = { ... } }
+local function Approach()
+    local env = S.env
+    return env.Approach and env.Approach() or nil
+end
+
+-- share of the approach traffic within ARC_DEG of bearing `ang` from the map's centre point (cx, cz); 0 with no traffic
+local function SideShare(ang, ap, O)
+    if not (ap and ap.bins) then return 0, nil end
+    local n, total, mine, bestA, bestV = #ap.bins, 0, 0, nil, -1
+    local arc = math.rad(O.ARC_DEG)
+    for i = 1, n do
+        local v = ap.bins[i] or 0
+        total = total + v
+        local a = (i - 0.5) / n * 2 * math.pi - math.pi
+        local d = math.abs(math.atan2(math.sin(a - ang), math.cos(a - ang)))
+        if d <= arc then
+            mine = mine + v
+            if v > bestV then bestA, bestV = a, v end
+        end
+    end
+    if total <= 0 then return 0, nil end
+    return mine / total, (bestV > 0) and bestA or nil
+end
+
+-- the T1 ground lab an offshoot block takes
+local function OffshootLabName(O)
+    if O.LAB then return O.LAB end
+    local K = Cfg()
+    local best, bs
+    for name, share in pairs(S.plan or {}) do
+        -- (a ground lab: its units can walk to the raid; air labs answer through the air squad already)
+        if UnitDefNames[name] and LabTier(name) == "t1" and not SG.CFG.AIR[name] and not (K.AIR_LABS or {})[name] and not AirOnly(name)
+           and (not bs or share > bs or (share == bs and name < best)) then best, bs = name, share end
+    end
+    return best or K.FIRST_VP_NAME or "corvp"
+end
+
+-- Seeding: the predicted outline's edge points, the two farthest from the main spine (the second also far from the first), an origin just
+-- outside the outline there with its axis pointing out (the outline's sides are axis-aligned: the line's rotations are multiples of 90).
+local function OffshootSeed(O)
+    local env = S.env
+    local rects = env.BaseOutline and env.BaseOutline() or nil
+    if not rects or #rects == 0 then OLog("offshoots: no base outline; none seeded"); S.offSeeded = true; return end
+    for _, r in ipairs(rects) do OLog("offshoots: base outline %s (%d, %d) - (%d, %d)", tostring(r.name), r.x0, r.z0, r.x1, r.z1) end
+    local mx, mz = SG.ToWorld(S.grid, SG.BlockUV(S.grid, 0, 0))
+    do      -- the main spine's labs' centre, when it has blocks
+        local sx, sz, n = 0, 0, 0
+        for _, b in ipairs(S.blocks) do if LatOf(b) == S.lat0 then sx, sz, n = sx + b.ax, sz + b.az, n + 1 end end
+        if n > 0 then mx, mz = sx / n, sz / n end
+    end
+    local function Inside(x, z, except, pad)
+        for k, r in ipairs(rects) do
+            if k ~= except and x > r.x0 - pad and x < r.x1 + pad and z > r.z0 - pad and z < r.z1 + pad then return true end
+        end
+        return false
+    end
+    local pts = {}
+    for k, r in ipairs(rects) do
+        local sides = {
+            { r.x0, r.z0, r.x0, r.z1, -1, 0 }, { r.x1, r.z0, r.x1, r.z1, 1, 0 },
+            { r.x0, r.z0, r.x1, r.z0, 0, -1 }, { r.x0, r.z1, r.x1, r.z1, 0, 1 },
+        }
+        for _, sd in ipairs(sides) do
+            local len = math.sqrt((sd[3] - sd[1]) ^ 2 + (sd[4] - sd[2]) ^ 2)
+            local n = math.max(1, math.floor(len / O.STEP))
+            for t = 0, n do
+                local x, z = sd[1] + (sd[3] - sd[1]) * t / n, sd[2] + (sd[4] - sd[2]) * t / n
+                -- (a point another rect covers is inside the base, not on its edge)
+                if not Inside(x + sd[5] * 64, z + sd[6] * 64, nil, 0) then
+                    pts[#pts + 1] = { x = x, z = z, nx = sd[5], nz = sd[6], d = math.sqrt(Dist2(x, z, mx, mz)) }
+                end
+            end
+        end
+    end
+    -- an origin outside the outline at point p that fits a first row (2 blocks), or nil
+    local function Fit(p, id)
+        local geo = SP.GeometryFor(p.nx, p.nz)
+        local pxr, pzr = RotateOffset(0, 1, geo.rot)
+        geo.px, geo.pz = pxr, pzr
+        for k = 0, O.OUT_TRIES - 1 do
+            local ox = math.floor((p.x + p.nx * (O.OUT + 96 * k)) / 16 + 0.5) * 16
+            local oz = math.floor((p.z + p.nz * (O.OUT + 96 * k)) / 16 + 0.5) * 16
+            local L = { id = id, off = true, grid = SG.New { ox = ox, oz = oz, dx = p.nx, dz = p.nz, px = pxr, pz = pzr, cols = GCfg().COLS },
+                        cells = {}, gslots = {}, badCells = {}, geo = geo, side = O.SIDE, safeR = O.SAFE_R }
+            local ok = true
+            for j = 0, GCfg().COLS - 1 do
+                local x, z = GridCellOK(0, j, nil, L)
+                if not x then ok = false; break end
+                local bx, bz = SG.ToWorld(L.grid, SG.BlockUV(L.grid, 0, j))
+                if Inside(bx, bz, nil, 120) then ok = false; break end
+            end
+            if ok then return L end
+        end
+        return nil
+    end
+    table.sort(pts, function(a, b) if a.d ~= b.d then return a.d > b.d end; if a.x ~= b.x then return a.x < b.x end; return a.z < b.z end)
+    local chosen = {}
+    for id = 1, O.N do
+        local best, bestS
+        for _, p in ipairs(pts) do
+            local s = p.d
+            local farEnough = true
+            for _, c in ipairs(chosen) do
+                local dc = math.sqrt(Dist2(p.x, p.z, c.p.x, c.p.z))
+                if dc < O.MIN_SEP then farEnough = false end
+                s = math.min(s, dc)
+            end
+            if farEnough and (not bestS or s > bestS) then
+                local L = Fit(p, id)
+                if L then best, bestS = { p = p, L = L }, s end
+            end
+        end
+        if not best then OLog("offshoots: no room for offshoot %d (%d edge points)", id, #pts); break end
+        chosen[#chosen + 1] = best
+        local L = best.L
+        L.ox0, L.oz0 = L.grid.ox, L.grid.oz
+        L.credit, L.lastF = O.START_CREDIT, S.frame
+        -- the side's bearing from the base's centre (the outline's middle)
+        local cx, cz, n = 0, 0, 0
+        for _, r in ipairs(rects) do cx, cz, n = cx + (r.x0 + r.x1) / 2, cz + (r.z0 + r.z1) / 2, n + 1 end
+        cx, cz = cx / n, cz / n
+        L.cx, L.cz = cx, cz
+        L.bearing = math.atan2(L.oz0 - cz, L.ox0 - cx)
+        L.Pull = function()
+            -- a raid on this side pulls it (the threat its labs answer); else the busiest approach on its side; else straight out
+            if L.threatX and S.frame - (L.threatF or -1e9) <= 60 * 30 then return L.threatX, L.threatZ, "raid" end
+            local share, a = SideShare(L.bearing, Approach(), O)
+            L.share = share
+            if a then
+                local r = math.sqrt(Dist2(L.ox0, L.oz0, L.cx, L.cz)) + 3000
+                return L.cx + math.cos(a) * r, L.cz + math.sin(a) * r, "approach"
+            end
+            return L.grid.ox + L.grid.dx * 1e4, L.grid.oz + L.grid.dz * 1e4, "out"
+        end
+        S.lats[#S.lats + 1] = L
+        OLog("offshoot %d at (%d, %d) axis (%d, %d) lab facing %d: %.0f from the main spine, edge point (%d, %d)", id, L.ox0, L.oz0, L.grid.dx, L.grid.dz,
+            L.geo.facing, best.p.d, best.p.x, best.p.z)
+    end
+    S.offSeeded = true
+end
+
+local function OffshootStep()
+    local O = OCfg()
+    if not O or not S.lat0 then return end
+    local env = S.env
+    if not S.offSeeded then
+        if S.frame < O.FROM then return end
+        local ncReady = env.BaseOutline and select(2, env.BaseOutline())
+        if not ncReady and S.frame < O.FROM + O.WAIT_NC_S * 30 then return end
+        OffshootSeed(O)
+    end
+    local ap = Approach()
+    local threats = env.DefenceThreats and env.DefenceThreats() or nil
+    for _, L in ipairs(Offshoots()) do
+        local dt = (S.frame - (L.lastF or S.frame)) / 30
+        L.lastF = S.frame
+        local share = SideShare(L.bearing, ap, O)
+        L.share = share
+        L.credit = math.min(2, (L.credit or 0) + dt / 60 * (O.BASE_PER_MIN + O.PRESSURE_PER_MIN * share))
+        -- its blocks and labs
+        local nb, building, labs, freeSlots = 0, false, 0, {}
+        for _, b in ipairs(S.blocks) do
+            if b.lat == L then
+                nb = nb + 1
+                for _, it in ipairs(b.ses.state.queue) do if it.cls == "nano" and it.status ~= "built" and not IsHeld(it) then building = true end end
+            end
+        end
+        for _, s in ipairs(S.slots) do
+            if s.lat == L then
+                if s.state == "lab" or s.state == "build" then
+                    s.keep = true
+                    if s.state == "lab" then labs = labs + 1 end
+                elseif s.state == "free" and not s.merged then freeSlots[#freeSlots + 1] = s end
+            end
+        end
+        L.nBlocks, L.nLabs = nb, labs
+        -- a raid its labs answer (area_defence marks the threat's offshoot): pull toward it; no standing lab -> a block at once
+        L.threatX = nil
+        for _, t in ipairs(threats or {}) do
+            if t.off == L.id then L.threatX, L.threatZ, L.threatF = t.px or t.x, t.pz or t.z, S.frame; break end
+        end
+        if L.threatX and labs == 0 and #freeSlots == 0 and S.frame - (L.urgentF or -1e9) >= O.URGENT_GAP_S * 30 then
+            L.urgentF = S.frame
+            L.credit = math.max(L.credit, 1)
+            OLog("offshoot %d: a raid on its side and no lab standing: a block now", L.id)
+        end
+        -- lost labs come back
+        for _, s in ipairs(freeSlots) do
+            if S.frame - (s.offRebuildF or -1e9) >= O.REBUILD_GAP_S * 30 and (not env.Safe or env.Safe(s.wx, s.wz, O.SAFE_R)) then
+                s.offRebuildF = S.frame
+                StartBuild(s, OffshootLabName(O))
+                s.keep = true
+                OLog("offshoot %d: slot %d builds its lab (%s)", L.id, s.id, s.labName or "?")
+            end
+        end
+        -- (a lost lab that cannot be rebuilt yet -- a raid on it -- does not hold the growth: games 2026-11-25 sat at credit 2 with 1 block)
+        if L.credit >= 1 and not building and nb < O.MAX_BLOCKS then
+            local b = OpenBlock(L)
+            if b then
+                L.credit = L.credit - 1
+                local s = b.slotsIdx[1]
+                if s then StartBuild(s, OffshootLabName(O)); s.keep = true; s.offRebuildF = S.frame end
+                OLog("offshoot %d: block %d opened (%d of %d; side share %.0f%%, credit %.2f)", L.id, b.index, nb + 1, O.MAX_BLOCKS, share * 100, L.credit)
+            else
+                L.credit = math.min(L.credit, 0.9)      -- (no cell: try again as the credit refills)
+            end
+        end
+        if S.frame - (L.logF or -1e9) >= O.LOG_EVERY then
+            L.logF = S.frame
+            Spring.Echo(string.format("[OFF] %d:%02d offshoot %d: blocks %d, labs %d, credit %.2f, side share %.0f%%%s", math.floor(S.frame / 1800),
+                math.floor(S.frame / 30) % 60, L.id, nb, labs, L.credit, share * 100, L.threatX and ", RAID on its side" or ""))
+        end
+    end
+end
+
+-- OFFSHOOTS: { { id, x, z (origin), dx, dz (axis), labs = { uid ... }, blocks, share } } (area_defence: which labs answer a raid)
+function M.Offshoots()
+    local out = {}
+    if not (S and S.lats) then return out end
+    for _, L in ipairs(S.lats) do
+        if L.off then
+            local labs = {}
+            for _, s in ipairs(S.slots) do if s.lat == L and s.state == "lab" and s.uid and Alive(s.uid) then labs[#labs + 1] = s.uid end end
+            out[#out + 1] = { id = L.id, x = L.ox0, z = L.oz0, dx = L.grid.dx, dz = L.grid.dz, labs = labs, blocks = L.nBlocks or 0, share = L.share or 0 }
+        end
+    end
+    return out
+end
+
 local function GridGrow()
     local G = GCfg()
     if not G or not S.started or (S.openAfter and S.frame < S.openAfter) then return end
+    OffshootStep()
     GridHelpBuild()
     GridHoldT3Con()
     -- a gantry going up: its own row's lane fills with nanos now, released past the throttle, so they stand when the frame does
@@ -3117,8 +3465,13 @@ end
 function M.MemberIDs()
     local out = {}
     if not S then return out end
-    for uid, L in pairs(S.labs) do if L.slot and Alive(uid) then out[#out + 1] = uid end end
-    for uid, N in pairs(S.nanos) do if not N.adopted and Alive(uid) then out[#out + 1] = uid end end
+    -- (OFFSHOOTS: an offshoot's lab and nanos are not the "spine" area's -- they sit at the far edge of the base, the main area covers them)
+    local function Off(L) return type(L) == "table" and L.slot and type(L.slot) == "table" and L.slot.off ~= nil end
+    for uid, L in pairs(S.labs) do if L.slot and Alive(uid) and not Off(L) then out[#out + 1] = uid end end
+    for uid, N in pairs(S.nanos) do
+        local b = N.block and S.blocks[N.block]
+        if not N.adopted and Alive(uid) and not (b and b.lat and b.lat.off) then out[#out + 1] = uid end
+    end
     table.sort(out)
     return out
 end

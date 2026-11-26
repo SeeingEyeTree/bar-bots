@@ -183,6 +183,8 @@ end
 
 -- ── Driver ────────────────────────────────────────────────────────────────────
 
+local function ByUid(p, q) return p.uid < q.uid end
+
 local function Member(uid)
     local x, _, z = Spring.GetUnitPosition(uid)
     if not x then return nil end
@@ -197,14 +199,20 @@ end
 -- fastOnly: a between-ticks frame -- only units whose first behaviour has cfg.period dividing the frame (see the header).
 function H:Update(frame, ctx, fastOnly)
     local members, dead = {}, {}
+    local reg = self.reg
     for uid, a in pairs(self.units) do
         local n1 = a.names[1]
         local p = fastOnly and n1 and a.cfg[n1].period
         if fastOnly and not (p and frame % p == 0) then
             -- not due on this frame
         elseif Spring.GetUnitDefID(uid) then
-            local m = Member(uid)
-            if m then members[uid] = m else dead[#dead + 1] = uid end
+            -- (a unit whose behaviours are all noop -- gator_raid / brute_raid with their log off -- needs no record: nothing will read it)
+            local live = false
+            for i = 1, #a.names do local b = reg[a.names[i]]; if not (b and b.noop) then live = true; break end end
+            if live then
+                local m = Member(uid)
+                if m then members[uid] = m else dead[#dead + 1] = uid end
+            end
         else
             dead[#dead + 1] = uid
         end
@@ -218,9 +226,17 @@ function H:Update(frame, ctx, fastOnly)
         local cohorts, any = {}, false
         for uid, a in pairs(self.units) do
             local name = a.names[depth]
-            if name and not acted[uid] and members[uid] then
+            local nb = name and reg[name]
+            if nb and nb.noop then
+                if not acted[uid] and members[uid] then any = true end      -- (a noop claims nothing: the unit falls through to its next behaviour)
+            elseif name and not acted[uid] and members[uid] then
                 any = true
-                local ck = name .. "|" .. a.key[name]
+                -- (the cohort key, cached per unit and behaviour: a string built per unit per tick was much of the host's garbage, 2026-11-25)
+                local kk = a.key[name]
+                a.ckc = a.ckc or {}
+                local cc = a.ckc[name]
+                local ck
+                if cc and cc[1] == kk then ck = cc[2] else ck = name .. "|" .. tostring(kk); a.ckc[name] = { kk, ck } end
                 local c = cohorts[ck]
                 if not c then c = { name = name, key = a.key[name], cfg = a.cfg[name], list = {} }; cohorts[ck] = c end
                 c.list[#c.list + 1] = members[uid]
@@ -240,7 +256,7 @@ function H:Update(frame, ctx, fastOnly)
                 if b.Init then b.Init(st) end
                 self.state[ck] = st
             end
-            table.sort(c.list, function(p, q) return p.uid < q.uid end)
+            table.sort(c.list, ByUid)
             local sx, sz, sv = 0, 0, 0
             for _, u in ipairs(c.list) do sx, sz, sv = sx + u.x * u.v, sz + u.z * u.v, sv + u.v end
             local group = { cfg = c.cfg, list = c.list, value = sv }

@@ -326,8 +326,17 @@ function M.BuildSectors(size, margin, filter)
 end
 
 -- Which sector key contains this position, for a grid built at `size`.
+local skCache = {}       -- [size][ix][iz] = key: the same strings, built once (speed refactor 2026-11-25: a concat per unit per scout tick)
 function M.SectorKey(x, z, size)
-    return (math.floor(x / size) * size) .. "_" .. (math.floor(z / size) * size)
+    local ix, iz = math.floor(x / size), math.floor(z / size)
+    if ix ~= ix or iz ~= iz then return (ix * size) .. "_" .. (iz * size) end   -- (NaN: not a table key)
+    local bySize = skCache[size]
+    if not bySize then bySize = {}; skCache[size] = bySize end
+    local col = bySize[ix]
+    if not col then col = {}; bySize[ix] = col end
+    local k = col[iz]
+    if not k then k = (ix * size) .. "_" .. (iz * size); col[iz] = k end
+    return k
 end
 
 return M

@@ -319,11 +319,14 @@ function M.enemies_near(x, z, radius, myAllyTeam)
     local msz = Game.mapSizeZ
     local cx  = math.max(radius, math.min(msx - radius, x))
     local cz  = math.max(radius, math.min(msz - radius, z))
-    local found = Spring.GetUnitsInCylinder(cx, cz, radius) or {}
-    local enemies = {}
-    for _, uid in ipairs(found) do
+    -- (speed refactor 2026-11-25) the engine drops our own / allied units (ENEMY_UNITS); the Lua check stays for eco_sim, whose selector is "all"
+    local found = Spring.GetUnitsInCylinder(cx, cz, radius, Spring.ENEMY_UNITS or -4) or {}
+    local enemies, n = {}, 0
+    for i = 1, #found do
+        local uid = found[i]
         if Spring.GetUnitAllyTeam(uid) ~= myAllyTeam then
-            table.insert(enemies, uid)
+            n = n + 1
+            enemies[n] = uid
         end
     end
     return enemies

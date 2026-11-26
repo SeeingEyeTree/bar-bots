@@ -7,6 +7,8 @@
 --   local TH = VFS.Include("LuaUI/Widgets/bar_framework/defence/threats.lua").New{ cfg, TM, EI, UQ, MM, allyID, areas = fn() -> { area, ... } }
 --   TH.Step(frame) -> threats, gone      TH.Hist(eid) -> { x, z, vx, vz, f }
 
+local LOG_DEF = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("DEF")   -- [DEF] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=DEF / bot_testing --log DEF turns them on)
+local function LogDEF(s) if LOG_DEF then Spring.Echo(s) end end
 local M = {}
 
 M.CFG = {
@@ -211,7 +213,9 @@ function M.New(o)
         t.fortV, t.fortMax = nil, nil
         if C.FORT_R and EI and EI.Records then
             local fv, keep = 0, nil
-            for _, rec in pairs(EI.Records()) do
+            local recList = EI.ArmedRecords and EI.ArmedRecords() or {}      -- (armed records only, same order: speed refactor 2026-11-25)
+            if not EI.ArmedRecords then for _, rec in pairs(EI.Records()) do recList[#recList + 1] = rec end end
+            for ri = 1, #recList do local rec = recList[ri]
                 local c = rec.c
                 if c and c.armed and not c.mobile and c.hitsGnd and (c.range or 0) >= 300
                    and (t.x - rec.x) ^ 2 + (t.z - rec.z) ^ 2 <= C.FORT_R ^ 2 then
@@ -226,7 +230,7 @@ function M.New(o)
                 t.fortV = fv
                 if not fortLogged[t.id] then
                     fortLogged[t.id] = true
-                    Spring.Echo(string.format("[DEF] threat #%d at %d,%d (value %d) is FORTIFIED: enemy static %d within %d -- the line stops at %d of %d",
+                    LogDEF(string.format("[DEF] threat #%d at %d,%d (value %d) is FORTIFIED: enemy static %d within %d -- the line stops at %d of %d",
                         t.id, t.x, t.z, t.v, fv, C.FORT_R, keep or -1, t.dEco))
                 end
                 if keep then

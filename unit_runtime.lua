@@ -331,8 +331,78 @@ function NET.AwayPoint(ux, uz, gx, gz)
     NET.awayN = (NET.awayN or 0) + 1
     return MM.Clamp(ux + dx / dd * D, uz + dz / dd * D, 100)
 end
+-- METALBOT_LUAPROF (eco_sim only: os.getenv is nil in BAR): seconds per subsystem tag, the top ones logged every game-minute as [UPROF]
+-- In BAR: a file LuaUI/Widgets/bar_framework/metalbot_luaprof.flag turns it on too (Spring timers; replay_logs.py on a real game's replay, 2026-11-25)
+NET.profClock = (os and os.getenv and os.getenv("METALBOT_LUAPROF") and os.clock) or nil
+if not NET.profClock and VFS and VFS.FileExists and VFS.FileExists("LuaUI/Widgets/bar_framework/metalbot_luaprof.flag") and Spring.GetTimer and Spring.DiffTimers then
+    local base = Spring.GetTimer()
+    NET.profClock = function() return Spring.DiffTimers(Spring.GetTimer(), base) end
+end
+NET.prof = NET.profClock and {} or nil
+do                                                -- "fn" in METALBOT_LUAPROF or in the flag file: per-function timers too (click_army ProfWrap; slower)
+    local spec = os and os.getenv and os.getenv("METALBOT_LUAPROF") or nil
+    if not spec and NET.prof and VFS and VFS.LoadFile then
+        local okL, txt = pcall(VFS.LoadFile, "LuaUI/Widgets/bar_framework/metalbot_luaprof.flag")
+        if okL then spec = txt end
+    end
+    NET.profFn = NET.prof and type(spec) == "string" and spec:find("fn") ~= nil or nil
+end
+NET.LOG = VFS.Include("LuaUI/Widgets/bar_framework/log.lua")   -- log channels (2026-11-25): debug rows off by default
+NET.profN, NET.profMax, NET.profMem, NET.profHist = {}, {}, {}, { 0, 0, 0 }
+-- (2026-11-25, speed refactor Stage 0) every tag is printed with its call count, not only the top 14; NET.ProfBegin / ProfEnd time work that is not a NET.Safe step
+function NET.ProfBegin()
+    return NET.profClock(), collectgarbage("count")
+end
+function NET.ProfEnd(tag, t0, m0)
+    local dt = NET.profClock() - t0
+    local prof = NET.prof
+    prof[tag] = (prof[tag] or 0) + dt
+    NET.profN[tag] = (NET.profN[tag] or 0) + 1
+    if dt > (NET.profMax[tag] or 0) then NET.profMax[tag] = dt end
+    if tag == "callin/GameFrame" then                     -- frames over budget: what the player feels as stutter
+        local h = NET.profHist
+        if dt > 0.016 then h[1] = h[1] + 1 end
+        if dt > 0.033 then h[2] = h[2] + 1 end
+        if dt > 0.050 then h[3] = h[3] + 1 end
+    end
+    local dm = collectgarbage("count") - m0                -- KB allocated (a collection inside makes it negative: skipped)
+    if dm > 0 then NET.profMem[tag] = (NET.profMem[tag] or 0) + dm end
+    local f = Spring.GetGameFrame and Spring.GetGameFrame() or 0
+    if f - (NET.profF or 0) >= 1800 then
+        NET.profF = f
+        local m = math.floor(f / 1800)
+        local list = {}
+        for k, v in pairs(prof) do list[#list + 1] = { k, v } end
+        table.sort(list, function(x, y) return x[2] > y[2] end)
+        for i0 = 1, #list, 14 do                           -- every tag, 14 to a row: tag=seconds(calls, max ms)
+            local parts = {}
+            for i = i0, math.min(i0 + 13, #list) do
+                local k = list[i][1]
+                parts[#parts + 1] = string.format("%s=%.2f(n%d max %.0fms)", k, list[i][2], NET.profN[k] or 0, 1000 * (NET.profMax[k] or 0))
+            end
+            Spring.Echo("[UPROF] " .. m .. " cumulative s: " .. table.concat(parts, " "))
+        end
+        local ml = {}
+        for k, v in pairs(NET.profMem) do ml[#ml + 1] = { k, v } end
+        table.sort(ml, function(x, y) return x[2] > y[2] end)
+        local mp = {}
+        for i = 1, math.min(30, #ml) do mp[#mp + 1] = string.format("%s=%.0f", ml[i][1], ml[i][2] / 1024) end
+        Spring.Echo("[UPROF] " .. m .. " cumulative MB allocated: " .. table.concat(mp, " "))
+        local h = NET.profHist
+        Spring.Echo(string.format("[UPROF] %d unit-controller frames over 16 / 33 / 50 ms (cumulative): %d / %d / %d", m, h[1], h[2], h[3]))
+    end
+end
+-- modules time their own sub-steps through this (area_defence "ad/..." tags); nil when the profiler is off
+if NET.prof and WG then WG.MetalBotProf = { Begin = NET.ProfBegin, End = NET.ProfEnd } end
 function NET.Safe(tag, fn, ...)
-    local ok, err = pcall(fn, ...)
+    local ok, err
+    if NET.prof then
+        local t0, m0 = NET.ProfBegin()
+        ok, err = pcall(fn, ...)
+        NET.ProfEnd(tag, t0, m0)
+    else
+        ok, err = pcall(fn, ...)
+    end
     if ok then return true end
     local f = Spring.GetGameFrame and Spring.GetGameFrame() or 0
     NET.errN[tag] = (NET.errN[tag] or 0) + 1
@@ -1121,8 +1191,13 @@ local function AssignScouts(frame)
     for unitID in pairs(combatUnits) do
         if spGetUnitDefID(unitID) then mobile[#mobile + 1] = unitID end
     end
-    SP.Observe(frame, mobile)
-    if SN then SN.Observe(frame, mobile) end
+    local xs, zs = {}, {}                     -- (one position fetch for both: speed refactor 2026-11-25)
+    for i = 1, #mobile do
+        local x, _, z = spGetUnitPosition(mobile[i])
+        xs[i], zs[i] = x or false, z or false
+    end
+    SP.Observe(frame, mobile, xs, zs)
+    if SN then SN.Observe(frame, mobile, xs, zs) end
 
     local hunting = EG and EG.Hunting()
     local _, _, _, income = Spring.GetTeamResources(myTeamID, "metal")
@@ -2138,6 +2213,8 @@ function widget:Initialize()
     CA = EI and Load("click_army")
     if CA then
         NET.caAway = K.RETREAT_AWAY and true or nil   -- RETREAT_AWAY: set into click_army's CFG after its Init (below, in the first GameFrame)
+        CA.prof = WG and WG.MetalBotProf or nil      -- (speed refactor: click_army's "ca/..." sub-tags, only while profiling)
+        CA.profFn = NET.profFn                       -- ("fn" in the luaprof flag / METALBOT_LUAPROF=fn: also time its helpers, "ca/fn/...")
         CA.Init{ cfg = Load("bot_config").Preset("click_army", "RAID", K.CLICK_ARMY), label = "RAID_BOT",     -- CLICK_ARMY = { ... }: a variant's click_army tweaks (CORE_ROWS_ECO: the opening raid)
                  unseen = function(x, z, f, whole) if SP and SP.NextUnseen then return SP.NextUnseen(x, z, f, whole) end end,   -- (an `and` chain would cut the second return value, z)
                  holdHome = (K.HOLD_HOME or (K.RAID_RESPONSE and K.RAID_RESPONSE.COVER) or K.AREA_DEFENCE) and function()
@@ -2233,7 +2310,7 @@ function widget:Initialize()
                         end,
                         cfg = K.AIR_WING, label = "unit_runtime" } end
     -- unit_runtime: bomb_run for stances whose plan has bomb_run (claims at RAID priority, above endgame's BOMBER_WAIT parking)
-    BR = EI and Load("bomb_run")
+    BR = EI and K.BOMB_RUN ~= false and Load("bomb_run")      -- (BOMB_RUN = false: no bombing runs at all -- CORE_v5_HUMAN, 2026-11-25, for frame time)
     if BR then BR.Init{ MM = MM, UQ = UQ, EI = EI, ARMY = ARMY, bombers = bombers, combat = combatUnits, guards = homeGuards, scouts = scoutUnits,
                         cfg = K.BOMB_RUN, label = "unit_runtime" } end
     SF = nil        -- RAID_BOT: no slow group
@@ -2573,7 +2650,7 @@ function NET.av.Update(frame)
     local r = AVR.Rates(avT, frame)
     local proj = AVR.Project(own, enemy, r, (WG.AvHorizonS or AVR.CFG.HORIZON_S))
     mb.avOwnRate, mb.avEnemyRate, mb.avProjRatio = r.own, r.enemy, proj
-    if r.own and frame - NET.av.logF >= 900 then
+    if r.own and NET.LOG.On("AV") and frame - NET.av.logF >= 900 then
         NET.av.logF = frame
         Spring.Echo(string.format("[AV] %d:%02d own ground %.0f (%+.1f m/s) enemy scouted %.0f (reinforcing %.1f m/s) -> projected ratio %s (raw %s)",
             math.floor(frame / 1800), math.floor(frame / 30) % 60, own, r.own, enemy, r.enemy,
@@ -3616,12 +3693,10 @@ end
 -- Report each attack once when it first crosses a band, and again if it escalates.
 -- Echo-only for now: nothing acts on this yet, so the numbers can be checked against
 -- the exploiter bots' known arrival times before any unit is moved because of them.
-local incidentSeen = {}
+local incidentSeen = setmetatable({}, { __mode = "k" })   -- (weak keys: an incident threat_map dropped is forgotten here too)
 local function EchoThreat(frame)
     if not TM then return end
-    local air = TM.ChannelScore("air")
-    local gnd = TM.ChannelScore("ground")
-
+    -- (2026-11-25: the air / ground ChannelScore results were computed here every second and never used)
     for _, inc in ipairs(TM.Incidents()) do
         local score = TM.IncidentScore(inc)
         local band  = TM.IncidentBand(inc, score)
@@ -3643,7 +3718,10 @@ end
 -- AREA_DEFENCE: once per raid-response pass (a planner error is logged, not fatal to the unit controller)
 function NET.DefenceStep(frame)       -- (a NET field: Install is at the 200-locals limit)
     if not NET.ad then return end
+    local t0, m0
+    if NET.prof then t0, m0 = NET.ProfBegin() end
     local ok, err = pcall(NET.ad.Step, frame)
+    if t0 then NET.ProfEnd("area_defence", t0, m0) end
     if not ok and frame - (NET.adErrF or -1e9) >= 300 then NET.adErrF = frame; Spring.Echo("[DEF] error: " .. tostring(err)) end
 end
 
@@ -3656,8 +3734,35 @@ if K.LRPC then
     end
 end
 
+-- HUMAN TAKEOVER (bar_framework/human_takeover.lua; HUMAN_TAKEOVER is a global only in the takeover's include env): the person's units leave the
+-- bot's registries (army, muster, home guard, anti-raid, responders) and come back when handed back.  2026-11-25, user: "the unit controller lag
+-- grew to be unplayable" -- owned units never join a raid group, so they sat in the free / muster pools for good and every planner scanned, sorted
+-- and routed them each tick (a real game with 416 owned units: unit controller 25.8 s per game-minute at 14:00, 14 s without the takeover).
+NET.htParked = {}        -- [unitID] = { defID, muster, home, anti }   (on NET: the file is at Lua's 200-locals limit)
+function NET.HtPark(frame)
+    local htParked = NET.htParked
+    local HT = HUMAN_TAKEOVER
+    if not HT then return end
+    for uid in pairs(HT.owned) do
+        if not htParked[uid] and (combatUnits[uid] or musterPool[uid] or homeGuards[uid]) then
+            htParked[uid] = { defID = combatUnits[uid], muster = musterPool[uid] ~= nil, home = homeGuards[uid], anti = antiRaid[uid] }
+            combatUnits[uid], musterPool[uid], homeGuards[uid], antiRaid[uid], responding[uid] = nil, nil, nil, nil, nil
+        end
+    end
+    for uid, p in pairs(htParked) do
+        if not HT.owned[uid] then
+            htParked[uid] = nil
+            if spGetUnitDefID(uid) and p.defID then            -- handed back: an army unit again (to the muster pool unless it was a home guard)
+                combatUnits[uid] = p.defID
+                if p.home then homeGuards[uid] = true; antiRaid[uid] = p.anti else musterPool[uid] = frame end
+            end
+        end
+    end
+end
+
 function widget:GameFrame(frame)
     local S = NET.Safe      -- every subsystem step runs under pcall (ERROR CONTAINMENT, top of Install): one failing does not stop the rest
+    if frame % 15 == 0 then S("human_takeover_park", NET.HtPark, frame) end
     if NET.caAway and CA and CA.CFG then CA.CFG.RETREAT_AWAY = NET.AwayPoint; NET.caAway = nil end
     if frame % 30 == 0 then S("geometry", EchoGeometry) end
     if NET.lf then S("lrpc", NET.lf.Update, frame) end                            -- LRPC
@@ -3690,12 +3795,14 @@ function widget:GameFrame(frame)
     end
 
     if NET.sr then S("safe_route", NET.sr.Update, frame) end                   -- SAFE_ROUTE: the cost grid (rebuilt on its own period)
-    if HOST and frame % 10 == 0 then S("behaviours", HOST.Update, HOST, frame, CTX)
+    -- (every 15 frames, was 10: 2026-11-25 speed pass, user: "making it faster is more important" -- the host rebuilt a record per unit each tick)
+    if HOST and frame % 15 == 8 then S("behaviours", HOST.Update, HOST, frame, CTX)      -- (8: off the planning frame, KPF 20)
     elseif HOST and HOST.fastAny then S("behaviours_fast", HOST.Update, HOST, frame, CTX, true) end      -- behaviours with a cfg.period (demon_press, range_kite period) run between ticks
 
     -- unit clock: re-tier the duties once a second (offset from the planners), send the held orders on their frames
     if TM and frame % 30 == 7 then S("clock", function() ARMY.UpdateClock(frame, TM.Contacts()) end) end
     S("flush", ARMY.Flush, frame)
+    if CA and CA.Step then S("click_army_step", CA.Step, frame) end      -- SPREAD_GROUPS: the attack groups queued by the planning frame
 
     -- Retreat is checked more often than the line is replanned, and claimed first
     -- so a damaged unit is off the line before the line tries to re-task it.
@@ -3731,7 +3838,10 @@ function widget:GameFrame(frame)
         if ManeuverPlan() then
             -- maneuver plan: the blobs, not click_army, are the ground army
             if MD then
+                local t0M, m0M
+                if NET.prof then t0M, m0M = NET.ProfBegin() end
                 local okM, errM = pcall(MDm.Update, MD, frame)
+                if t0M then NET.ProfEnd("maneuver", t0M, m0M) end
                 if not okM then Spring.Echo("[MD] error: " .. tostring(errM)) end
                 local mb = WG and WG.MetalBot
                 if mb then                                -- the blob posts, for line_transition's radar posts
@@ -3762,7 +3872,10 @@ function widget:GameFrame(frame)
                 CA.Update(frame)
             end)
             if MD and (push.mode == "raid" or next(MD.units)) then   -- the garrison / the raid's responders keep their posts while the rest is out
+                local t0M, m0M
+                if NET.prof then t0M, m0M = NET.ProfBegin() end
                 local okM, errM = pcall(MDm.Update, MD, frame)
+                if t0M then NET.ProfEnd("maneuver", t0M, m0M) end
                 if not okM then Spring.Echo("[MD] error: " .. tostring(errM)) end
             end
         end

@@ -1025,12 +1025,16 @@ local function SpinePullPoint(T, memS)
 end
 
 -- Is world point (x, z) on the nano-column block's strip (its width + pad, along any row)?
-local function OnNanoCols(T, x, z, pad)
+local function OnNanoCols(T, x, z, pad, bounded)
     local nc = T.nc
     local L = nc and not nc.off and nc.L
     if not L then return false end
     local rx, rz = x - L.ox, z - L.oz
     local c = rx * L.vx + rz * L.vz
+    if bounded and nc.extent then
+        local a = rx * L.ux + rz * L.uz
+        if a < nc.extent.a0 - (pad or 0) or a > nc.extent.a1 + (pad or 0) then return false end
+    end
     return c >= -(pad or 0) and c <= L.width + (pad or 0)
 end
 
@@ -1093,7 +1097,8 @@ local function SpineEnv(T, g)
             if mb and mb.enemyBP and mb.enemyBP.x then return mb.enemyBP.x, mb.enemyBP.z, "enemy" end
             return nil
         end,
-        GridCellOK  = function(x, z) return not OnNanoCols(T, x, z, 336) end,
+        -- (bounded, OFFSHOOTS: only along the strip's predicted length -- an offshoot may stand past its far end)
+        GridCellOK  = function(x, z, bounded) return not OnNanoCols(T, x, z, 336, bounded) end,
         -- slot_spine GRID LEAP (2026-11-24): fly a spine nano to (x, z) with the unit side's air lift (WG.AirLift); false when there is none
         Lift        = function(uid, x, z, key)
             local L = T.WG and T.WG.AirLift
@@ -1103,6 +1108,27 @@ local function SpineEnv(T, g)
         end,
         LiftBusy    = function(uid) local L = T.WG and T.WG.AirLift; return L and L.Busy and L.Busy(uid) or false end,
         OnGridCell  = function(x, z) T.spineBoxes = T.spineBoxes or {}; T.spineBoxes[#T.spineBoxes + 1] = { x = x, z = z } end,
+        -- slot_spine OFFSHOOTS (2026-11-25): the base's predicted final outline as world boxes -- the line's box (its grown rows included) and the
+        -- nano-column strip at its predicted full length -- and whether the strip is known yet (second value)
+        BaseOutline = function()
+            local out = {}
+            if T.lineBox then local b = T.lineBox; out[#out + 1] = { x0 = b.x0, x1 = b.x1, z0 = b.z0, z1 = b.z1, name = "line" } end
+            local nc = T.nc
+            local L = nc and not nc.off and nc.L
+            local e = nc and nc.extent
+            if L and e then
+                local xs, zs = {}, {}
+                for _, ac in ipairs({ { e.a0, 0 }, { e.a1, 0 }, { e.a0, L.width }, { e.a1, L.width } }) do
+                    local x, z = L.World(ac[1], ac[2])
+                    xs[#xs + 1], zs[#zs + 1] = x, z
+                end
+                out[#out + 1] = { x0 = math.min(unpack(xs)), x1 = math.max(unpack(xs)), z0 = math.min(unpack(zs)), z1 = math.max(unpack(zs)), name = "nanocols" }
+            end
+            return out, (L and e) and true or false
+        end,
+        -- area_defence's approach map (main area) and threat list (mb.defence: unit widget)
+        Approach       = function() local mb = T.WG and T.WG.MetalBot; return mb and mb.defence and mb.defence.approach or nil end,
+        DefenceThreats = function() local mb = T.WG and T.WG.MetalBot; return mb and mb.defence and mb.defence.list or nil end,
     }
 end
 X.SpineGeo, X.SpineEnv = SpineGeo, SpineEnv

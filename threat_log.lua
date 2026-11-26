@@ -22,6 +22,10 @@
 --   TL.OnUnitDestroyed(...)              -- before TM.OnUnitDestroyed
 
 local M = {}
+-- 2026-11-25: channel TML, OFF by default (bar_framework/log.lua; it was 62% of a real game's log and only threat_map_viz reads it).
+-- Turn it on with METALBOT_LOG=TML (eco_sim) or bot_testing.py --log TML.  Off, every entry point returns at once.
+local LOG = VFS.Include("LuaUI/Widgets/bar_framework/log.lua")
+M.ENABLED = LOG.On("TML")
 
 M.SNAP_PERIOD = 150   -- 5 game-seconds
 M.MAX_ALLIES  = 400
@@ -53,6 +57,7 @@ local function IsCombatant(defID)
 end
 
 function M.Frame(frame)
+    if not M.ENABLED then return end
     if not TM or frame % M.SNAP_PERIOD ~= 0 then return end
 
     -- Logged again whenever the foe estimate moves (a sighting replaces the mirror guess).
@@ -94,6 +99,7 @@ end
 
 function M.OnDamaged(victimID, victimDefID, damage, weaponDefID, projectileID,
                      attackerID, attackerDefID, frame)
+    if not M.ENABLED then return end
     local vx, _, vz = Spring.GetUnitPosition(victimID)
     if not vx then return end
     local ax, az = "-", "-"
@@ -109,7 +115,7 @@ function M.OnDamaged(victimID, victimDefID, damage, weaponDefID, projectileID,
 end
 
 function M.OnUnitDestroyed(unitID, defID, isMine, frame, attackerID)
-    if not isMine then return end
+    if not M.ENABLED or not isMine then return end
     local x, _, z = Spring.GetUnitPosition(unitID)
     if not x then return end
     local ally = "-"

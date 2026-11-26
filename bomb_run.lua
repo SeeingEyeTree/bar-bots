@@ -21,6 +21,9 @@ local BC = VFS.Include("LuaUI/Widgets/bar_framework/bot_config.lua")   -- Apply(
 
 M.CFG = {
     EVERY         = 30,
+    -- POINTS_EVERY (2026-11-25, user's game replayed: bomb_run 43 s over 19 min, worst call 194 ms -- the bombing points compare every known
+    -- enemy building with every other and check the AA at each): the points are re-planned at most this often (frames)
+    POINTS_EVERY  = 150,
     LAUNCH_MIN    = 20,       -- bombers up before the first wave goes
     LAUNCH_FLOOR  = 12,       -- ...or this many once the raid has waited LAUNCH_WAIT
     LAUNCH_WAIT   = 2700,     -- frames (90 s) after the plan says BOMB
@@ -219,19 +222,53 @@ end
 -- Bombing points: value-weighted cluster centres of STATIC enemy economy, best first, at least POINT_SEP apart, each
 -- under the AA cap.  Returns { {x, z, damage, aa, score}, ... } (at most `want`).
 function M.Points(frame, want, aaCap)
+    local pc = S and S.ptsCache
+    if pc and frame - pc.f < (CFG.POINTS_EVERY or 0) and pc.want == want and math.abs(pc.cap - aaCap) <= 0.25 * math.max(pc.cap, 1) then return pc.out end
+    local out = M.PointsNow(frame, want, aaCap)
+    if S then S.ptsCache = { f = frame, want = want, cap = aaCap, out = out } end
+    return out
+end
+function M.PointsNow(frame, want, aaCap)
     local hx, hz = MM.Home()
     local pts = {}
     for _, t in ipairs(EI.RaidTargets(frame)) do
         if not t.mobile then pts[#pts + 1] = t end
     end
+    -- (speed refactor 2026-11-25) neighbours from a CLUSTER_R bucket grid, not every pair (O(P^2) over enemy eco: hundreds of winds).  The
+    -- neighbour indices are sorted, so each sum adds the same values in the same order as the old full loop (bit-identical points).
+    local R = CFG.CLUSTER_R
+    local cell, dvOf = {}, {}
+    for i, t in ipairs(pts) do
+        local k = math.floor(t.x / R) * 65536 + math.floor(t.z / R)
+        local l = cell[k]
+        if not l then l = {}; cell[k] = l end
+        l[#l + 1] = i
+        dvOf[i] = DamageValue(t)
+    end
+    local near = {}
     local cands = {}
     for _, c in ipairs(pts) do
         local sum, sx, sz = 0, 0, 0
-        for _, t in ipairs(pts) do
-            if Dist(c.x, c.z, t.x, t.z) <= CFG.CLUSTER_R then
-                local dv = DamageValue(t)
-                sum, sx, sz = sum + dv, sx + t.x * dv, sz + t.z * dv
+        local n = 0
+        local gx, gz = math.floor(c.x / R), math.floor(c.z / R)
+        for ix = gx - 1, gx + 1 do
+            for iz = gz - 1, gz + 1 do
+                local l = cell[ix * 65536 + iz]
+                if l then
+                    for q = 1, #l do
+                        local j = l[q]
+                        local t = pts[j]
+                        if Dist(c.x, c.z, t.x, t.z) <= R then n = n + 1; near[n] = j end
+                    end
+                end
             end
+        end
+        for q = #near, n + 1, -1 do near[q] = nil end
+        table.sort(near)
+        for q = 1, n do
+            local j = near[q]
+            local t, dv = pts[j], dvOf[j]
+            sum, sx, sz = sum + dv, sx + t.x * dv, sz + t.z * dv
         end
         if sum >= CFG.MIN_POINT then
             local x, z = sx / sum, sz / sum
@@ -407,14 +444,17 @@ function M.Update(frame, plan)
         if why then EndWave(frame, why, fighters, bombers); GoHome(frame, fighters); GoHome(frame, bombers); return end
         local who = Assign(bombers, pts)
         S.assign = {}
-        local oppCands
-        if CFG.OPPORTUNE then
-            oppCands = {}
-            for _, t in ipairs(EI.RaidTargets(frame)) do
-                if not t.mobile then oppCands[#oppCands + 1] = { x = t.x, z = t.z, uid = t.uid, dv = DamageValue(t) } end
+        local oppCands                         -- (built on first use: only a bomber that is ready to drop needs it)
+        local function OppCands()
+            if not oppCands then
+                oppCands = {}
+                for _, t in ipairs(EI.RaidTargets(frame)) do
+                    if not t.mobile then oppCands[#oppCands + 1] = { x = t.x, z = t.z, uid = t.uid, dv = DamageValue(t) } end
+                end
             end
-            S.opp = S.opp or {}
+            return oppCands
         end
+        if CFG.OPPORTUNE then S.opp = S.opp or {} end
         local nOpp = 0
         for _, b in ipairs(bombers) do
             local i = who[b.uid]
@@ -422,10 +462,10 @@ function M.Update(frame, plan)
             if p then
                 S.assign[b.uid] = p
                 local t
-                if oppCands and BombReady(b.uid, frame) then
+                if CFG.OPPORTUNE and BombReady(b.uid, frame) then
                     local old = S.opp[b.uid]
                     if old and Alive(old.uid or -1) then t = EnRoute(frame, b, p, CFG.AA_MAX * wave.startValue * CFG.COMMIT_AA, { old }) end
-                    t = t or EnRoute(frame, b, p, CFG.AA_MAX * wave.startValue * CFG.COMMIT_AA, oppCands)
+                    t = t or EnRoute(frame, b, p, CFG.AA_MAX * wave.startValue * CFG.COMMIT_AA, OppCands())
                 end
                 if t then
                     S.opp[b.uid] = t

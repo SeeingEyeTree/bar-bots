@@ -35,7 +35,7 @@ end
 local function Grid(list, cell)
     local g = {}
     for _, p in ipairs(list) do
-        local k = math.floor(p.x / cell) .. ":" .. math.floor(p.z / cell)
+        local k = (math.floor(p.x / cell) + 1024) * 4096 + (math.floor(p.z / cell) + 1024)   -- (numeric keys: a string per cell visited was most of this module's time)
         local b = g[k]
         if not b then b = {}; g[k] = b end
         b[#b + 1] = p
@@ -49,9 +49,10 @@ local function SumNear(g, cell, x, z, r)
     local z0, z1 = math.floor((z - r) / cell), math.floor((z + r) / cell)
     for i = x0, x1 do
         for j = z0, z1 do
-            local b = g[i .. ":" .. j]
+            local b = g[(i + 1024) * 4096 + (j + 1024)]
             if b then
-                for _, p in ipairs(b) do
+                for q = 1, #b do
+                    local p = b[q]
                     local dx, dz = p.x - x, p.z - z
                     if dx * dx + dz * dz <= r2 then s = s + (p.v or 0) end
                 end

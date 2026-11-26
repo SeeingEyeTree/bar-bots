@@ -27,6 +27,8 @@
 --   AD.Owns(uid)   AD.Units() -> { [uid] = defID }   AD.FightGroups()   AD.HomeAAWant()
 -- Log rows: [DEF].
 
+local LOG_DEF = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("DEF")   -- [DEF] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=DEF / bot_testing --log DEF turns them on)
+local function LogDEF(s) if LOG_DEF then Spring.Echo(s) end end
 local BC = VFS.Include("LuaUI/Widgets/bar_framework/bot_config.lua")
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
 local function Part(name) return VFS.Include("LuaUI/Widgets/bar_framework/defence/" .. name .. ".lua") end
@@ -85,7 +87,15 @@ M.CFG = {
     -- of the area nearest to it (as before); "far" = the short walls of the area FARTHEST from our labs fill first (each area takes at most its
     -- shortfall per tick, then the next farthest; every wall full -> nearest).  Pair with WALL = { LIFT_POUNDERS = true } so they are flown there.
     WALL_FILL    = "nearest",
+    -- OFFSHOOTS (2026-11-25, CORE_v5; slot_spine GRID OFFSHOOTS): a threat whose post an offshoot's labs are closer to than any other ground lab
+    -- (by RATIO, and by MIN_GAIN elmos) is that offshoot's: its labs get a lab_orders request for the cover it still lacks (need - built, in units of
+    -- the first pick), and the units they make while it lasts go straight to its borrowed-army squad (not to the raids).  false = off.
+    --   { PICKS = { names, best first } (nil: the raider_veh role), RATIO = 0.8, MIN_GAIN = 600, TIER = "normal" }
+    OFFSHOOTS    = false,
+    -- time to cover: a [DEF] cover row per threat (seconds from first seen until its defenders on it reach the need, or gone uncovered).  Logging only.
+    COVER_LOG    = true,
 }
+M.OFFSHOOT_DEFAULTS = { PICKS = nil, RATIO = 0.8, MIN_GAIN = 600, TIER = "normal" }
 M.NIL_OPTIONS = { "AREAS", "THREATS", "WALL", "AIR", "ARMY", "CHECKLIST", "BUILD" }
 
 local function Dist(ax, az, bx, bz) local dx, dz = ax - bx, az - bz; return math.sqrt(dx * dx + dz * dz) end
@@ -118,7 +128,7 @@ function M.New(o)
                           anchorPoint = spec.anchorPoint, axis = spec.axis, SIDE_R = spec.SIDE_R, wall = spec.wall, prefer = spec.prefer,
                           cfg = PartCfg(AR, "areas", C.AREAS, o.label) }
         areas[#areas + 1] = a
-        Spring.Echo(string.format("[DEF] area %s declared (radius %d%s)", a.id, a.cfg.R_MAX, spec.members and ", own member list" or ", labs / eco / static builders"))
+        LogDEF(string.format("[DEF] area %s declared (radius %d%s)", a.id, a.cfg.R_MAX, spec.members and ", own member list" or ", labs / eco / static builders"))
         return a
     end
 
@@ -170,7 +180,7 @@ function M.New(o)
             if up > g then g = up
             else while g > 0 and p.avg < C.PRESS_DOWN * thr[g] do g = g - 1 end end
             if g ~= p.groups then
-                Spring.Echo(string.format("[DEF] %s area %s raid pressure %.2f: %d wall(s) at full size (was %d)", Clock(frame), a.id, p.avg, g, p.groups))
+                LogDEF(string.format("[DEF] %s area %s raid pressure %.2f: %d wall(s) at full size (was %d)", Clock(frame), a.id, p.avg, g, p.groups))
                 p.groups = g
             end
         end
@@ -184,7 +194,15 @@ function M.New(o)
             local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
             if d and d.isFactory then
                 local x, _, z = Spring.GetUnitPosition(uid)
-                if x then out[#out + 1] = { x = x, z = z } end
+                if x then
+                    -- gnd: it makes armed ground units (the offshoot test compares only those)
+                    local gnd = false
+                    for _, oid in ipairs(d.buildOptions or {}) do
+                        local od = UnitDefs[oid]
+                        if od and not od.canFly and (od.speed or 0) > 0 and od.weapons and #od.weapons > 0 and not (od.buildOptions or {})[1] then gnd = true; break end
+                    end
+                    out[#out + 1] = { x = x, z = z, uid = uid, gnd = gnd }
+                end
             end
         end
         st.labs = out
@@ -195,9 +213,80 @@ function M.New(o)
         return (tonumber(inc) or 0) * (tonumber(share) or 0)
     end
 
+    -- ── OFFSHOOTS (slot_spine GRID OFFSHOOTS, WG.Spine.Offshoots) ────────────────
+    -- which threats an offshoot's labs answer first, and their lab_orders requests for the cover still missing
+    local OC
+    if C.OFFSHOOTS then
+        OC = {}
+        for k, v in pairs(M.OFFSHOOT_DEFAULTS) do OC[k] = v end
+        if type(C.OFFSHOOTS) == "table" then for k, v in pairs(C.OFFSHOOTS) do OC[k] = v end end
+        OC.PICKS = OC.PICKS or { ROLES.Get("raider_veh") }
+        OC.pickSet = {}
+        for _, n in ipairs(OC.PICKS) do OC.pickSet[n] = true end
+    end
+    function AD.OffshootStep(frame, threats)
+        local SPm = WG and WG.Spine
+        local offs = SPm and SPm.Offshoots and SPm.Offshoots() or {}
+        st.offLab, st.offThreat = {}, {}
+        if #offs == 0 then return end
+        for _, o in ipairs(offs) do for _, uid in ipairs(o.labs) do st.offLab[uid] = o.id end end
+        local short, ids = {}, {}
+        for _, t in ipairs(threats) do
+            t.off = nil
+            local px, pz = t.px or t.x, t.pz or t.z
+            local dOther = math.huge
+            for _, l in ipairs(st.labs or {}) do
+                if l.gnd and not st.offLab[l.uid] and Spring.GetUnitDefID(l.uid) then dOther = math.min(dOther, Dist(l.x, l.z, px, pz)) end
+            end
+            local best, bd
+            for _, o in ipairs(offs) do
+                for _, uid in ipairs(o.labs) do
+                    local x, _, z = Spring.GetUnitPosition(uid)
+                    if x then local d = Dist(x, z, px, pz); if not bd or d < bd then best, bd = o.id, d end end
+                end
+            end
+            if best and bd < OC.RATIO * dOther and dOther - bd >= OC.MIN_GAIN then
+                t.off = best
+                local miss = math.max(0, t.need - (t.built or t.have or 0))
+                short[best] = (short[best] or 0) + miss
+                -- the offshoot's raid: the one most short (its new units go there)
+                if not ids[best] or miss > ids[best].miss then ids[best] = { id = t.id, miss = miss } end
+            end
+        end
+        local LO = WG and WG.LabOrders
+        local d1 = UnitDefNames[OC.PICKS[1]]
+        local unitV = d1 and ((d1.metalCost or 0) + (d1.energyCost or 0) / 70) or 150
+        for _, o in ipairs(offs) do
+            local k = o.id
+            if ids[k] then st.offThreat[k] = ids[k].id end
+            local n = math.ceil((short[k] or 0) / math.max(1, unitV))
+            if LO and n > 0 and #o.labs > 0 then
+                local set = {}
+                for _, uid in ipairs(o.labs) do set[uid] = true end
+                LO.Request("defence:off" .. k, { picks = OC.PICKS, n = n, tier = OC.TIER, require = false, where = function(lab) return set[lab.id] == true end })
+                st.offLogF = st.offLogF or {}
+                if frame - (st.offLogF[k] or -1e9) >= 450 then
+                    st.offLogF[k] = frame
+                    Spring.Echo(string.format("[OFF] %s offshoot %d answers raid #%s: %d more %s asked from its %d lab(s) (short %.0f)", Clock(frame), k,
+                        tostring(ids[k] and ids[k].id), n, OC.PICKS[1], #o.labs, short[k] or 0))
+                end
+            end
+        end
+    end
+
+    -- sub-step timing under unit_runtime's profiler (WG.MetalBotProf, only while METALBOT_LUAPROF / the luaprof flag is on): "ad/<part>" tags
+    local profT, profM
+    local function PMark(tag)
+        local P = WG and WG.MetalBotProf
+        if not P then return end
+        if tag and profT then P.End(tag, profT, profM) end
+        profT, profM = P.Begin()
+    end
+
     -- ── the tick ───────────────────────────────────────────────────────────────
     function AD.Step(frame)
         if not (MM and MM.Ready and MM.Ready() and TM and ARMY) then return end
+        PMark(nil)
         if #areas == 0 then AD.Declare{ id = "main", R_MAX = C.R_MAX } end
         -- PROXY (macro side proxy_base.lua, user 2026-11-08): the forward base is one more area while it stands (its lab, nanos and con's buildings
         -- within PROXY_R of its spot)
@@ -221,7 +310,7 @@ function M.New(o)
         elseif st.proxy and not (PB and PB.x) then
             for i = #areas, 1, -1 do if areas[i] == st.proxy then table.remove(areas, i) end end
             wall.DropArea(st.proxy.id)
-            Spring.Echo(string.format("[DEF] %s area proxy dropped (the proxy base is gone)", Clock(frame)))
+            LogDEF(string.format("[DEF] %s area proxy dropped (the proxy base is gone)", Clock(frame)))
             st.proxy = nil
         end
         st.proxyKey = PB and PB.key or 0
@@ -247,6 +336,7 @@ function M.New(o)
         local NCm = WG and WG.NanoCols
         if C.NC_AREA and NCm and NCm.Members then FarArea("ncArea", "nanocols", NCm.Members, { keep = true }) end
         for _, a in ipairs(areas) do a.Refresh(frame) end
+        PMark("ad/refresh")
         local dt = st.lastF and (frame - st.lastF) / 30 or 0
         st.lastF = frame
         local threats = TH.Step(frame)
@@ -259,6 +349,7 @@ function M.New(o)
         end
         UpdatePressure(frame, threats, dt)
         CL.Update(frame)
+        PMark("ad/threats")
         -- a new wall unit joins the walls of the area nearest to it (a Pounder from the proxy's lab stays at the proxy)
         local function NearestArea(x, z)
             local best, bd
@@ -290,7 +381,7 @@ function M.New(o)
             table.sort(order, function(p, q) if p.d ~= q.d then return p.d > q.d end return p.id < q.id end)
             local memo = {}
             chooser = function(x, z)
-                local key = math.floor(x) .. ":" .. math.floor(z)
+                local key = math.floor(x) * 65536 + math.floor(z)       -- (a number, not a string per call; map coordinates < 65536)
                 if memo[key] then return memo[key] end
                 local pick
                 for _, e in ipairs(order) do if e.left > 0 then e.left = e.left - 1; pick = e.id; break end end
@@ -299,18 +390,21 @@ function M.New(o)
                 return pick
             end
         end
+        PMark("ad/chooser")
         for _, a in ipairs(areas) do
             local _, g = Pressure(a.id)
             wall.Sync(frame, a, g, CL.TzarsOn(), chooser)
         end
+        PMark("ad/wall_sync")
         build.Step(frame)
 
         -- what stands on each threat now
         local airMine = air.Mine(byId)
         local armyMine, back, raided = army.Mine(byId, frame)
+        PMark("ad/mine")
         st.back, st.raided = st.back + back, st.raided + raided
         if back > 0 then
-            Spring.Echo(string.format("[DEF] %s handback: %d borrowed unit(s) back to the army (%d raid from where they stand)", Clock(frame), back, raided))
+            LogDEF(string.format("[DEF] %s handback: %d borrowed unit(s) back to the army (%d raid from where they stand)", Clock(frame), back, raided))
         end
         local wallsOn = {}
         for _, a in ipairs(areas) do
@@ -366,6 +460,7 @@ function M.New(o)
             for _, l in ipairs(st.labs) do tLab = math.min(tLab, Dist(l.x, l.z, t.px, t.pz) / C.REINF_SPEED) end
             t.prodPot = (tLab * C.REINF_SPEED <= C.PROD_R and tLab < math.huge) and prodRate * C.PROD_FRAC * math.max(0, t.tThreat - tLab) or 0
         end
+        PMark("ad/pool")
         table.sort(threats, function(a, b) return a.slack < b.slack end)
         local takenP, takenA, prodUsed = {}, {}, 0
         for _, t in ipairs(threats) do
@@ -408,6 +503,7 @@ function M.New(o)
             end
         end
 
+        PMark("ad/assign")
         -- 3. the AIR squad (user 2026-11-08, after game 7: "make it really simple.  Just have shurikens go to stun anything within 1-2k elmos of the base ...
         -- don't do value matching with them.  Air does not add to value it just goes in and stuns/kills everything.  The same amount of units go to
         -- defend, and air goes into stun"): every air unit goes to the threat closest to the eco that is within AIR_R of it (the one it is on keeps it
@@ -431,7 +527,7 @@ function M.New(o)
                 if have >= want then break end
                 air.SetArea(uid, "proxy"); have, moved = have + 1, moved + 1
             end
-            if moved > 0 then Spring.Echo(string.format("[DEF] %s air: %d unit(s) to the proxy (%d of %d there)", Clock(frame), moved, have, total)) end
+            if moved > 0 then LogDEF(string.format("[DEF] %s air: %d unit(s) to the proxy (%d of %d there)", Clock(frame), moved, have, total)) end
         elseif st.far and st.ncArea then
             -- FAR_AIR: a raid on the nano columns the ground cannot reach in time: FAR_AIR_FRAC of the air squad goes there
             local total, have, cands = 0, 0, {}
@@ -445,7 +541,7 @@ function M.New(o)
                 if have >= want then break end
                 air.SetArea(uid, "nanocols"); have, moved = have + 1, moved + 1
             end
-            if moved > 0 then Spring.Echo(string.format("[DEF] %s air: %d unit(s) to the nano columns (far raid; %d of %d there)", Clock(frame), moved, have, total)) end
+            if moved > 0 then LogDEF(string.format("[DEF] %s air: %d unit(s) to the nano columns (far raid; %d of %d there)", Clock(frame), moved, have, total)) end
         else
             for uid, ow in pairs(units) do if ow.area then air.SetArea(uid, nil) end end
         end
@@ -517,7 +613,7 @@ function M.New(o)
                     st.airSplitLogF = frame
                     local parts = {}
                     for _, t in ipairs(inReach) do parts[#parts + 1] = string.format("#%d %d", t.id, nAir[t.id] or 0) end
-                    Spring.Echo(string.format("[DEF] %s air (%s) split over %d threats: %s", Clock(frame), k, #inReach, table.concat(parts, ", ")))
+                    LogDEF(string.format("[DEF] %s air (%s) split over %d threats: %s", Clock(frame), k, #inReach, table.concat(parts, ", ")))
                 end
             end
         else
@@ -531,8 +627,8 @@ function M.New(o)
         for _, a in ipairs(areas) do
             local target = targets[a.id]
             if (target and target.id) ~= st.airTarget[a.id] then
-                if target then Spring.Echo(string.format("[DEF] %s air (%s): %d units to #%d at %d,%d (%.0f from the eco)", Clock(frame), a.id, nAir[target.id] or 0, target.id, target.x, target.z, target.dEco))
-                elseif st.airTarget[a.id] then Spring.Echo(string.format("[DEF] %s air (%s): no raid within %d of the eco, home", Clock(frame), a.id, C.AIR_R)) end
+                if target then LogDEF(string.format("[DEF] %s air (%s): %d units to #%d at %d,%d (%.0f from the eco)", Clock(frame), a.id, nAir[target.id] or 0, target.id, target.x, target.z, target.dEco))
+                elseif st.airTarget[a.id] then LogDEF(string.format("[DEF] %s air (%s): no raid within %d of the eco, home", Clock(frame), a.id, C.AIR_R)) end
                 st.airTarget[a.id] = target and target.id or nil
             end
             if target then target.nAir = nAir[target.id] or 0 end
@@ -596,11 +692,37 @@ function M.New(o)
         if covered then st.coverSince = st.coverSince or frame else st.coverSince = nil end
         local borrowed = 0
         for _, r in pairs(responding) do if r.def then borrowed = borrowed + 1 end end
+        if C.OFFSHOOTS then AD.OffshootStep(frame, threats) end
+        if C.COVER_LOG then
+            st.coverT = st.coverT or {}
+            local live = {}
+            for _, t in ipairs(threats) do
+                live[t.id] = true
+                local c = st.coverT[t.id]
+                if not c then c = { f0 = frame, v = t.v, off = t.off }; st.coverT[t.id] = c end
+                c.v, c.off = math.max(c.v, t.v), c.off or t.off
+                if not c.done and t.have >= t.need then
+                    c.done = true
+                    Spring.Echo(string.format("[COV] %s cover #%d after %ds (value %.0f, %s%s)", Clock(frame), t.id, math.floor((frame - c.f0) / 30), c.v,
+                        t.area and t.area.id or "-", c.off and (", offshoot " .. c.off) or ""))
+                end
+            end
+            for id, c in pairs(st.coverT) do
+                if not live[id] then
+                    if not c.done then
+                        Spring.Echo(string.format("[COV] %s cover #%d never: gone after %ds (value %.0f%s)", Clock(frame), id, math.floor((frame - c.f0) / 30), c.v,
+                            c.off and (", offshoot " .. c.off) or ""))
+                    end
+                    st.coverT[id] = nil
+                end
+            end
+        end
         -- per threat (defence_interrupts on the macro side): where it goes, when it arrives, what it needs and what reaches it in time
         local list = {}
         for _, t in ipairs(threats) do
             list[#list + 1] = { id = t.id, x = t.x, z = t.z, v = t.v, n = t.n, need = t.need, built = t.built or t.have or 0, t = t.tThreat,
-                                ex = t.ex, ez = t.ez, dEco = t.dEco, area = t.area and t.area.id or nil, heavy = t.heavy, vx = t.vx, vz = t.vz }
+                                ex = t.ex, ez = t.ez, dEco = t.dEco, area = t.area and t.area.id or nil, heavy = t.heavy, vx = t.vx, vz = t.vz,
+                                px = t.px, pz = t.pz, off = t.off }
         end
         -- enemy air that can hit the ground near each area (its AA interrupts)
         local airs = {}
@@ -632,11 +754,14 @@ function M.New(o)
         if far then st.farSince = st.farSince or frame else st.farSince = nil end
         st.far = (far and frame - st.farSince >= C.FAR_HOLD_S * 30) and far or nil
         if st.far and not st.farLogged then
-            Spring.Echo(string.format("[DEF] %s FAR raid on the nano columns: #%d value %.0f at %d,%d -- the ground is late; air answers", Clock(frame), st.far.id, st.far.value, st.far.x, st.far.z))
+            LogDEF(string.format("[DEF] %s FAR raid on the nano columns: #%d value %.0f at %d,%d -- the ground is late; air answers", Clock(frame), st.far.id, st.far.value, st.far.x, st.far.z))
         end
         st.farLogged = st.far ~= nil
         st.def = { frame = frame, margin = margin, needUnits = needUnits, covered = covered, coverS = st.coverSince and (frame - st.coverSince) / 30 or 0,
                    list = list, airs = airs, farThreat = st.far,
+                   -- the main area's approach map (slot_spine OFFSHOOTS: the side the raids come from grows its offshoot faster)
+                   approach = (function() local a = areas[1]; if not (a and a.Bins and a.N() > 0) then return nil end
+                       local cx, cz = a.Centre(); return { cx = cx, cz = cz, bins = a.Bins() } end)(),
                    threats = #threats, borrowed = borrowed, handedBack = st.back, raided = st.raided, walls = wall.Summary(), air = air.Count(),
                    checklist = CL.Rows(), homeAAWant = CL.HomeAAWant(),
                    proxy = st.proxy and { margin = pMargin, threats = pThreats, value = pValue, wallShort = (function()
@@ -676,12 +801,12 @@ function M.New(o)
             end
         end
 
-        if frame - st.logF >= C.LOG_EVERY and #threats > 0 then
+        if LOG_DEF and frame - st.logF >= C.LOG_EVERY and #threats > 0 then     -- (rows formatted only while [DEF] is on)
             st.logF = frame
             for _, t in ipairs(threats) do
                 local g = {}
                 for name, k in pairs(t.guess) do g[#g + 1] = k .. "x " .. name end
-                Spring.Echo(string.format("[DEF] %s #%d at %d,%d value %.0f (%d units%s%s) -> %s %d,%d %.0f away, %.0fs | wall %.0f + air %.0f (not counted) + army %.0f = %.0f / need %.0f"
+                LogDEF(string.format("[DEF] %s #%d at %d,%d value %.0f (%d units%s%s) -> %s %d,%d %.0f away, %.0fs | wall %.0f + air %.0f (not counted) + army %.0f = %.0f / need %.0f"
                     .. " (built %.0f%s) %s | slack %.0fs | %s",
                     Clock(frame), t.id, t.x, t.z, t.v, t.n, t.dots > 0 and (", " .. t.dots .. " radar dots as " .. table.concat(g, " ")) or "",
                     ((t.aa or 0) > 0 and string.format(", AA %.0f", t.aa) or "") .. (t.airWhy and (", no air: " .. t.airWhy) or ""),
@@ -689,16 +814,17 @@ function M.New(o)
                     (t.prodCover or 0) > 0 and string.format(", production %.0f", t.prodCover) or "", t.covered and "covered" or "UNCOVERED",
                     t.slack, t.mode or "-"))
             end
-            Spring.Echo(string.format("[DEF] %s margin %.2f%s%s, %d borrowed, air %d", Clock(frame), math.min(margin, 99), needUnits and ", NEED UNITS" or "",
+            LogDEF(string.format("[DEF] %s margin %.2f%s%s, %d borrowed, air %d", Clock(frame), math.min(margin, 99), needUnits and ", NEED UNITS" or "",
                 covered and string.format(", covered %ds", math.floor(st.def.coverS)) or "", borrowed, air.Count()))
         end
-        if frame - (st.scoreF or -1e9) >= 1800 then
+        if LOG_DEF and frame - (st.scoreF or -1e9) >= 1800 then
             st.scoreF = frame
             local sc = AD.Score()
-            Spring.Echo(string.format("[DEF] %s score: wall killed %.0f lost %.0f | air killed %.0f lost %.0f | army killed %.0f lost %.0f | %d borrowed now, %d handed back (%d to raid)",
+            LogDEF(string.format("[DEF] %s score: wall killed %.0f lost %.0f | air killed %.0f lost %.0f | army killed %.0f lost %.0f | %d borrowed now, %d handed back (%d to raid)",
                 Clock(frame), sc.wall.k, sc.wall.l, sc.air.k, sc.air.l, sc.army.k, sc.army.l, borrowed, st.back, st.raided))
         end
         st.def.score = AD.Score()
+        PMark("ad/air_rest")
     end
 
     function AD.Publish(frame, mb)
@@ -708,11 +834,32 @@ function M.New(o)
     function AD.FightGroups() return st.fight end
     -- units made by the proxy's labs belong to the proxy's walls (UnitCreated has the builder; UnitFinished, where Offer runs, does not)
     local proxyBorn = {}
+    local offBorn = {}       -- OFFSHOOTS: [uid] = offshoot id, a unit an offshoot lab started while that offshoot had a raid to answer
     function AD.NoteCreated(uid, defID, builderID)
         local PB = WG and WG.ProxyBase
         if PB and builderID and PB.labs and PB.labs[builderID] then proxyBorn[uid] = true end
+        local k = builderID and st.offLab and st.offLab[builderID]
+        if k and st.offThreat and st.offThreat[k] then offBorn[uid] = k end
     end
     function AD.Offer(uid, defID)
+        -- OFFSHOOTS: a unit its offshoot made for a raid goes to that raid's borrowed squad; the chain goes on (it becomes an army unit the raids
+        -- leave alone while it is borrowed: click_army skips responding units), handed back as any borrowed unit once the raid is covered / gone
+        local k = offBorn[uid]
+        if k then
+            offBorn[uid] = nil
+            local tid = st.offThreat and st.offThreat[k]
+            local t
+            for _, x in ipairs(st.threats or {}) do if x.id == tid then t = x; break end end
+            local d = UnitDefs[defID]
+            -- (only the picks: a Pounder / Lasher never becomes an army unit -- slow_front / the wall own those)
+            if t and d and OC and OC.pickSet[d.name] then
+                army.Take(uid, t)
+                st.offMade = st.offMade or {}
+                st.offMade[k] = (st.offMade[k] or 0) + 1
+                Spring.Echo(string.format("[OFF] %s offshoot %d: %s goes to raid #%d", Clock(Spring.GetGameFrame()), k, d.name, t.id))
+                return false
+            end
+        end
         local home = proxyBorn[uid] and st.proxy and "proxy" or nil
         proxyBorn[uid] = nil
         return wall.Offer(uid, defID, home) or air.Offer(uid, defID)

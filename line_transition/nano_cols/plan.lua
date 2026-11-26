@@ -19,6 +19,8 @@
 --            fewer blocks in flight -- frames of both kinds stand, so the nano focus (nanos.lua) always has one of the type the economy needs.
 -- Part of line_transition (installed before nano_cols/fronts.lua).  Log rows "[NC] plan ...".
 
+local LOG_NC = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("NC")   -- [NC] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=NC / bot_testing --log NC turns them on)
+local function LogNC(s) if LOG_NC then Spring.Echo(s) end end
 local M = {}
 
 function M.Install(X)
@@ -196,9 +198,9 @@ function M.Install(X)
         local F = Forecast(T, nc, frame, P)
         if frame - (P.logF or -1e9) >= (K.NC_PLAN_LOG_EVERY or 900) or (severe and severe ~= P.loggedSevere) then
             P.logF, P.loggedSevere = frame, severe
-            Spring.Echo(string.format("[NC] %s forecast: eco spends %.0f m/s, %.0fk metal of eco work left (budget room %d units ~ %.1f blocks) -> over %ds at most %.0f m/s",
+            LogNC(string.format("[NC] %s forecast: eco spends %.0f m/s, %.0fk metal of eco work left (budget room %d units ~ %.1f blocks) -> over %ds at most %.0f m/s",
                 Clock(frame), F.spend, F.remaining / 1000, math.floor(F.room), F.newBlocks, K.NC_PLAN_HORIZON, math.min(F.spend, F.remaining / K.NC_PLAN_HORIZON)))
-            Spring.Echo(string.format("[NC] %s plan: want %s%s | E/M target %.1f (%s, army share %.2f) | metal %.0f -> %.0f (trend +%.0f) | energy need %.0f (upkeep %.0f) vs %.0f -> short %+.0f%% | in flight mex %d wind %d moho %d energy %d windOut %d, gaps %d | banks M %.0f%% E %.0f%% | skips %d",
+            LogNC(string.format("[NC] %s plan: want %s%s | E/M target %.1f (%s, army share %.2f) | metal %.0f -> %.0f (trend +%.0f) | energy need %.0f (upkeep %.0f) vs %.0f -> short %+.0f%% | in flight mex %d wind %d moho %d energy %d windOut %d, gaps %d | banks M %.0f%% E %.0f%% | skips %d",
                 Clock(frame), want, severe and (" [SEVERE " .. severe .. "]") or "", R, tostring(src), share, mi, mFut, trend, eNeed, upkeep, eFut, 100 * short,
                 run.mex, run.wind, run.moho, run.energy, run.windOut, c.gap, 100 * mFrac, 100 * eFrac, nc.skips or 0))
         end

@@ -10,6 +10,8 @@
 --           (frees unit cap for more mohos further out); the NC_LAB_NANOS nearest each T2 air lab of the block stay to support it.
 -- Part of line_transition (installed before nano_cols/fronts.lua, which calls these).  Options read (LT.CFG): NC_*.
 
+local LOG_NC = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("NC")   -- [NC] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=NC / bot_testing --log NC turns them on)
+local function LogNC(s) if LOG_NC then Spring.Echo(s) end end
 local M = {}
 
 function M.Install(X)
@@ -282,7 +284,7 @@ function M.Install(X)
             end
         end
         if started > 0 then
-            Spring.Echo(string.format("[NC] %s reclaiming %d nano(s) whose blocks are all finished (%d eligible, %d kept for T2 labs, %d reclaimed so far)",
+            LogNC(string.format("[NC] %s reclaiming %d nano(s) whose blocks are all finished (%d eligible, %d kept for T2 labs, %d reclaimed so far)",
                 Clock(frame), started, #targets, (function() local k = 0; for _ in pairs(keep) do k = k + 1 end; return k end)(), nc.reclaimed or 0))
         end
         -- a reclaim that stopped (reclaimer taken by a higher job): try again next time

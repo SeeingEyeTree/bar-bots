@@ -28,6 +28,8 @@
 --   MS.OnDestroyed(uid, attackerID, attackerDefID, frame) (logging)
 -- Log rows "[SINK]".  Tests: tests/test_metal_sink.lua, tests/test_dragon_eco_bot.lua (the whole macro).
 
+local LOG_SINK = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("SINK")   -- [SINK] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=SINK / bot_testing --log SINK turns them on)
+local function LogSINK(s) if LOG_SINK then Spring.Echo(s) end end
 local M = {}
 local CH = VFS.Include("LuaUI/Widgets/bar_framework/wg_channels.lua")   -- typed WG access (bar_framework/wg_channels.lua)
 local LEDGER = VFS.Include("LuaUI/Widgets/bar_framework/eco_ledger.lua")   -- spend / energy / unit-cap questions (C3)
@@ -251,7 +253,7 @@ local function SpotPos(n)
     if not geo or not blocks or #blocks == 0 then return nil end
     if not SK.origin and SPINE.GCfg and SPINE.GCfg() then
         SK.origin = NcOrigin()
-        if SK.origin then Spring.Echo(string.format("[SINK] spots start beside the nano columns at (%d, %d) (forward spine: its front stays free)", SK.origin.x, SK.origin.z)) end
+        if SK.origin then LogSINK(string.format("[SINK] spots start beside the nano columns at (%d, %d) (forward spine: its front stays free)", SK.origin.x, SK.origin.z)) end
     end
     if not SK.origin then
         local mx, mz, front = 0, 0, -1e18
@@ -479,7 +481,7 @@ function M.ForecastSurplus(frame, res)
     local s = math.max(inc, F.incFut or inc) - (F.spendFut or 0) - other
     if frame - (SK.fcLogF or -1e9) >= 1800 then
         SK.fcLogF = frame
-        Spring.Echo(string.format("[SINK] %s forecast: income %.0f -> %.0f, eco spends %.0f -> %.0f in %ds (%.0fk work left), army + sink pull %.0f -> surplus now %.0f, then %.0f m/s",
+        LogSINK(string.format("[SINK] %s forecast: income %.0f -> %.0f, eco spends %.0f -> %.0f in %ds (%.0fk work left), army + sink pull %.0f -> surplus now %.0f, then %.0f m/s",
             Clock(frame), inc, F.incFut or inc, F.spendNow or 0, F.spendFut or 0, K.SINK_FORECAST_H, (F.remaining or 0) / 1000, other, inc - pull, s))
     end
     return s
@@ -551,7 +553,7 @@ local function StartJob(J, id, frame, lab, ground)
         if flown then J.liftF = frame end
     end
     if not flown then SendBuilder(id, J, lab) end
-    Spring.Echo(string.format("[SINK] %s %scon %d places the %s lab (%s) at spot %d (%d, %d), try %d%s", Clock(frame),
+    LogSINK(string.format("[SINK] %s %scon %d places the %s lab (%s) at spot %d (%d, %d), try %d%s", Clock(frame),
         ground and "spine " or "", id, J.kind or "sink", lab.name, J.spot, J.x, J.z, J.tries, flown and ", flown there" or ""))
 end
 
@@ -575,7 +577,7 @@ function M.Update(frame, res)
         if not spGetUnitDefID(id) then
             SK.done[id], SK.nDone = nil, SK.nDone - 1
             if trans.noConLabs then trans.noConLabs[id] = nil end
-            Spring.Echo(string.format("[SINK] %s %s lab %d lost (%d left)", Clock(frame), L.kind or "sink", id, SK.nDone))
+            LogSINK(string.format("[SINK] %s %s lab %d lost (%d left)", Clock(frame), L.kind or "sink", id, SK.nDone))
             Publish()
         end
     end
@@ -601,7 +603,7 @@ function M.Update(frame, res)
                 local _, prog = Spring.GetUnitIsBeingBuilt(J.id)
                 local nh = 0
                 for id in pairs(J.helpers) do if spGetUnitDefID(id) then nh = nh + 1 end end
-                Spring.Echo(string.format("[SINK] %s %s lab frame %d (spot %d): %.0f%% built, %d helpers, re-told %d times",
+                LogSINK(string.format("[SINK] %s %s lab frame %d (spot %d): %.0f%% built, %d helpers, re-told %d times",
                     Clock(frame), J.kind or "sink", J.id, J.spot, 100 * (prog or 0), nh, SK.retold or 0))
             end
             -- helpers: free air cons repair the frame until it finishes (one new helper per tick across all jobs)
@@ -617,7 +619,7 @@ function M.Update(frame, res)
                 end
             end
         elseif J.id then          -- the lab (or its frame) died: place it again (a spot that keeps failing is given up for a while)
-            Spring.Echo(string.format("[SINK] %s %s lab %d at spot %d lost before it finished (try %d)", Clock(frame), J.kind or "sink", J.id, J.spot, J.tries))
+            LogSINK(string.format("[SINK] %s %s lab %d at spot %d lost before it finished (try %d)", Clock(frame), J.kind or "sink", J.id, J.spot, J.tries))
             if trans.noConLabs then trans.noConLabs[J.id] = nil end
             ReleaseCons(J)
             J.id, J.since = nil, nil
@@ -635,7 +637,7 @@ function M.Update(frame, res)
                     if id then StartJob(J, id, frame, jl, true)
                     elseif frame - (SK.lastNoCon or -1e9) >= 1800 then
                         SK.lastNoCon = frame
-                        Spring.Echo(string.format("[SINK] %s no spine con can place the %s yet", Clock(frame), jl.name))
+                        LogSINK(string.format("[SINK] %s no spine con can place the %s yet", Clock(frame), jl.name))
                     end
                 end
             elseif J.liftF then
@@ -647,10 +649,10 @@ function M.Update(frame, res)
                     LIFT.Cancel(J.con)
                     J.liftF = nil
                     SendBuilder(J.con, J, jl)
-                    Spring.Echo(string.format("[SINK] %s no transport for con %d after %ds: it walks to spot %d", Clock(frame), J.con, K.SINK_LIFT_CON_WAIT / 30, J.spot))
+                    LogSINK(string.format("[SINK] %s no transport for con %d after %ds: it walks to spot %d", Clock(frame), J.con, K.SINK_LIFT_CON_WAIT / 30, J.spot))
                 end
             elseif frame - J.since > K.SINK_TIMEOUT then
-                Spring.Echo(string.format("[SINK] %s spot %d (%d, %d) timed out", Clock(frame), J.spot, J.x, J.z))
+                LogSINK(string.format("[SINK] %s spot %d (%d, %d) timed out", Clock(frame), J.spot, J.x, J.z))
                 SK.bad[J.spot] = frame
                 if LIFT then LIFT.Cancel(J.con) end
                 ReleaseCons(J)
@@ -672,13 +674,13 @@ function M.Update(frame, res)
         if needD and (not needS or dD + dJ <= sD + sJ) then kind = "decoy" elseif needS then kind = "sink" else break end
         local x, y, z, facing, spot = FindSpot(frame, kind)
         if not x then
-            if not SK.noSite then SK.noSite = true; Spring.Echo(string.format("[SINK] %s no free sink spot", Clock(frame))) end
+            if not SK.noSite then SK.noSite = true; LogSINK(string.format("[SINK] %s no free sink spot", Clock(frame))) end
             break
         end
         SK.jobs[#SK.jobs + 1] = { spot = spot, x = x, y = y, z = z, facing = facing, helpers = {}, tries = 0, kind = kind }
         local cap = SK.lastCap
         local kl = KindLabDef(kind)
-        Spring.Echo(string.format("[SINK] %s spot %d (%d, %d) for %s lab #%d of %d wanted (%s -> %s): waiting for a con (income %.0f, spine can spend %s, bank %.0f / %.0f%s)",
+        LogSINK(string.format("[SINK] %s spot %d (%d, %d) for %s lab #%d of %d wanted (%s -> %s): waiting for a con (income %.0f, spine can spend %s, bank %.0f / %.0f%s)",
             Clock(frame), spot, x, z, kind, (kind == "decoy" and dD + dJ or sD + sJ) + 1, kind == "decoy" and wantD or want, kl.name,
             kind == "decoy" and ((E and E.decoyDef) or ROLES.Get("decoy")) or K.SINK_UNIT, res.metalIncomeS or 0,
             cap and string.format("%.0f", cap) or "?", res.metal, res.metalStorage,
@@ -713,7 +715,7 @@ function M.OnCreated(unitID, unitDefID, builderID, frame)
             J.id, J.frameF = unitID, frame
             local trans = E.trans()
             if trans then trans.noConLabs = trans.noConLabs or {}; trans.noConLabs[unitID] = true end
-            Spring.Echo(string.format("[SINK] %s %s lab frame %d started (spot %d)", Clock(frame), J.kind or "sink", unitID, J.spot))
+            LogSINK(string.format("[SINK] %s %s lab frame %d started (spot %d)", Clock(frame), J.kind or "sink", unitID, J.spot))
             return
         end
     end
@@ -727,7 +729,7 @@ function M.OnFinished(unitID, frame)
             ReleaseCons(J)
             DropJob(J)
             Publish()
-            Spring.Echo(string.format("[SINK] %s %s lab %d finished at spot %d (%d standing, %d in flight), %.0fs after the frame started", Clock(frame),
+            LogSINK(string.format("[SINK] %s %s lab %d finished at spot %d (%d standing, %d in flight), %.0fs after the frame started", Clock(frame),
                 J.kind or "sink", unitID, J.spot, SK.nDone, #SK.jobs, (frame - (J.frameF or frame)) / 30))
             return
         end
@@ -739,7 +741,7 @@ function M.OnDestroyed(unitID, attackerID, attackerDefID, frame)
         if J.id == unitID then
             local ad = attackerDefID and UnitDefs[attackerDefID]
             local _, prog = Spring.GetUnitIsBeingBuilt(unitID)
-            Spring.Echo(string.format("[SINK] %s sink lab %d destroyed by %s (attacker %s), %.0f%% built", Clock(frame), unitID,
+            LogSINK(string.format("[SINK] %s sink lab %d destroyed by %s (attacker %s), %.0f%% built", Clock(frame), unitID,
                 ad and ad.name or "nothing (decay / reclaim / self)", tostring(attackerID), 100 * (prog or 0)))
             return
         end

@@ -24,10 +24,15 @@
 --   local SPY = VFS.Include("LuaUI/Widgets/bar_framework/spy_bomb.lua")
 --   SPY.Init{ ARMY, UQ, EI, MM, WG, teamID, allyID, cfg }   SPY.Take(uid, defID) -> bool   SPY.Update(frame)   SPY.Fast(frame)   SPY.OnDestroyed(uid)
 
+local LOG_SPY = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("SPY")   -- [SPY] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=SPY / bot_testing --log SPY turns them on)
+local function LogSPY(s) if LOG_SPY then Spring.Echo(s) end end
 local M = {}
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
 
 M.CFG = {
+    -- EVERY (2026-11-25, user's game replayed in the engine: spy_bomb 15.8 s and 11.7 GB of garbage over 19 min, worst call 125 ms): targets,
+    -- push and crush run this often (frames); a crushing unit is kept that long + 15
+    EVERY        = 90,
     SPIES        = true,     -- false (CORE_v4, user 2026-11-23: "don't add spies to core v4 for now"): no spy bots asked for or owned -- CRUSH only
     NAMES        = nil,      -- { [unitname] = true }; nil = the spy_bot role (roles.lua)
     START_INCOME = 300,      -- m/s: no spies asked for under this (the Tzar element's old gate) ...
@@ -114,7 +119,7 @@ local function Alive(id) return id ~= nil and Spring.GetUnitDefID(id) ~= nil end
 local function Dist(ax, az, bx, bz) return math.sqrt((ax - bx) ^ 2 + (az - bz) ^ 2) end
 local UV = VFS.Include("LuaUI/Widgets/bar_framework/unit_value.lua")
 local function Value(defID) return UV.Value(defID) end          -- unit_value.lua (user 2026-11-23)
-local function Echo(frame, fmt, ...) Spring.Echo("[SPY] " .. Clock(frame) .. " " .. string.format(fmt, ...)) end
+local function Echo(frame, fmt, ...) LogSPY("[SPY] " .. Clock(frame) .. " " .. string.format(fmt, ...)) end
 
 local function Defs(defID)
     if DEF[defID] then return DEF[defID] end
@@ -251,6 +256,9 @@ local function Shape(g)
 end
 
 local function Assign(frame)
+    -- (speed refactor 2026-11-25) everything below serves the spies; with none (SPIES = false: CORE_v5's crush only) the group pass and its ~6
+    -- 2500-radius OurArmy cylinders per enemy group were pure waste (spy_bomb: 16 s and 11.7 GB by 19:00 in a real game)
+    if next(spies) == nil then return end
     local groups = {}
     for _, g in ipairs(O.EI.Groups(frame, 450, 600) or {}) do
         if not g.air and g.value >= C.MIN_VALUE then
@@ -399,7 +407,7 @@ local function Crush(frame)
     for _, g in ipairs(O.EI.Groups(frame, 450, 600) or {}) do
         if not g.air then
             for _, u in ipairs(g.uids or {}) do
-                if Alive(u) and Spring.GetUnitAllyTeam(u) ~= O.allyID and not Spring.GetUnitTransporter(u) and Stunned(u) then
+                if Stunned(u) and Alive(u) and Spring.GetUnitAllyTeam(u) ~= O.allyID and not Spring.GetUnitTransporter(u) then   -- (Stunned first: most are not, 1-2 engine calls instead of 5-6)
                     local d = Spring.GetUnitDefID(u)
                     local ud = d and UnitDefs[d]
                     local x, _, z = Spring.GetUnitPosition(u)
@@ -432,7 +440,7 @@ local function Crush(frame)
                 local tx, tz = t.x + math.cos(a) * C.CRUSH_D, t.z + math.sin(a) * C.CRUSH_D
                 if O.ARMY.Claim(O.ARMY.PRIO.RAID, u.uid, { role = "SPY_CRUSH", cmd = CMD_MOVE, x = tx, z = tz, urgent = true, route = false }, frame) then
                     used[u.uid] = true
-                    pushed[u.uid] = math.max(pushed[u.uid] or 0, frame + 45)      -- renewed each tick while the target stays stunned
+                    pushed[u.uid] = math.max(pushed[u.uid] or 0, frame + (C.EVERY or 30) + 15)      -- renewed each tick while the target stays stunned
                     n = n + 1
                 end
             end
@@ -632,9 +640,12 @@ end
 function M.Update(frame)
     if not O then return end
     for i = #blasts, 1, -1 do if frame > blasts[i].untilF then table.remove(blasts, i) end end
-    Assign(frame)
-    Push(frame)
-    Crush(frame)
+    if frame - (O.lastF or -1e9) >= (C.EVERY or 30) then
+        O.lastF = frame
+        Assign(frame)
+        Push(frame)
+        Crush(frame)
+    end
     ReleasePushed(frame)
     local LO = O.WG and O.WG.LabOrders
     local _, _, _, income = Spring.GetTeamResources(O.teamID, "metal")

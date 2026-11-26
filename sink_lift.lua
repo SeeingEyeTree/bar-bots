@@ -31,6 +31,8 @@
 --   LIFT.OnFinished(uid, defID)  (transports join the pool)
 -- Logs [SINK] lift rows.
 
+local LOG_SINK = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("SINK")   -- [SINK] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=SINK / bot_testing --log SINK turns them on)
+local function LogSINK(s) if LOG_SINK then Spring.Echo(s) end end
 local AT = VFS.Include("LuaUI/Widgets/bar_framework/air_transport.lua")
 local ER = VFS.Include("LuaUI/Widgets/bar_framework/edge_route.lua")
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
@@ -54,7 +56,7 @@ local convoyGoF = {}       -- [site key] = the frame the site went `go` (a convo
                            -- game 1, 2026-11-08, waves of 2 left during the beachhead)
 
 local function Clock(f) return E.Clock and E.Clock(f) or string.format("%d:%02d", math.floor(f / 1800), math.floor(f / 30) % 60) end
-local function Echo(frame, fmt, ...) Spring.Echo(string.format("[SINK] %s lift: " .. fmt, Clock(frame), ...)) end
+local function Echo(frame, fmt, ...) LogSINK(string.format("[SINK] %s lift: " .. fmt, Clock(frame), ...)) end
 local function Alive(uid) return uid ~= nil and Spring.GetUnitDefID(uid) ~= nil end
 local TBm = VFS.Include("LuaUI/Widgets/bar_framework/transport_broker.lua")     -- one owner per transport (2026-11-22)
 local function TransportDef() return UnitDefNames[ROLES.Get("transport_air")] end

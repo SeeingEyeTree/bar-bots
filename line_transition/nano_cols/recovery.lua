@@ -12,13 +12,15 @@
 --     borrowed from the spine (con_broker CB.TakeAny).  The new lab is the macro's air lab from then on (T.airLabID).
 -- Part of line_transition (installed after nano_cols/fronts.lua).  Log rows "[NC] recover ...".
 
+local LOG_NC = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("NC")   -- [NC] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=NC / bot_testing --log NC turns them on)
+local function LogNC(s) if LOG_NC then Spring.Echo(s) end end
 local M = {}
 
 function M.Install(X)
     local CB, Clock = X.CB, X.Clock
     local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
 
-    local function Echo(T, fmt, ...) Spring.Echo(string.format("[NC] %s recover: " .. fmt, Clock(T.frame or 0), ...)) end
+    local function Echo(T, fmt, ...) LogNC(string.format("[NC] %s recover: " .. fmt, Clock(T.frame or 0), ...)) end
 
     local function Free(defID, x, z)
         if not defID then return false end

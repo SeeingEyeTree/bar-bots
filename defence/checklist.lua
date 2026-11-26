@@ -8,6 +8,8 @@
 --       walls = fn() -> summary, homeAA = fn() -> value, build = <defence/build.lua instance> }
 --   CL.Update(frame) -> rows   CL.Rows()   CL.Get(key)   CL.TzarsOn()   CL.HomeAAWant() -> extra ground AA units the base screen should hold
 
+local LOG_DEF = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("DEF")   -- [DEF] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=DEF / bot_testing --log DEF turns them on)
+local function LogDEF(s) if LOG_DEF then Spring.Echo(s) end end
 local M = {}
 
 M.CFG = {
@@ -134,7 +136,7 @@ function M.New(o)
                 parts[#parts + 1] = string.format("%s %s (seen %.0f, want %.0f, have %.0f%s)", r.key, r.short and "SHORT" or "ok", r.level or 0, r.want or 0, r.have or 0,
                     r.note and (", " .. r.note) or "")
             end
-            Spring.Echo("[DEF] " .. Clock(frame) .. " checklist: " .. table.concat(parts, " | "))
+            LogDEF("[DEF] " .. Clock(frame) .. " checklist: " .. table.concat(parts, " | "))
         end
         return rows
     end

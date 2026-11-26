@@ -21,6 +21,8 @@
 -- Transports are claimed through bar_framework/transport_broker.lua (owner "air_lift", prio 10): one taken by a higher-prio owner leaves the pool.
 -- Logs [LIFT] rows.  Published as WG.AirLift.
 
+local LOG_LIFT = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("LIFT")   -- [LIFT] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=LIFT / bot_testing --log LIFT turns them on)
+local function LogLIFT(s) if LOG_LIFT then Spring.Echo(s) end end
 local AT = VFS.Include("LuaUI/Widgets/bar_framework/air_transport.lua")
 local TBm = VFS.Include("LuaUI/Widgets/bar_framework/transport_broker.lua")   -- who owns which transport (2026-11-22): the pool takes only free ones
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
@@ -72,7 +74,7 @@ function M.Init(o)
     -- (RouteClear: the macro side's proxy convoy asks it too, sink_lift.lua)
     if O.WG then O.WG.AirLift = { Request = M.Request, Busy = M.Busy, Waiting = M.Waiting, Cancel = M.Cancel,
                                   RouteClear = function(ax, az, x, z) return M.RouteClear(Spring.GetGameFrame(), ax, az, x, z) end } end
-    Spring.Echo(string.format("[LIFT] air lift on (transports %d..%d)", M.CFG.MIN, M.CFG.MAX))
+    LogLIFT(string.format("[LIFT] air lift on (transports %d..%d)", M.CFG.MIN, M.CFG.MAX))
 end
 
 function M.Request(uid, x, z, prio, key)
@@ -155,7 +157,7 @@ local function Adopt(frame)
     for _, tid in ipairs(Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), ids) or {}) do
         if not trans[tid] and not ferry[tid] and not Spring.GetUnitIsBeingBuilt(tid) and TB.Claim("air_lift", tid, 10) then
             trans[tid] = Spring.GetUnitDefID(tid)
-            Spring.Echo(string.format("[LIFT] %s transport %d (%s) joins the pool", Clock(frame), tid, UnitDefs[trans[tid]].name))
+            LogLIFT(string.format("[LIFT] %s transport %d (%s) joins the pool", Clock(frame), tid, UnitDefs[trans[tid]].name))
         end
     end
     for tid in pairs(trans) do
@@ -189,12 +191,12 @@ function M.Update(frame)
             if job.state == "done" then
                 stats.done = stats.done + 1
                 jobs[job.uid] = nil
-                Spring.Echo(string.format("[LIFT] %s %s %d set down at %.0f,%.0f (%s, %.0f s)", Clock(frame), UnitDefs[Spring.GetUnitDefID(job.uid) or -1]
+                LogLIFT(string.format("[LIFT] %s %s %d set down at %.0f,%.0f (%s, %.0f s)", Clock(frame), UnitDefs[Spring.GetUnitDefID(job.uid) or -1]
                     and UnitDefs[Spring.GetUnitDefID(job.uid)].name or "?", job.uid, job.x, job.z, tostring(j.key), (frame - j.since) / 30))
             else
                 j.fails, j.state, j.tid = j.fails + 1, "wait", nil
                 stats.failed = stats.failed + 1
-                Spring.Echo(string.format("[LIFT] %s job for %d failed (%s), %d / %d", Clock(frame), job.uid, tostring(job.why), j.fails, M.CFG.MAX_FAILS))
+                LogLIFT(string.format("[LIFT] %s job for %d failed (%s), %d / %d", Clock(frame), job.uid, tostring(job.why), j.fails, M.CFG.MAX_FAILS))
                 if j.fails >= M.CFG.MAX_FAILS or not Alive(job.uid) then jobs[job.uid] = nil end
             end
             parked[job.transport] = nil
@@ -238,7 +240,7 @@ function M.Update(frame)
                     aj.reroute = true      -- still picking up: the drop is moved once the unit is aboard (the pickup is not restarted)
                 end
                 aj.x, aj.z = x, z
-                Spring.Echo(string.format("[LIFT] %s transport %d re-routed: %d -> %.0f,%.0f (%s, was %.0f,%.0f)", Clock(frame), j.tid, uid, x, z,
+                LogLIFT(string.format("[LIFT] %s transport %d re-routed: %d -> %.0f,%.0f (%s, was %.0f,%.0f)", Clock(frame), j.tid, uid, x, z,
                     tostring(j.key), j.x, j.z))
                 j.x, j.z = x, z
             end
@@ -272,15 +274,15 @@ function M.Update(frame)
             parked[best] = nil
             if O.ARMY and O.ARMY.Release then O.ARMY.Release(j.uid) end
             Spring.GiveOrderToUnit(j.uid, CMD.STOP, {}, {})       -- wait for the pickup
-            Spring.Echo(string.format("[LIFT] %s transport %d lifts %s %d -> %.0f,%.0f (%s)", Clock(frame), best,
+            LogLIFT(string.format("[LIFT] %s transport %d lifts %s %d -> %.0f,%.0f (%s)", Clock(frame), best,
                 UnitDefs[Spring.GetUnitDefID(j.uid)].name, j.uid, x, z, tostring(j.key)))
         elseif not x then
             if not j.blockLogged then                             -- waits (the unit walks meanwhile); logged once per job
                 j.blockLogged = true
-                Spring.Echo(string.format("[LIFT] %s %d waits: %s", Clock(frame), j.uid, why))
+                LogLIFT(string.format("[LIFT] %s %d waits: %s", Clock(frame), j.uid, why))
             end
         else
-            Spring.Echo(string.format("[LIFT] %s cannot lift %d: %s", Clock(frame), j.uid, tostring(why)))
+            LogLIFT(string.format("[LIFT] %s cannot lift %d: %s", Clock(frame), j.uid, tostring(why)))
             jobs[j.uid] = nil
         end
         end
@@ -320,7 +322,7 @@ function M.Update(frame)
         for _ in pairs(trans) do nT = nT + 1 end
         for _, j in pairs(jobs) do if j.state == "wait" then nW = nW + 1 else nF = nF + 1 end end
         if nT + nW + nF > 0 then
-            Spring.Echo(string.format("[LIFT] %s transports %d, jobs waiting %d / in the air %d, done %d, failed %d", Clock(frame), nT, nW, nF, stats.done, stats.failed))
+            LogLIFT(string.format("[LIFT] %s transports %d, jobs waiting %d / in the air %d, done %d, failed %d", Clock(frame), nT, nW, nF, stats.done, stats.failed))
         end
     end
 end

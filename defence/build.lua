@@ -7,6 +7,8 @@
 --   local B = VFS.Include("LuaUI/Widgets/bar_framework/defence/build.lua").New{ cfg }
 --   B.Want(areaId, key, what, n, why)   B.Step(frame)   B.Wants() -> { [areaId .. ":" .. key] = { area, key, what, n, why, frame } }
 
+local LOG_DEF = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("DEF")   -- [DEF] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=DEF / bot_testing --log DEF turns them on)
+local function LogDEF(s) if LOG_DEF then Spring.Echo(s) end end
 local M = {}
 
 M.CFG = { STALE = 450, LOG_EVERY = 1800 }
@@ -32,7 +34,7 @@ function M.New(o)
         local parts = {}
         for _, w in pairs(wants) do parts[#parts + 1] = string.format("%s wants %d %s (%s)", w.area, w.n or 0, w.what, w.why or w.key) end
         table.sort(parts)
-        Spring.Echo(string.format("[DEF] %d:%02d build (stub, nothing ordered): %s", math.floor(frame / 1800), math.floor(frame / 30) % 60, table.concat(parts, "; ")))
+        LogDEF(string.format("[DEF] %d:%02d build (stub, nothing ordered): %s", math.floor(frame / 1800), math.floor(frame / 30) % 60, table.concat(parts, "; ")))
     end
 
     function B.Wants() return wants end

@@ -19,6 +19,8 @@
 -- filling the columns as before, the transports go to air_lift's pool.
 -- Log rows "[NC] leap ...".
 
+local LOG_NC = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("NC")   -- [NC] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=NC / bot_testing --log NC turns them on)
+local function LogNC(s) if LOG_NC then Spring.Echo(s) end end
 local M = {}
 
 function M.Install(X)
@@ -27,7 +29,7 @@ function M.Install(X)
     local AT = VFS.Include("LuaUI/Widgets/bar_framework/air_transport.lua")
     local TBm = VFS.Include("LuaUI/Widgets/bar_framework/transport_broker.lua")
 
-    local function Echo(T, fmt, ...) Spring.Echo(string.format("[NC] %s leap: " .. fmt, Clock(T.frame or 0), ...)) end
+    local function Echo(T, fmt, ...) LogNC(string.format("[NC] %s leap: " .. fmt, Clock(T.frame or 0), ...)) end
     local function NanoDef() return UnitDefNames[ROLES.Get("nano")] end
     local function TransportDef() return UnitDefNames[ROLES.Get("transport_air")] end
     local function FName(f) return string.format("build %d%s", f.col, f.dir > 0 and "+" or "-") end

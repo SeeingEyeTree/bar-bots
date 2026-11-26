@@ -48,6 +48,9 @@ local CFG = {
     STAGE_JOIN_R    = 1200,   -- a unit is "at the stage" this close to it; farther = still reinforcing
     BLIND_DIVE_FRAME = 12 * 60 * 30,  -- attack on the mirror guess only after this long without a sighting
     MAX_GROUPS      = 3,      -- user: "you want 3 different attacks in general"
+    -- SPREAD_GROUPS (2026-11-25, KPF 20 "spread orders over frames", user: lag): an attack group's update (targets, focus fire, commit orders)
+    -- does not run in the planning frame; the groups are queued and run SPREAD_STRIDE frames apart after it (M.Step, every frame).  0 = off.
+    SPREAD_STRIDE   = 4,
     LAUNCH_MIN_AV   = 1800,   -- smallest group worth sending (~15 gators; human's first push had 25)
     LAUNCH_RATIO    = 2.5,    -- stage av must be this x the av still walking to the stage (user: 2.5)
     -- Production-based mass (AIR_TIMING, user 2026-10-25: "an attack should at least be as large as what can be made in 20 seconds ...
@@ -569,13 +572,45 @@ local function IsSlow(defID)
     return v
 end
 
+-- (2026-11-25, log diet) the rows a group repeats while it flip-flops (pick a target / turn away from it / walk the side) are folded: one per
+-- group per FOLD_FRAMES, the next one says how many were skipped.  KILL, launch, commit, dive and end rows are never folded.
+local FOLD = {}          -- [fmtStr] = true: filled below, next to the rows
+local foldLast, foldN = {}, {}   -- [fmtStr][groupID] = frame of the last row written / rows skipped since
+local FOLD_FRAMES = 900
 local function Log(frame, fmtStr, ...)
+    if FOLD[fmtStr] then
+        local gid = ...
+        local last = foldLast[fmtStr]
+        if not last then last = {}; foldLast[fmtStr] = last; foldN[fmtStr] = {} end
+        local nTab = foldN[fmtStr]
+        if gid and last[gid] and frame - last[gid] < FOLD_FRAMES then
+            nTab[gid] = (nTab[gid] or 0) + 1
+            return
+        end
+        if gid then last[gid] = frame end
+        local skipped = gid and nTab[gid] or 0
+        if gid then nTab[gid] = 0 end
+        local sec = math.floor(frame / 30)
+        local row = string.format("[CK] %d:%02d " .. fmtStr, math.floor(sec / 60), sec % 60, ...)
+        if skipped > 0 then row = row .. string.format(" (+%d like this in %ds)", skipped, FOLD_FRAMES / 30) end
+        Spring.Echo(row)
+        return
+    end
     local sec = math.floor(frame / 30)
     Spring.Echo(string.format("[CK] %d:%02d " .. fmtStr, math.floor(sec / 60), sec % 60, ...))
 end
+-- the folded rows (in a 19-minute real game: target 977, turns away 972, at the side 519, runs the flank 150, focus fire 68 rows)
+for _, f in ipairs({
+    "group #%d turns away from (%d,%d): defence in time %d vs core %d (%dm out) -- a softer target",
+    "group #%d target %s bp=%d value=%d at (%d,%d) %dm away, score=%d",
+    "group #%d at the side (side %d), now along it to beside the target (%d,%d)",
+    "group #%d runs the flank (side %d, stage %d) to (%d,%d) for target (%d,%d), %dm from it, core av=%d",
+    "group #%d focus fire: %d of %d core unit(s) on %d enemies in reach",
+}) do FOLD[f] = true end
 
 M.NIL_OPTIONS = { "GROUP_SCOUT", "JOIN_SAFE", "WAVE_OVER_MAX", "TIME_DEF", "MAX_WAIT_JOIN_R", "LAUNCH_MAX_WAIT_MIN_AV", "FLANK_DIVE", "LAUNCH_MAX_WAIT_S", "FOCUS_AIR", "RETREAT_AWAY", "EVADE_ALLY", "STATIC_W", "FOCUS_FIRE", "SLOW_MEMORY", "HURT_STAY_DEEP", "EARLY_LAUNCH", "LAUNCH_RATIO_EARLY", "LAUNCH_PROD_S", "SIDE_R", "LEG_LEAD", "FIGHTER_IDLE_FRAC", "SCREEN_SKIP" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
 function M.Init(o)
+    if M.prof and M.profFn and M.ProfWrap then M.ProfWrap() end      -- (profiling with "fn" only: the "ca/fn/..." timers)
     MM, UQ, EI, ARMY = o.MM, o.UQ, o.EI, o.ARMY
     BC.Apply("click_army", CFG, o.cfg, o.label, M.NIL_OPTIONS)    -- caller overrides (LINE_CLICK: no automatic slow group)
     combat, guards, muster = o.combat, o.guards, o.muster
@@ -811,7 +846,8 @@ local function ArmedList(frame, mobileMaxAge)
     local list = avCache[key]
     if list then return list end
     list = {}
-    for _, rec in pairs(EI.Records()) do
+    local recList = EI.ArmedRecords()          -- (armed / factory records only, same order: speed refactor 2026-11-25)
+    for ri = 1, #recList do local rec = recList[ri]
         local c = rec.c
         if c.armed and not c.scout then
             local w = c.mobile and MobileWeight(rec, frame - rec.frame, mobileMaxAge) or (CFG.STATIC_W or 1)
@@ -834,7 +870,8 @@ local labsF, labsList = -1, {}
 local function EnemyLabs(frame)
     if labsF == frame then return labsList end
     labsF, labsList = frame, {}
-    for _, rec in pairs(EI.Records()) do
+    local recList = EI.FactoryRecords()          -- (armed / factory records only, same order: speed refactor 2026-11-25)
+    for ri = 1, #recList do local rec = recList[ri]
         if rec.c.factory then labsList[#labsList + 1] = rec end
     end
     return labsList
@@ -858,11 +895,13 @@ end
 -- always be units coming off the labs; turning away from each one made the groups dance).  Same as ArmedValueNear
 -- while LAB_EXIT_R is 0.
 local svCacheF, svCache = nil, nil
+local svGrid, svMaxEx = {}, 0                 -- (SteerList's bucket grid, built with the list)
 local function SteerList(frame)
     if svCacheF == frame and svCache then return svCache end
     local labs = EnemyLabs(frame)
     local list = {}
-    for _, rec in pairs(EI.Records()) do
+    local recList = EI.ArmedRecords()          -- (armed / factory records only, same order: speed refactor 2026-11-25)
+    for ri = 1, #recList do local rec = recList[ri]
         local c = rec.c
         if c.armed and not c.scout then
             local w = c.mobile and MobileWeight(rec, frame - rec.frame) or (CFG.STATIC_W or 1)
@@ -878,14 +917,41 @@ local function SteerList(frame)
         end
     end
     svCacheF, svCache = frame, list
+    -- (speed refactor 2026-11-25) a bucket grid over the list for SteerValueNear (called ~10k times a minute): the entries a query can reach,
+    -- summed in list order, so the value is the same as the walk over the whole list
+    local cell, maxEx = {}, 0
+    for i, e in ipairs(list) do
+        local k = math.floor(e.x / 1024) * 65536 + math.floor(e.z / 1024)
+        local l = cell[k]
+        if not l then l = {}; cell[k] = l end
+        l[#l + 1] = i
+        if e.ex > maxEx then maxEx = e.ex end
+    end
+    svGrid, svMaxEx = cell, maxEx
     return list
 end
+local svIdx = {}
 local function SteerValueNear(frame, x, z, r, skipUid)
     if (CFG.LAB_EXIT_R or 0) <= 0 then return ArmedValueNear(frame, x, z, r, nil, skipUid) end
-    local v = 0
-    for _, e in ipairs(SteerList(frame)) do
-        if e.uid ~= skipUid and Dist(e.x, e.z, x, z) <= r + e.ex then v = v + e.v end
+    local list = SteerList(frame)
+    local R = r + svMaxEx
+    local n = 0
+    for ix = math.floor((x - R) / 1024), math.floor((x + R) / 1024) do
+        for iz = math.floor((z - R) / 1024), math.floor((z + R) / 1024) do
+            local l = svGrid[ix * 65536 + iz]
+            if l then
+                for q = 1, #l do
+                    local i = l[q]
+                    local e = list[i]
+                    if e.uid ~= skipUid and Dist(e.x, e.z, x, z) <= r + e.ex then n = n + 1; svIdx[n] = i end
+                end
+            end
+        end
     end
+    for q = #svIdx, n + 1, -1 do svIdx[q] = nil end
+    if n > 1 then table.sort(svIdx) end
+    local v = 0
+    for q = 1, n do v = v + list[svIdx[q]].v end
     return v
 end
 
@@ -893,7 +959,8 @@ end
 local function LocalThreat(frame, x, z, r, minV)
     local sect = { 0, 0, 0, 0, 0, 0 }
     local total = 0
-    for _, rec in pairs(EI.Records()) do
+    local recList = EI.ArmedRecords()          -- (armed / factory records only, same order: speed refactor 2026-11-25)
+    for ri = 1, #recList do local rec = recList[ri]
         local c = rec.c
         if c.armed and not c.scout and not c.air and c.hitsGnd ~= false then
             local reach = r + (c.mobile and 0 or (c.range or 0))
@@ -950,7 +1017,8 @@ local function Defenders(frame)
     if defCacheF == frame and defCache then return defCache end
     local T = CFG.TIME_DEF
     local list = {}
-    for _, rec in pairs(EI.Records()) do
+    local recList = EI.ArmedRecords()          -- (armed / factory records only, same order: speed refactor 2026-11-25)
+    for ri = 1, #recList do local rec = recList[ri]
         local c = rec.c
         if c.armed and not c.scout and not c.air and c.hitsGnd ~= false then
             if c.mobile then
@@ -1015,30 +1083,85 @@ local function AxisCoords(ax, x, z)               -- along (0..1), lat (signed, 
     local vx, vz = x - hx, z - hz
     return (vx * ux + vz * uz) / D, (-vx * uz + vz * ux) / D
 end
+-- (speed refactor 2026-11-25) FlankTarget's static part per EI version: the eco / build-power / lab targets and their score before the group's
+-- own terms (value x distance from the enemy labs).  Only enemy records feed it (and the foe guess while no lab is seen), so it is computed
+-- once per version, not per group per pick (P x labs distances each time); the winner is handed out as a fresh copy, as RaidTargets did.
+local flankBase = { v = -1 }
+local function FlankBase(frame, F)
+    local labs = EnemyLabs(frame)
+    local fx, fz
+    if #labs == 0 then fx, fz = MM.Foe() end
+    local fb = flankBase
+    if fb.v == EI.Version() and fb.fx == fx and fb.fz == fz and fb.cap == F.LAB_CAP and fb.scale == F.LAB_SCALE then return fb.list end
+    local list = {}
+    for _, t in ipairs(EI.RaidTargets(frame)) do
+        if not t.mobile and (t.eco or (t.bp or 0) > 0 or t.factory) then
+            local dl = 1e5
+            for _, rec in ipairs(labs) do dl = math.min(dl, Dist(t.x, t.z, rec.x, rec.z)) end
+            if dl >= 1e5 then dl = fx and Dist(t.x, t.z, fx, fz) or 0 end      -- no lab seen yet: its start
+            list[#list + 1] = { t = t, base = math.max(1, DamageValue(t)) * (1 + math.min(dl, F.LAB_CAP or 3000) / (F.LAB_SCALE or 1500)) }
+        end
+    end
+    flankBase = { v = EI.Version(), fx = fx, fz = fz, cap = F.LAB_CAP, scale = F.LAB_SCALE, list = list }
+    return list
+end
+local function CopyTarget(t)
+    return { uid = t.uid, x = t.x, z = t.z, value = t.value, factory = t.factory, builder = t.builder,
+             bp = t.bp, eco = t.eco, mobile = t.mobile, defID = t.defID }
+end
+-- best-first without a full sort: a binary heap with the old sort's order (score high first, then uid), popped while the loop needs more
+local function CandBefore(a, b) if a.s ~= b.s then return a.s > b.s end return (a.t.uid or 0) < (b.t.uid or 0) end
+local function HeapPop(h)
+    local n = #h
+    if n == 0 then return nil end
+    local top = h[1]
+    h[1] = h[n]; h[n] = nil; n = n - 1
+    local i = 1
+    while true do
+        local l, r, m = 2 * i, 2 * i + 1, i
+        if l <= n and CandBefore(h[l], h[m]) then m = l end
+        if r <= n and CandBefore(h[r], h[m]) then m = r end
+        if m == i then break end
+        h[i], h[m] = h[m], h[i]
+        i = m
+    end
+    return top
+end
+local function Heapify(h)
+    local n = #h
+    for s = math.floor(n / 2), 1, -1 do
+        local i = s
+        while true do
+            local l, r, m = 2 * i, 2 * i + 1, i
+            if l <= n and CandBefore(h[l], h[m]) then m = l end
+            if r <= n and CandBefore(h[r], h[m]) then m = r end
+            if m == i then break end
+            h[i], h[m] = h[m], h[i]
+            i = m
+        end
+    end
+end
 -- the target on the group's side farthest from the enemy's labs (they reinforce from there), weighted by value
 local function FlankTarget(frame, g, groupValue)
     local F = CFG.FLANK_DIVE
     local T = CFG.TIME_DEF
     local ax = { FlankAxis(frame) }
-    local labs = EnemyLabs(frame)
     local best, bs, bestAny, bsAny
     local V = math.max(1, groupValue or g.coreValue or g.value or 1)
     -- the score before defence is an upper bound (every TIME_DEF factor is <= 1): best first, and stop once nothing left can win
     local cands = {}
-    for _, t in ipairs(EI.RaidTargets(frame)) do
-        if not t.mobile and (t.eco or (t.bp or 0) > 0 or t.factory) then
-            local dl = 1e5
-            for _, rec in ipairs(labs) do dl = math.min(dl, Dist(t.x, t.z, rec.x, rec.z)) end
-            if dl >= 1e5 then local fx, fz = MM.Foe(); dl = fx and Dist(t.x, t.z, fx, fz) or 0 end      -- no lab seen yet: its start
-            local s = math.max(1, DamageValue(t)) * (1 + math.min(dl, F.LAB_CAP or 3000) / (F.LAB_SCALE or 1500))
-            if F.NEAR_SCALE and g.cx then s = s / (1 + Dist(g.cx, g.cz, t.x, t.z) / F.NEAR_SCALE) end      -- (NEAR_SCALE: the nearer, the better)
-            local _, lat = AxisCoords(ax, t.x, t.z)
-            cands[#cands + 1] = { t = t, s = s, side = (not g.side or (lat >= 0) == (g.side > 0)) }
-        end
+    for _, b in ipairs(FlankBase(frame, F)) do
+        local t = b.t
+        local s = b.base
+        if F.NEAR_SCALE and g.cx then s = s / (1 + Dist(g.cx, g.cz, t.x, t.z) / F.NEAR_SCALE) end      -- (NEAR_SCALE: the nearer, the better)
+        local _, lat = AxisCoords(ax, t.x, t.z)
+        cands[#cands + 1] = { t = t, s = s, side = (not g.side or (lat >= 0) == (g.side > 0)) }
     end
-    table.sort(cands, function(a, b) if a.s ~= b.s then return a.s > b.s end return (a.t.uid or 0) < (b.t.uid or 0) end)
+    Heapify(cands)
     local nEval, maxEval = 0, (T and T.MAX_EVAL) or 80
-    for _, cd in ipairs(cands) do
+    while true do
+        local cd = HeapPop(cands)
+        if not cd then break end
         local t, s = cd.t, cd.s
         if bsAny and s <= bsAny and bs and s <= bs then break end
         if nEval >= maxEval and bsAny then break end                     -- (the MAX_EVAL most valuable are enough)
@@ -1062,7 +1185,8 @@ local function FlankTarget(frame, g, groupValue)
             if not bsAny or s > bsAny then bestAny, bsAny = t, s end
         end
     end
-    return best or bestAny, bs or bsAny
+    local pick = best or bestAny
+    return pick and CopyTarget(pick), bs or bsAny
 end
 
 local function PickTarget(frame, g, groupValue)
@@ -1074,7 +1198,8 @@ local function PickTarget(frame, g, groupValue)
     local mem = nil
     if CFG.SLOW_MEMORY then
         mem = {}
-        for _, rec in pairs(EI.Records()) do
+        local recList = EI.ArmedRecords()          -- (armed / factory records only, same order: speed refactor 2026-11-25)
+        for ri = 1, #recList do local rec = recList[ri]
             local c = rec.c
             if c.mobile and c.armed and not c.scout and not c.air and c.hitsGnd ~= false and frame - rec.frame > 300 then
                 local w = MobileWeight(rec, frame - rec.frame)
@@ -1123,6 +1248,8 @@ end
 -- ── Orders ────────────────────────────────────────────────────────────────────
 
 -- A unit a behaviour holds (o.isHeld: kite's step back) is left alone, except by `force` (commit / escape orders).
+local claimSpec, claimSpecF = {}, 0
+local CLAIM_SKIP_F, CLAIM_SKIP_EPS = 45, 100
 local function Claim(frame, uid, cmd, x, z, targetID, force)
     if not force and isHeld(uid, frame) then return end
     if cmd == CMD_FIGHT and CFG.NO_FIGHT then                     -- NO_FIGHT: a fast attack group's units only go in or pull back
@@ -1145,9 +1272,24 @@ local function Claim(frame, uid, cmd, x, z, targetID, force)
             cmd, targetID = CMD_MOVE, nil
         end
     end
-    ARMY.Claim(ARMY.PRIO.LINE, uid, {
-        role = "BLOB", cmd = cmd, x = x, z = z, targetID = targetID,
-    }, frame)
+    -- (one spec table per unit, refilled: a fresh table per claim was most of click_army's garbage -- 2026-11-25 speed pass.  A spec the broker
+    -- still holds for the unit's frame is never refilled: a new table then.)
+    -- (2026-11-25 speed pass, user: "you can change some behaviour ... making it faster is more important"): a claim that repeats this unit's last
+    -- one -- same command and target, under CLAIM_SKIP_EPS off, under CLAIM_SKIP_F old -- is not passed on while the unit is still ours (BLOB): the
+    -- broker would only redo its bookkeeping (~20% of click_army's time in eco_sim).  Its heartbeat / stuck check then come at most one tick later.
+    local spec = claimSpec[uid]
+    if spec and spec.cmd == cmd and spec.targetID == targetID and spec.lastF and frame - spec.lastF < CLAIM_SKIP_F and x and spec.x
+       and (x - spec.x) * (x - spec.x) + (z - spec.z) * (z - spec.z) < CLAIM_SKIP_EPS * CLAIM_SKIP_EPS and ARMY.RoleOf(uid) == "BLOB" then
+        return
+    end
+    if not spec or (ARMY.IsPending and ARMY.IsPending(uid)) then spec = {}; claimSpec[uid] = spec end
+    spec.lastF = frame
+    spec.role, spec.cmd, spec.x, spec.z, spec.targetID = "BLOB", cmd, x, z, targetID
+    ARMY.Claim(ARMY.PRIO.LINE, uid, spec, frame)
+    if frame - claimSpecF >= 1800 then                     -- dead units' tables go
+        claimSpecF = frame
+        for id in pairs(claimSpec) do if not Spring.GetUnitDefID(id) then claimSpec[id] = nil end end
+    end
 end
 
 local GOLDEN = 2.399963
@@ -1397,7 +1539,8 @@ local function EnemyArmyCluster(frame)
     if clusterF == frame then return clusterX, clusterZ, clusterV end
     clusterF, clusterX, clusterZ, clusterV = frame, nil, nil, 0
     local pts = {}
-    for _, rec in pairs(EI.Records()) do
+    local recList = EI.ArmedRecords()          -- (armed / factory records only, same order: speed refactor 2026-11-25)
+    for ri = 1, #recList do local rec = recList[ri]
         local c = rec.c
         if c.armed and c.mobile and not c.scout and not c.commander and not c.air
            and frame - rec.frame <= CFG.FLANK_MAX_AGE then
@@ -1405,13 +1548,36 @@ local function EnemyArmyCluster(frame)
         end
     end
     local R2 = CFG.FLANK_CLUSTER_R * CFG.FLANK_CLUSTER_R
+    -- (speed refactor 2026-11-25) neighbours from a FLANK_CLUSTER_R bucket grid, summed in index order (the same sums as every pair)
+    local R = CFG.FLANK_CLUSTER_R
+    local cell = {}
+    for i, b in ipairs(pts) do
+        local k = math.floor(b.x / R) * 65536 + math.floor(b.z / R)
+        local l = cell[k]
+        if not l then l = {}; cell[k] = l end
+        l[#l + 1] = i
+    end
+    local near = {}
     local best, bestV
     for _, a in ipairs(pts) do
-        local v = 0
-        for _, b in ipairs(pts) do
-            local dx, dz = a.x - b.x, a.z - b.z
-            if dx * dx + dz * dz <= R2 then v = v + b.c.value end
+        local n = 0
+        local gx, gz = math.floor(a.x / R), math.floor(a.z / R)
+        for ix = gx - 1, gx + 1 do
+            for iz = gz - 1, gz + 1 do
+                local l = cell[ix * 65536 + iz]
+                if l then
+                    for q = 1, #l do
+                        local b = pts[l[q]]
+                        local dx, dz = a.x - b.x, a.z - b.z
+                        if dx * dx + dz * dz <= R2 then n = n + 1; near[n] = l[q] end
+                    end
+                end
+            end
         end
+        for q = #near, n + 1, -1 do near[q] = nil end
+        table.sort(near)
+        local v = 0
+        for q = 1, n do v = v + pts[near[q]].c.value end
         if not bestV or v > bestV then best, bestV = a, v end
     end
     if not best then return nil, nil, 0 end
@@ -1545,7 +1711,8 @@ end
 -- Enemy armed MOBILE units seen recently within r of the support units: the nearest one's position.
 local function NearestThreat(frame, support, r)
     local best, bestD
-    for _, rec in pairs(EI.Records()) do
+    local recList = EI.ArmedRecords()          -- (armed / factory records only, same order: speed refactor 2026-11-25)
+    for ri = 1, #recList do local rec = recList[ri]
         local c = rec.c
         if c.armed and c.mobile and not c.scout and frame - rec.frame <= 300 then
             for _, s in ipairs(support) do
@@ -1572,7 +1739,8 @@ end
 -- The nearest enemy armed unit (a mobile one seen lately, or a standing defence) within r of a point.
 local function NearestEnemy(frame, x, z, r)
     local best, bestD
-    for _, rec in pairs(EI.Records()) do
+    local recList = EI.ArmedRecords()          -- (armed / factory records only, same order: speed refactor 2026-11-25)
+    for ri = 1, #recList do local rec = recList[ri]
         local c = rec.c
         if c.armed and not c.scout and (not c.mobile or frame - rec.frame <= 300) then
             local d = Dist(rec.x, rec.z, x, z)
@@ -1909,6 +2077,39 @@ end
 
 -- Enemy build power within r of (x, z), best first: the commander (when fresh), then builders/nanos next to a factory,
 -- then any builder, nano or factory -- by damage value over distance.  Returns a target record or nil.
+-- the build-power targets BPNear looks through, built once per frame and enemy-record version (2026-11-25 speed pass: BPNear rebuilt the whole
+-- EI.RaidTargets list -- every known enemy eco building -- for EVERY unit CommitOrders handled; ~6% of the bot's Lua in eco_sim)
+local bpTF, bpTV, bpT
+local bpAllV, bpAll = nil, nil      -- (speed refactor 2026-11-25) every build-power target of this EI version, read-only, with its record
+local function BPTargets(frame)
+    local v = EI.Version and EI.Version() or nil
+    if bpT and bpTF == frame and v ~= nil and bpTV == v then return bpT end
+    local out = {}
+    if v ~= nil and EI.EcoRecords then
+        -- the RaidTargets filter (a mobile one only while its position is fresh) over the version's list: the same entries in the same order
+        if bpAllV ~= v then
+            bpAllV, bpAll = v, {}
+            for _, rec in ipairs(EI.EcoRecords()) do
+                local c = rec.c
+                if (c.bp or 0) > 0 or c.factory or c.builder then
+                    bpAll[#bpAll + 1] = { rec = rec, t = { uid = rec.uid, x = rec.x, z = rec.z, value = c.value, factory = c.factory, builder = c.builder,
+                                                          bp = c.bp, eco = c.eco, mobile = c.mobile, defID = rec.defID } }
+                end
+            end
+        end
+        local fresh = EI.POSITION_FRESH or 900
+        for _, e in ipairs(bpAll) do
+            if not e.t.mobile or frame - e.rec.frame <= fresh then out[#out + 1] = e.t end
+        end
+    else
+        for _, t in ipairs(EI.RaidTargets(frame)) do
+            if (t.bp or 0) > 0 or t.factory or t.builder then out[#out + 1] = t end
+        end
+    end
+    bpTF, bpTV, bpT = frame, v, out
+    return out
+end
+
 local function BPNear(frame, x, z, r)
     local best, bestS
     local cxx, czz, seen, cuid = EI.Commander()
@@ -1916,8 +2117,8 @@ local function BPNear(frame, x, z, r)
         return { uid = cuid, x = cxx, z = czz, commander = true }
     end
     local labs = EnemyLabs(frame)
-    for _, t in ipairs(EI.RaidTargets(frame)) do
-        if (t.bp or 0) > 0 or t.factory or t.builder then
+    for _, t in ipairs(BPTargets(frame)) do
+        do
             local d = Dist(x, z, t.x, t.z)
             if d <= r then
                 local s = DamageValue(t)
@@ -1935,7 +2136,7 @@ local function BPNear(frame, x, z, r)
             end
         end
     end
-    return best
+    return best and CopyTarget(best)        -- (the list is shared within an EI version: hand out a copy, as the fresh RaidTargets tables were)
 end
 
 local function CancelSetTargets(g)
@@ -2117,52 +2318,65 @@ function ESC.Dps(defID)
     ESC.dps[defID] = v
     return v
 end
+-- (2026-11-25 speed pass: Focus was ~3.5 GB of click_army's ~4.6 GB of garbage over a 20-min eco_sim game -- an enemy record, a lookup, a to-do
+-- record per unit and two closures per group per tick.  The tables are pooled and refilled now; the logic and its order are unchanged.)
+local ffPool, ffEn, ffById, ffTodoU, ffTodoR = {}, {}, {}, {}, {}
+local function ffBySDesc(a, b) return a.s > b.s end
+local function ffInReach(u, e, r)
+    if e.air and not UQ.can_hit_air(u.defID) then return false end     -- FOCUS_AIR: only units that can shoot it
+    local dx, dz = u.x - e.x, u.z - e.z                                -- (x * x: Lua 5.1's ^ is a pow() call)
+    return dx * dx + dz * dz <= r * r
+end
 function ESC.Focus(frame, g, core)
     local FF = CFG.FOCUS_FIRE
     local cx, cz = g.cx, g.cz
     if not cx then return end
     local scan = FF.SCAN or 900
-    local en = {}
+    local en, byId = ffEn, ffById
+    for i = #en, 1, -1 do byId[en[i].id] = nil; en[i] = nil end
+    local nEn = 0
+    local FA = CFG.FOCUS_AIR
     for _, eid in ipairs(Spring.GetUnitsInCylinder(cx, cz, scan, Spring.ENEMY_UNITS or -4) or {}) do
         local ed = Spring.GetUnitDefID(eid)
         local d = ed and UnitDefs[ed]
-        local FA = CFG.FOCUS_AIR
         if d and d.weapons and #d.weapons > 0 and (not d.canFly or (FA and (d.health or 1e9) <= (FA.HP_MAX or 700) and UQ.can_hit_ground(ed))) then
             local ex, _, ez = Spring.GetUnitPosition(eid)
             local hp = Spring.GetUnitHealth(eid)
             if ex and hp and hp > 0 then
                 local air = d.canFly or nil
-                en[#en + 1] = { id = eid, x = ex, z = ez, hp = hp, s = Value(ed) / math.max(50, hp) * (air and (FA.BONUS or 3) or 1), got = 0, air = air }
+                nEn = nEn + 1
+                local e = ffPool[nEn]
+                if not e then e = {}; ffPool[nEn] = e end
+                e.id, e.x, e.z, e.hp, e.got, e.air = eid, ex, ez, hp, 0, air
+                e.s = Value(ed) / math.max(50, hp) * (air and (FA.BONUS or 3) or 1)
+                en[nEn] = e
             end
         end
     end
     local n = 0
-    if #en > 0 then
-        table.sort(en, function(a, b) return a.s > b.s end)
-        local byId = {}
-        for _, e in ipairs(en) do byId[e.id] = e end
+    if nEn > 0 then
+        table.sort(en, ffBySDesc)
+        for i = 1, nEn do byId[en[i].id] = en[i] end
         local frac = FF.RANGE or 0.9
-        local function InReach(u, e, r)
-            if e.air and not UQ.can_hit_air(u.defID) then return false end     -- FOCUS_AIR: only units that can shoot it
-            return (u.x - e.x) ^ 2 + (u.z - e.z) ^ 2 <= r * r
-        end
+        local over = FF.OVERKILL_S or 2
         -- units that keep their current target first (sticky), then the rest
-        local todo = {}
+        local tu, tr, nt = ffTodoU, ffTodoR, 0
         for _, u in ipairs(core) do
             local r = (UQ.max_weapon_range(u.defID) or 0) * frac
             local cur = ESC.ff[u.uid]
             local e = cur and byId[cur.eid]
-            if e and InReach(u, e, r) and e.got < e.hp / (FF.OVERKILL_S or 2) then
+            if e and ffInReach(u, e, r) and e.got < e.hp / over then
                 e.got = e.got + ESC.Dps(u.defID); cur.f = frame
                 n = n + 1
             else
-                todo[#todo + 1] = { u = u, r = r }
+                nt = nt + 1; tu[nt], tr[nt] = u, r
             end
         end
-        for _, t in ipairs(todo) do
-            local u, best = t.u, nil
-            for _, e in ipairs(en) do
-                if InReach(u, e, t.r) and e.got < e.hp / (FF.OVERKILL_S or 2) then best = e; break end
+        for k = 1, nt do
+            local u, r, best = tu[k], tr[k], nil
+            for i = 1, nEn do
+                local e = en[i]
+                if ffInReach(u, e, r) and e.got < e.hp / over then best = e; break end
             end
             if best then
                 best.got = best.got + ESC.Dps(u.defID)
@@ -2174,6 +2388,7 @@ function ESC.Focus(frame, g, core)
                 Spring.GiveOrderToUnit(u.uid, CMD_CANCEL_TARGET, {}, {})
                 ESC.ff[u.uid] = nil
             end
+            tu[k] = nil
         end
     else
         for _, u in ipairs(core) do
@@ -2182,7 +2397,7 @@ function ESC.Focus(frame, g, core)
     end
     if n > 0 and frame - (g.ffLogF or -99999) >= 900 then
         g.ffLogF = frame
-        Log(frame, "group #%d focus fire: %d of %d core unit(s) on %d enemies in reach", g.id, n, #core, #en)
+        Log(frame, "group #%d focus fire: %d of %d core unit(s) on %d enemies in reach", g.id, n, #core, nEn)
     end
 end
 -- ECO_SWEEP: the enemy eco (static, unarmed) in reach of the core -> MOVE through it, SET_TARGET eco in each unit's reach.  true = it swept.
@@ -2420,7 +2635,7 @@ function ESC.Update(frame, g, core, cx, cz, tx, tz, fightV, a)
     end
 end
 
-local function UpdateAttack(frame, g, list)
+local function UpdateAttackBody(frame, g, list)
     -- SURVIVE: a badly hurt unit with an armed enemy near leaves for the hurt-squad retreat (UpdateSquads moves it home and releases it at SQUAD_RELEASE hp / calm)
     if CFG.SURVIVE and not g.slow then
         local keep, hurt = {}, 0
@@ -2862,6 +3077,14 @@ local function UpdateAttack(frame, g, list)
         local lx, lz = LegPoint(frame, cx, cz, ltx, ltz, fightV, g.target and g.target.uid, core)
         for _, u in ipairs(core) do Claim(frame, u.uid, CMD_MOVE, lx, lz) end
     end
+end
+-- (speed refactor 2026-11-25) sub-step timing under unit_runtime's profiler (M.prof, set by unit_runtime when METALBOT_LUAPROF / the flag is on)
+local function UpdateAttack(frame, g, list)
+    local P = M.prof
+    if not P then return UpdateAttackBody(frame, g, list) end
+    local t0, m0 = P.Begin()
+    UpdateAttackBody(frame, g, list)
+    P.End("ca/attack", t0, m0)
 end
 
 local function UpdateFall(frame, g, list)
@@ -3363,8 +3586,38 @@ local function StageFrac(frame)
     return frac
 end
 
+ESC.spreadQ, ESC.spreadN = {}, 0      -- SPREAD_GROUPS state (on ESC: M.Update is at Lua 5.1's 60-upvalue limit)
+-- SPREAD_GROUPS: the attack groups queued by the last M.Update, run when due (a group that ended meanwhile is skipped; dead units are left out)
+function M.Step(frame)
+    if #ESC.spreadQ == 0 then return end
+    local i = 1
+    while i <= #ESC.spreadQ do
+        local e = ESC.spreadQ[i]
+        if frame >= e.due then
+            table.remove(ESC.spreadQ, i)
+            local g = e.g
+            if byId[g.id] == g and g.state == "attack" then
+                local live = {}
+                for _, u in ipairs(e.list) do
+                    local x, _, z = Spring.GetUnitPosition(u.uid)
+                    if x then u.x, u.z = x, z; live[#live + 1] = u end
+                end
+                UpdateAttack(frame, g, live)
+            end
+        else
+            i = i + 1
+        end
+    end
+end
+
 function M.Update(frame)
     if not (MM and ARMY and EI and MM.Ready()) then return end
+    ESC.spreadN = 0
+    for _, e in ipairs(ESC.spreadQ) do                  -- (a group still queued from the last planning frame runs now: never skipped)
+        local g = e.g
+        if byId[g.id] == g and g.state == "attack" then UpdateAttack(frame, g, e.list) end
+    end
+    for k = #ESC.spreadQ, 1, -1 do ESC.spreadQ[k] = nil end
     if CFG.FOCUS_FIRE then ESC.FocusSweep(frame) end
 
     -- The enemy's start is usually unreadable, so the foe is a mirror guess until a scout sights it
@@ -3387,9 +3640,13 @@ function M.Update(frame)
         tradeLog = keep
     end
 
+    local P = M.prof
+    local pt, pm
+    if P then pt, pm = P.Begin() end
     UpdateAirPressure(frame)
     GroupScouts(frame)
     local ground, air = Members()
+    if P then P.End("ca/members", pt, pm); pt, pm = P.Begin() end
     if CFG.DIRECT or #CFG.BOMBER_BEHAVIORS > 0 then RunArmyBehaviors(frame, ground) end
     if CFG.DIRECT then ground = {} end       -- nothing is left for the group logic
     UpdateSquads(frame, ground)
@@ -3416,11 +3673,15 @@ function M.Update(frame)
     for _, g in ipairs(snapshot) do
         local list = byGroup[g.id] or {}
         if g.state == "attack" and mode == "hold" then EndGroup(frame, g, "hold", #list) end
-        if g.state == "attack" then UpdateAttack(frame, g, list)
+        if g.state == "attack" and (CFG.SPREAD_STRIDE or 0) > 0 then
+            ESC.spreadN = ESC.spreadN + 1
+            ESC.spreadQ[#ESC.spreadQ + 1] = { due = frame + ESC.spreadN * CFG.SPREAD_STRIDE, g = g, list = list }
+        elseif g.state == "attack" then UpdateAttack(frame, g, list)
         elseif g.state == "proxy" then UpdateHold(frame, g, list)
         else UpdateFall(frame, g, list) end
     end
 
+    if P then P.End("ca/groups", pt, pm); pt, pm = P.Begin() end
     -- Units in no group.
     --  1. The slow group (if out) takes every free slow unit, and tops itself up with fast units
     --     only until they are SLOW_ESCORT_SHARE of its slow value -- enough mass, no more.
@@ -3685,7 +3946,9 @@ function M.Update(frame)
         end
     end
 
+    if P then P.End("ca/free", pt, pm); pt, pm = P.Begin() end
     if #CFG.BOMBER_BEHAVIORS == 0 then UpdateBombers(frame) end
+    if P then P.End("ca/bombers", pt, pm) end
 
     if frame % 1800 == 900 and (totals.launches > 0 or stageAV > 0) then
         Log(frame, "totals: launches=%d kills=%d bp=%d value=%d | lost %d units/%d value | groups=%d stage av=%d reinforcing av=%d",
@@ -3747,6 +4010,43 @@ function M.OnDestroyed(uid, defID, isMine, frame, x, z)
         Log(frame, "KILL %s bp=%d value=%d (running: %d kills, %d bp)", UnitDefs[defID].name,
             c.bp, c.value, totals.kills, totals.killBP)
     end
+end
+
+-- (speed refactor 2026-11-25) PROFILING ONLY: with M.prof set (unit_runtime, METALBOT_LUAPROF / the luaprof flag) the hot helpers are
+-- re-bound to timed wrappers ("ca/fn/<name>" tags; nested calls count in both).  Nothing changes when the profiler is off.
+function M.ProfWrap()
+    local P = M.prof
+    if not P or M.profWrapped then return end
+    M.profWrapped = true
+    local function fin(tag, t0, m0, ...) P.End(tag, t0, m0); return ... end
+    local function W(tag, f) return function(...) local t0, m0 = P.Begin(); return fin(tag, t0, m0, f(...)) end end
+    PickTarget = W("ca/fn/PickTarget", PickTarget)
+    DefenceInTime = W("ca/fn/DefenceInTime", DefenceInTime)
+    CommanderTarget = W("ca/fn/CommanderTarget", CommanderTarget)
+    ForwardCore = W("ca/fn/ForwardCore", ForwardCore)
+    Engage = W("ca/fn/Engage", Engage)
+    SetTargets = W("ca/fn/SetTargets", SetTargets)
+    EnemyArmyCluster = W("ca/fn/EnemyArmyCluster", EnemyArmyCluster)
+    LegPoint = W("ca/fn/LegPoint", LegPoint)
+    FlankPoint = W("ca/fn/FlankPoint", FlankPoint)
+    FlankTarget = W("ca/fn/FlankTarget", FlankTarget)
+    ArmedValueNear = W("ca/fn/ArmedValueNear", ArmedValueNear)
+    SteerValueNear = W("ca/fn/SteerValueNear", SteerValueNear)
+    PathThreat = W("ca/fn/PathThreat", PathThreat)
+    LocalThreat = W("ca/fn/LocalThreat", LocalThreat)
+    ArmedList = W("ca/fn/ArmedList", ArmedList)
+    SteerList = W("ca/fn/SteerList", SteerList)
+    Defenders = W("ca/fn/Defenders", Defenders)
+    RankTargets = W("ca/fn/RankTargets", RankTargets)
+    BPTargets = W("ca/fn/BPTargets", BPTargets)
+    UpdateSquads = W("ca/fn/UpdateSquads", UpdateSquads)
+    GroupScouts = W("ca/fn/GroupScouts", GroupScouts)
+    UpdateAirPressure = W("ca/fn/UpdateAirPressure", UpdateAirPressure)
+    if ESC.Sweep then ESC.Sweep = W("ca/esc/Sweep", ESC.Sweep) end
+    if ESC.Focus then ESC.Focus = W("ca/esc/Focus", ESC.Focus) end
+    if ESC.Update then ESC.Update = W("ca/esc/Update", ESC.Update) end
+    if ESC.Route then ESC.Route = W("ca/esc/Route", ESC.Route) end
+    if ESC.FocusSweep then ESC.FocusSweep = W("ca/esc/FocusSweep", ESC.FocusSweep) end
 end
 
 return M

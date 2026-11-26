@@ -14,6 +14,8 @@
 -- retreat), so the wing is not recalled by the ground logic and endgame.Strike's home-holding does not take the bombers.
 -- Log rows, all "[AW]": sorties, strikes, KILLs of builders/eco near a sortie, a once-a-minute total.
 
+local LOG_AW = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("AW")   -- [AW] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=AW / bot_testing --log AW turns them on)
+local function LogAW(s) if LOG_AW then Spring.Echo(s) end end
 local M = {}
 local BC = VFS.Include("LuaUI/Widgets/bar_framework/bot_config.lua")   -- Apply(): merge overrides + one [CFG] log row
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
@@ -82,7 +84,7 @@ local function Value(defID)
 end
 local function Log(frame, fmtStr, ...)
     local sec = math.floor(frame / 30)
-    Spring.Echo(string.format("[AW] %d:%02d " .. fmtStr, math.floor(sec / 60), sec % 60, ...))
+    LogAW(string.format("[AW] %d:%02d " .. fmtStr, math.floor(sec / 60), sec % 60, ...))
 end
 
 M.NIL_OPTIONS = { "ECO_BONUS", "VALUE_WEIGHT", "HUNT_NEAR_R" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)

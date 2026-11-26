@@ -74,6 +74,7 @@ local UQ, MM
 local myAllyID
 
 local seen      = {}      -- [unitID] = record, see Note()
+local version   = 0       -- bumped on every change to `seen` (M.Version: callers cache what they derive from it)
 local classes   = {}      -- [defID]  = class table, see Class()
 local lastArmed = -1e9    -- last frame an armed mobile enemy was actually in view
 local commander = nil     -- record of the enemy commander, if ever seen
@@ -211,6 +212,7 @@ local function Note(uid, defID, x, z, frame, y)
         rec.defID, rec.c = defID, c
     end
     rec.x, rec.z, rec.frame = x, z, frame
+    version = version + 1
     if rec.c.commander then commander = rec end
     -- The commander is armed, but it is not an army: seeing it is exactly what the
     -- endgame wants, and counting it would keep "an armed enemy was just seen" true
@@ -241,6 +243,7 @@ end
 
 -- Forget what is too old to trust, and buildings whose spot we can see is empty.
 function M.Expire(frame, visible)
+    version = version + 1
     local los = Spring.IsPosInLos
     for uid, rec in pairs(seen) do
         local age = frame - rec.frame
@@ -260,6 +263,7 @@ function M.Expire(frame, visible)
 end
 
 function M.OnDestroyed(unitID)
+    version = version + 1
     seen[unitID] = nil
     blips[unitID] = nil
     if commander and commander.uid == unitID then commander = nil end
@@ -282,7 +286,9 @@ end
 function M.ArmyValue(frame, channel, maxAge)
     maxAge = maxAge or M.MOBILE_MEMORY
     local v = 0
-    for _, rec in pairs(seen) do
+    local list = M.ArmedRecords()                       -- (armed only, same order: speed refactor 2026-11-25; defined below)
+    for i = 1, #list do
+        local rec = list[i]
         local c = rec.c
         if c.mobile and c.armed and not c.scout and not c.commander
            and frame - rec.frame <= maxAge
@@ -345,7 +351,9 @@ function M.GroundValue(frame) return M.ArmyValue(frame, "ground") end
 -- Enemy factories we know about.
 function M.Labs()
     local out = { total = 0, air = 0, ground = 0, t2 = 0, t2air = 0 }
-    for _, rec in pairs(seen) do
+    local list = M.FactoryRecords()                     -- (factories only: speed refactor 2026-11-25)
+    for i = 1, #list do
+        local rec = list[i]
         local c = rec.c
         if c.factory then
             out.total = out.total + 1
@@ -393,11 +401,41 @@ end
 -- How dangerous is this spot, in value, for a unit of the given channel?  Turrets
 -- count within their weapon range; mobile units only if seen recently, since their
 -- remembered position goes stale fast.
+-- (speed refactor 2026-11-25) the armed records, rebuilt once per `version` in pairs(seen) order: ThreatAt was a walk over EVERY record
+-- (buildings, winds ...) and is called per candidate / bomber / group / target.  Any change to `seen` bumps `version`, so between rebuilds
+-- pairs(seen) visits the armed ones in exactly this order and the sums are bit-identical to the old full walk.
+local armedV, armedList = -1, {}
+local function ArmedRecords()
+    if armedV ~= version then
+        armedV = version
+        local n = 0
+        for _, rec in pairs(seen) do
+            if rec.c.armed then n = n + 1; armedList[n] = rec end
+        end
+        for i = #armedList, n + 1, -1 do armedList[i] = nil end
+    end
+    return armedList
+end
+M.ArmedRecords = ArmedRecords
+local facV, facList = -1, {}
+function M.FactoryRecords()            -- the factory records, same rule (pairs(seen) order, rebuilt per version)
+    if facV ~= version then
+        facV = version
+        local n = 0
+        for _, rec in pairs(seen) do
+            if rec.c.factory then n = n + 1; facList[n] = rec end
+        end
+        for i = #facList, n + 1, -1 do facList[i] = nil end
+    end
+    return facList
+end
 function M.ThreatAt(frame, x, z, channel)
     local total = 0
-    for _, rec in pairs(seen) do
+    local list = ArmedRecords()
+    for i = 1, #list do
+        local rec = list[i]
         local c = rec.c
-        if c.armed then          -- the commander included: it defends its base
+        do                       -- (armed only: the commander included, it defends its base)
             local w = 0
             if channel == "air" then
                 if c.aaOnly then w = 1 elseif c.hitsAir then w = M.NONSPECIALIST_AA end
@@ -435,14 +473,30 @@ end
 
 -- Things worth raiding: unarmed structures, factories and builders.  Returns a list
 -- of {uid, x, z, value, factory, builder}.
+function M.Version() return version end
+
+-- (speed refactor 2026-11-25) the raid-target records (eco, factories, builders; no commander), pairs(seen) order, rebuilt per version
+local ecoV, ecoList = -1, {}
+function M.EcoRecords()
+    if ecoV ~= version then
+        ecoV = version
+        local n = 0
+        for _, rec in pairs(seen) do
+            local c = rec.c
+            if ((not c.mobile and not c.armed) or c.factory or c.builder) and not c.commander then n = n + 1; ecoList[n] = rec end
+        end
+        for i = #ecoList, n + 1, -1 do ecoList[i] = nil end
+    end
+    return ecoList
+end
 function M.RaidTargets(frame)
     local out = {}
-    for uid, rec in pairs(seen) do
+    local list = M.EcoRecords()
+    for i = 1, #list do
+        local rec = list[i]
         local c = rec.c
-        local isEco = (not c.mobile and not c.armed) or c.factory or c.builder
-        if isEco and not c.commander
-           and (not c.mobile or frame - rec.frame <= M.POSITION_FRESH) then
-            out[#out + 1] = { uid = uid, x = rec.x, z = rec.z, value = c.value,
+        if not c.mobile or frame - rec.frame <= M.POSITION_FRESH then
+            out[#out + 1] = { uid = rec.uid, x = rec.x, z = rec.z, value = c.value,
                               factory = c.factory, builder = c.builder,
                               bp = c.bp, eco = c.eco, mobile = c.mobile, defID = rec.defID }
         end
@@ -464,9 +518,12 @@ function M.ArmyCentroid(frame, maxAge)
     return sx / v, sz / v, v
 end
 
-function M.Count()
+local countV, countN = -1, 0
+function M.Count()                                     -- (cached per version: speed refactor 2026-11-25)
+    if countV == version then return countN end
     local n = 0
     for _ in pairs(seen) do n = n + 1 end
+    countV, countN = version, n
     return n
 end
 
