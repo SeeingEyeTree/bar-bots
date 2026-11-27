@@ -20,7 +20,7 @@
 
 local M = {}
 
-M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
+M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "BLOCK_AIR_STANCE", "RAMP_AIR_LABS", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
 
 -- COMPLEMENT (nil = off; 2026-11-25, CORE_v5, user: "find a spot where you can work in tigers without losing too much tempo.  The lab and nanos
 -- that need to be built are the cost.  If it can be paid start adding in a few tigers ... not a full swap, a complement to the t1 units"):
@@ -297,6 +297,11 @@ SQUAD.SPINE_AIR_DEMAND_S = O("SPINE_AIR_DEMAND_S", 20)
 -- SQUAD.COVER_AIR_RAID (user 2026-11-08: Shurikens / Wasps were used far less than in DEFENCE_BOT): cover_defence threats that are only pushed out / cut off are not a raid
 -- (mb.raid holds the fight-mode ones), so no stunner / Wasp was queued for them.  With this on, the labs read mb.cover.value as a ground raid for the air answer
 SQUAD.COVER_AIR_RAID = O("COVER_AIR_RAID", false)
+-- SQUAD.BLOCK_AIR_STANCE (2026-11-26, CORE_T1G_AIR, user: "use the nano cols to build air labs for more bp"): while the stance's plan has
+-- air_allin, every lab that is NOT the spine's (the nano-column block's T2 air labs) and can build a stance unit tops its queue up with the
+-- stance's picks (StancePick: shares and the army budget; only labs that build one of the stance's AIR units), below cons / scouts / floors (prio 62).  false = those labs never build stance units.
+SQUAD.BLOCK_AIR_STANCE = O("BLOCK_AIR_STANCE", false)
+SQUAD.RAMP_AIR_LABS = O("RAMP_AIR_LABS", false)   -- (2026-11-26) see the raid / defence / floor wants
 local AIR_PRESSURE_FIGHTERS = O("AIR_PRESSURE_FIGHTERS", 0)   -- extra fighters while raidAir.active (CORE_v4: 6)
 local AIR_ALARM_TTL = O("AIR_ALARM_TTL", 900)   -- LINE_CLICK_v16: frames an air alarm keeps the labs on fighters
 local AIR_ALARM_MIN = O("AIR_ALARM_MIN", 6)     -- fighters wanted the moment bombers head for the base
@@ -1719,10 +1724,23 @@ RegisterWants = function()
     add{ name = "dragon-first", prio = 110, mode = "empty", why = "dragon", depth = SpineDepth,
          applies = function(lab) return lab.picks and C.dragonFirst and not lab.isSpine and not lab.liftedHold and not C.stalled end,
          pick = function(lab) return DragonPick(lab.defID) end }
-    add{ name = "raid", prio = 100, mode = "ahead", why = "raid-air", applies = picks, pick = function(lab) return lab.raidChoice end }
-    add{ name = "defence", prio = 95, mode = "ahead", applies = picks, pick = function(lab) return lab.def, lab.defWhy end }
+    -- RAMP_AIR_LABS (2026-11-26, CORE_T1G_AIR v2 game 4: the defence want placed ~1900 orders and the fighter floor put Valiants ahead in
+    -- every T1 air plant -- 11 Whirlwinds stood at 16:00 under the bomber ramp): while the stance's plan has bomber_ramp, the raid / defence /
+    -- floor wants leave alone the labs that can build the ramp unit (the ground labs still answer raids; Shurikens and fighters come from the
+    -- stance's shares there)
+    local function RampLab(lab)
+        if not SQUAD.RAMP_AIR_LABS then return false end
+        local ST = WG and WG.Strategy
+        local r = ST and ST.current and ST.current.plan and ST.current.plan.bomber_ramp
+        if not r then return false end
+        local ud = UnitDefNames[r.unit]
+        return ud ~= nil and CanBuildSet(lab.defID)[ud.id] == true
+    end
+    local function picksNoRamp(lab) return picks(lab) and not RampLab(lab) end
+    add{ name = "raid", prio = 100, mode = "ahead", why = "raid-air", applies = picksNoRamp, pick = function(lab) return lab.raidChoice end }
+    add{ name = "defence", prio = 95, mode = "ahead", applies = picksNoRamp, pick = function(lab) return lab.def, lab.defWhy end }
     -- the floor ranks under the first scout when the lab is idle, but over the Hawk pool when the lab is busy
-    add{ name = "floor", prio = 80, aheadPrio = 92, mode = "ahead", applies = picks, pick = function(lab) return lab.floor, lab.floorWhy end }
+    add{ name = "floor", prio = 80, aheadPrio = 92, mode = "ahead", applies = picksNoRamp, pick = function(lab) return lab.floor, lab.floorWhy end }
     add{ name = "radar-pool", prio = 90, mode = "ahead", applies = picks,
          pick = function(lab)
              local p = lab.picks
@@ -1840,6 +1858,32 @@ RegisterWants = function()
     -- ── the army ── the vehicle lab on the spine keeps making the dive army (the spine's share gates it)
     -- ARMY_QUEUE_MIN (user 2026-10-27: "with a bunch of BP on a lab the wait for a new unit is significant"): >0 = the army want TOPS UP instead of waiting for an empty
     -- queue, so the lab always has at least that many orders (and the stance depth, if deeper) and a short grace between top-ups; the nanos never wait for the next order.
+    if SQUAD.BLOCK_AIR_STANCE then
+        local function AirAllin()
+            local ST = WG and WG.Strategy
+            local cur = ST and ST.current
+            return cur and cur.plan and cur.plan.air_allin
+        end
+        local stanceCan = {}       -- [labDefID] = can build a unit of the current stance (re-checked when the stance changes)
+        local stanceSeen
+        add{ name = "block-air", prio = 62, mode = "topup", why = "block-air", log = false, noteAll = true,
+             grace = ARMY_QUEUE_MIN > 0 and ARMY_TOPUP_GRACE or nil,
+             depth = function() return math.max(2, ARMY_QUEUE_MIN) end,
+             applies = function(lab)
+                 if lab.isSpine or C.stalled or not AirAllin() then return false end
+                 local ST = WG.Strategy
+                 if stanceSeen ~= ST.current then stanceCan, stanceSeen = {}, ST.current end
+                 local v = stanceCan[lab.defID]
+                 if v == nil then
+                     local set = CanBuildSet(lab.defID)
+                     v = false
+                     for _, u in ipairs(ST.current.units or {}) do if u.defID and set[u.defID] and UnitDefs[u.defID] and UnitDefs[u.defID].canFly then v = true end end   -- (air units only: a scout lab's vehicle plant must not take Brutes)
+                     stanceCan[lab.defID] = v
+                 end
+                 return v
+             end,
+             pick = function(lab) return StancePick(lab.defID, lab.id) end }
+    end
     add{ name = "army", prio = 40, mode = ARMY_QUEUE_MIN > 0 and "topup" or "empty", log = false, noteAll = true,
          grace = ARMY_QUEUE_MIN > 0 and ARMY_TOPUP_GRACE or nil,
          -- a lab with this much build power behind it eats one cheap unit per tick: queue a few (the spine's QUEUE_DEPTH)

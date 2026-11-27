@@ -404,7 +404,10 @@ function M.Last()
              -- ACT (nil without it): the fsm signals goal_posture / goal_ready / goal_need read these
              posture = act and A.posture or nil,
              ready = act and ((A.posture == "bomb" and b and b.go) or (A.posture == "mass" and A.mission ~= nil)) or nil,
-             need = act and ((A.posture == "bomb" and b and b.need) or (A.posture == "mass" and m and m.need)) or nil }
+             need = act and ((A.posture == "bomb" and b and b.need) or (A.posture == "mass" and m and m.need)) or nil,
+             -- the air picture (2026-11-26, strategy's bomber_ramp: fighters before bombers): open = enemy fighters (aa-only air) under
+             -- AIR_FREE_S s of our income, or ours >= AIR_RATIO x theirs; enemyFighters / ourFighters in value
+             airOpen = b and (b.open and true or false), enemyFighters = b and b.efV or nil, ourFighters = b and b.ourF or nil }
 end
 
 return M

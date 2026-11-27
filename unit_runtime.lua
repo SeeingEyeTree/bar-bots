@@ -78,7 +78,7 @@ function M.ArmyMode(cur, x, o)
     return "defend", ratio
 end
 
-M.OPTIONS = { FAST_REPLAN = true, FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, PROXY_ARMY = true, LRPC = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true }
+M.OPTIONS = { FAST_REPLAN = true, FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, PROXY_ARMY = true, LRPC = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
 -- KIDNAP (user 2026-11-23, KIDNAP_BOT; nil = off, true or a table of bar_framework/kidnap.lua's M.CFG keys): the kidnapping tool, one saved-up
 -- strike at a time -- fighters, then Shurikens, then transports are built up; then every fighter, Shuriken and pool transport is reserved
 -- (army_broker Reserve), goes out together, stuns, fills the transports and comes home; the cargo is reclaimed at a jail just outside our base
@@ -502,6 +502,7 @@ local GROUND_AA = {
 --            their queues for AA (lab_rules "air-rush"), the army share goes to AIR_RUSH_SHARE (macro_runtime), and every ground
 --            AA unit and free fighter FIGHTs at the raid's projected position.
 --   since    the frame this rush began (the labs clear once per rush)
+-- AIR_RUSH_FIGHTERS (K, 2026-11-26; nil = off, true or { RUSH_MIN, RUSH_VALUE, OUR_FRAC }): enemy fighters in our half count toward the raid / rush too
 local AIRDEF = {
     AGE = 450, OUR_FRAC = 0.65, RUSH_MIN = 8, RUSH_VALUE = 1200, END_MIN = 3, END_HOLD = 300, LEAD_S = 12, LOG_EVERY = 300,
     raid = nil,            -- mb.airRaid
@@ -1622,7 +1623,8 @@ local function UpdateRetreats(frame)
         -- Raiders are committed and do not retreat (game_mechanics 7.2).
         if spGetUnitDefID(unitID) and not (RG and RG.IsRaider(unitID))
            and not (LF and LF.IsRaider(unitID))
-           and not (CA and (CA.IsRaiding(unitID) or CA.IsSquadRetreating(unitID))) then
+           and not (CA and (CA.IsRaiding(unitID) or CA.IsSquadRetreating(unitID)))
+           and not (BR and BR.CFG and BR.CFG.NO_RETURN and BR.InWave and BR.InWave(unitID)) then   -- (bomb_run NO_RETURN: a wave's bombers never pull out)
             local hp, maxHP = spGetUnitHealth(unitID)
             if hp and maxHP and maxHP > 0 then
                 local frac = hp / maxHP
@@ -1899,7 +1901,10 @@ local function UpdateAirRaid(frame)
     local dist = math.max(1, MM.Dist())
     local n, value, sx, sz = 0, 0, 0, 0
     for _, c in pairs(TM.Contacts()) do
-        if c.defID and frame - c.frame <= AIRDEF.AGE and UQ.is_bomber(c.defID) and MM.Forward(c.x, c.z) <= AIRDEF.OUR_FRAC * dist then
+        -- AIR_RUSH_FIGHTERS (2026-11-26, CORE_T1G_AIR, user: "have rush aa trigger for fighters flying over ... make it cost more to try and
+        -- trade figs"): enemy fighters in our half count as a raid too (the labs' AA rush, every ground AA unit to them)
+        local isRaider = c.defID and (UQ.is_bomber(c.defID) or (K.AIR_RUSH_FIGHTERS and UQ.is_air(c.defID) and UQ.is_dedicated_aa(c.defID)))
+        if c.defID and frame - c.frame <= AIRDEF.AGE and isRaider and MM.Forward(c.x, c.z) <= AIRDEF.OUR_FRAC * dist then
             local d = UnitDefs[c.defID]
             local v = d and ((d.metalCost or 0) + (d.energyCost or 0) / 70) or 0
             n, value, sx, sz = n + 1, value + v, sx + c.x * v, sz + c.z * v
@@ -2467,6 +2472,14 @@ function widget:Initialize()
         NET.push = Load("heavy_push")
         if NET.push then
             NET.push.Init{ ARMY = ARMY, EI = EI, MM = MM, teamID = myTeamID, cfg = type(K.HEAVY_PUSH) == "table" and K.HEAVY_PUSH or nil }
+        end
+    end
+    -- FIGHTER_SCREEN (2026-11-26, CORE_T1G_AIR; nil = off, true or a table of bar_framework/fighter_screen.lua's M.CFG keys): every free fighter
+    -- FIGHTs at posts round the base (no scout sees the bombers' bank); a bomb_run launch takes them all as its escort.  [FS] rows.
+    if K.FIGHTER_SCREEN and ARMY and MM then
+        NET.fscreen = Load("fighter_screen")
+        if NET.fscreen then
+            NET.fscreen.Init{ ARMY = ARMY, UQ = UQ, MM = MM, teamID = myTeamID, cfg = type(K.FIGHTER_SCREEN) == "table" and K.FIGHTER_SCREEN or nil }
         end
     end
     -- KIDNAP / SPY_BOMB (user 2026-11-23, KIDNAP_BOT)
@@ -3833,10 +3846,12 @@ function widget:GameFrame(frame)
         -- GOALS.ACT: the goal system's bomb plan (target, wave size, hold / go) flies the bombers whatever the stance says
         local gplan = NET.gs and NET.gs.BombPlan and NET.gs.BombPlan()
         if gplan then bombPlan = gplan end
+        if bombPlan then bombPlan.stancePlan = bplan end     -- (bomb_run BANK_STANCE_FLAG reads the current stance's plan)
         if bombPlan then brUsed = true end
         local brAir = false
         if BR and brUsed and not (EG and EG.Hunting()) then
             S("bomb_run", BR.Update, frame, bombPlan)
+            if BR.Summary and WG.MetalBot then WG.MetalBot.bomb = BR.Summary(frame) end   -- (the bomb_* signals: wave feedback)
             brAir = BR.Mode() ~= "rally" or (bombPlan ~= nil and BR.CFG.RALLY_FIGHTERS)
         end
         if AW and not brAir and not (EG and EG.Hunting()) then S("air_wing", AW.Update, frame) end    -- before CA: its fighters are claimed first
@@ -3894,7 +3909,8 @@ function widget:GameFrame(frame)
         if NET.ag then S("army_groups", function() NET.ag.Sync(frame); NET.ag.Update(frame) end) end
         if NET.lift then S("air_lift", NET.lift.Update, frame) end       -- AIR_LIFT: after the elements asked for their lifts
         if NET.kid then S("kidnap", NET.kid.Update, frame) end           -- KIDNAP: after the air lift (its transports are claimed over the lift's)
-        if NET.push then S("heavy_push", NET.push.Update, frame) end      -- HEAVY_PUSH: the Pounder / Thug squads
+        if NET.push then S("heavy_push", NET.push.Update, frame) end
+        if NET.fscreen then S("fighter_screen", NET.fscreen.Update, frame) end   -- FIGHTER_SCREEN: fighters on posts round the base      -- HEAVY_PUSH: the Pounder / Thug squads
         if NET.spy then S("spy_bomb", NET.spy.Update, frame) end         -- SPY_BOMB: targets and the lab request
         if SF and not HUMAN_SLOW then S("slow_front", SF.Update, frame) end
     end

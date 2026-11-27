@@ -428,6 +428,10 @@ LT.CFG = {
                                        -- block's T2 air labs instead of adding labs -- nanos within R
                                        -- of a lab that is building are never parked, and while such a lab is under UTIL the nano fronts beside it fill the
                                        -- rows the pattern skipped within R of it first (also in T1).  false = off          -- (NEED) seconds per unit that saturate a lab (the unit must roll off the pad; a guess, unit-dependent)
+    NC_AIR_PREP       = false,         -- (2026-11-26, CORE_T1G_AIR) a table (nano_cols/fronts.lua X.NcAirPrep): while the stance's plan has air_prep, the
+                                       -- T2 air labs (+ fed nanos) for SPEND_FRAC of the income on the air comp UNITS, and an energy target >= E_RATIO
+    NC_LAB_RESERVE    = false,         -- (2026-11-26) { EVERY = 4, OFFSET = 2 }: T2 air lab spots kept empty in the building columns so every nano reaches one
+                                       -- (nano_cols/fronts.lua Reserved); labs are built only there, and only when wanted
     NC_LAB_SPACING    = 4,             -- ... no two within this many block rows in neighbouring building columns
     NC_CON_LAB        = true,          -- ... the oldest is held for T2 cons (macro TileLabHold) while the retro fronts want cons
     NC_RECOVER        = true,          -- rebuild lost blocks and nano rows (nano_cols/recovery.lua) ...

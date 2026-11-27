@@ -158,6 +158,19 @@ M.list = {
     { "goal_ready",      "bool",   "the posture's wave / army is ready (bomb: bombers >= need; mass: the mission launched)", "",
       function(s) return s.goal and s.goal.ready end },
     { "goal_need",       "number", "bombers (bomb) or army value (mass) the posture is building toward", "", function(s) return s.goal and s.goal.need end },
+    -- NC_AIR_PREP (2026-11-26, CORE_T1G_AIR; line_transition/nano_cols/fronts.lua X.NcAirPrepState): the air all-in's readiness.  0 while no
+    -- stance prepares one (or the figure is older than 10 s).
+    -- bomb_run wave feedback (2026-11-26, CORE_T1G_AIR): 0 / nil without bomb_run
+    { "bomb_waves",      "number", "bombing waves launched so far", "", function(s) return s.bomb and s.bomb.waves or 0 end },
+    { "bomb_big_waves",  "number", "waves of at least BIG_WAVE bombers that have ended", "", function(s) return s.bomb and s.bomb.bigWaves or 0 end },
+    { "bomb_mode",       "string", "bomb_run mode: rally | strike | return", "", function(s) return s.bomb and s.bomb.mode end },
+    { "bomb_last_ratio", "number", "the last ended wave's eco kill value / its launch value", "", function(s) return s.bomb and s.bomb.lastRatio or 0 end },
+    { "air_bp",          "number", "build power that can make T2 air (the block's finished T2 air labs + their fed nanos)", "",
+      function(s) local a = s.airPrep; return (a and (s.frame or 0) - (a.frame or -1e9) <= 300) and a.bp or 0 end },
+    { "air_spend_frac",  "number", "what air_bp can spend on the air comp per second (meq) over our income (meq)", "",
+      function(s) local a = s.airPrep; return (a and (s.frame or 0) - (a.frame or -1e9) <= 300) and a.spend_frac or 0 end },
+    { "air_e_cover",     "number", "energy income over the energy air_bp burns on the air comp", "",
+      function(s) local a = s.airPrep; return (a and (s.frame or 0) - (a.frame or -1e9) <= 300) and a.e_cover or 0 end },
 }
 
 -- Extra signals the Bundle (fsm.lua) provides so the stance and share machines can read each other.

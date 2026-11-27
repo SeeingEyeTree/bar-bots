@@ -138,6 +138,8 @@ function M.Install(X)
         local share = (T.spineMod and T.spineMod.Share and T.spineMod.Share()) or 0
         local R, src = LEDGER.EnergyTarget(T.WG, nil, { share = share, ecoRatio = K.NC_PLAN_ECO_RATIO })
         if not R then R, src = K.NC_E_RATIO, "fixed" end
+        -- NC_AIR_PREP (2026-11-26): an air all-in is being prepared -> at least E_RATIO energy per metal (the air comp burns ~55)
+        if K.NC_AIR_PREP and X.NcAirPrep and X.NcAirPrep(T) and R < (K.NC_AIR_PREP.E_RATIO or 0) then R, src = K.NC_AIR_PREP.E_RATIO, "air_prep" end
         -- the income trend
         nc.planHist = nc.planHist or {}
         local h = nc.planHist

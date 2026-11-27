@@ -104,7 +104,7 @@ function M.Install(X)
     -- for at least NC_T2_LAB_UTIL_AGE_S).  A lab rolls out one unit at a time, so a second lab adds output only once the first is busy and fed;
     -- more air need means more fighters out of the labs we have, not more labs.  One lab at a time (a planned lab must stand first); no cap.
     -- (Game 2026-11-22 under the old rule: 459 of enemy air turned on +2 labs and 3 went up at 9:00-10:30 on ~600 m/s; each made a few units.)
-    local function LabsWanted(T, nc, res)
+    local function LabsWantedBase(T, nc, res)
         local K = T.CFG
         local mi = Income(res)
         if K.NC_T2_LAB_NEED then
@@ -140,6 +140,22 @@ function M.Install(X)
         if air then n = n + K.NC_T2_LAB_AIR_EXTRA end
         if (K.NC_T2_LAB_FLOAT_S or 0) > 0 and (res.metal or 0) > K.NC_T2_LAB_FLOAT_S * math.max(1, mi) then n = n + 1 end
         return math.min(K.NC_T2_LABS_MAX, n)
+    end
+    -- NC_AIR_PREP (2026-11-26, CORE_T1G_AIR): while the stance prepares an air all-in, at least the labs the target air build power needs
+    -- (X.NcAirPrepState), PARALLEL more than have finished at a time, at most MAX_LABS
+    local function LabsWanted(T, nc, res)
+        local n = LabsWantedBase(T, nc, res)
+        local AP = T.CFG.NC_AIR_PREP
+        if AP and X.NcAirPrep(T) then
+            local st = X.NcAirPrepState(T, nc, res)
+            -- the labs standing + one per LAB_BP the air build power is short of its target (eco_sim 2026-11-26: a block lab gets ~1-1.5k BP
+            -- with its fed nanos, not the 4.4k first assumed), PARALLEL at a time
+            local short = math.max(0, st.target - st.bp)
+            local want = math.min(AP.MAX_LABS or 12, st.labs + math.ceil(short / math.max(1, AP.LAB_BP or 1500)))
+            want = math.min(want, (nc.labsDone or 0) + (AP.PARALLEL or 2))
+            if want > n then n = want end
+        end
+        return n
     end
     local function BudgetOK(T, nc, n) return nc.ecoUnits + nc.added + n <= Budget(T) end
 
@@ -323,7 +339,83 @@ function M.Install(X)
     -- N cols around the air lab blocks"): the block labs that are building something.  util = lab_util's 60 s average (nil before a sample).
     -- Only while more fighters are really wanted: the labs are short of fighters (mb.fighters, lab_rules) AND enemy air is known (intel.airValue,
     -- or enemy air near a raid group).  eco_sim 2026-11-22, 4 seeds: feeding all the time cost ~10% income at 16-20 min (20:00 4564 vs 5238 off).
+    -- NC_AIR_PREP (2026-11-26, CORE_T1G_AIR, user: "use the nano cols to build air labs for more bp and scale energy"): active while the current
+    -- stance's plan has air_prep (the machine's prep / air nodes are game-state edges, not times).  While it is on, the block wants the T2 air
+    -- labs the target air build power needs (LabsWanted), feeds them (NcAirDemand true: NC_LAB_FEED fills and never parks their nanos), and
+    -- the energy target is at least E_RATIO (plan.lua).  X.NcAirPrepState publishes WG.MetalBot.airPrep for the machine's signals.
+    --   NC_AIR_PREP = { SPEND_FRAC = 0.7, LAB_BP = 1500, E_RATIO = 40, MAX_LABS = 12, PARALLEL = 2, UNITS = { name = share }, E_PER_M = 13.6, BT_PER_M = 20.7 }
+    function X.NcAirPrep(T)
+        local ST = T.WG and T.WG.Strategy
+        local cur = ST and ST.current
+        return (cur and cur.plan and cur.plan.air_prep) and true or false
+    end
+    local compCache
+    local function AirComp(AP)
+        if compCache then return compCache end
+        local eM, btM = AP.E_PER_M or 13.6, AP.BT_PER_M or 20.7
+        local meq, bt, e = 0, 0, 0
+        for name, share in pairs(AP.UNITS or {}) do
+            local ud = UnitDefNames and UnitDefNames[name]
+            if ud and (ud.buildTime or 0) > 0 then
+                -- per unit of build time: share of the comp's build time goes to this unit (shares are of spend; close enough for a gate)
+                local m, en, b = ud.metalCost or 0, ud.energyCost or 0, ud.buildTime
+                meq, bt, e = meq + share * (m + en / eM + b / btM), bt + share * b, e + share * en
+            end
+        end
+        compCache = { meqPerBT = bt > 0 and meq / bt or 0.1, ePerBT = bt > 0 and e / bt or 0.5, eM = eM }
+        return compCache
+    end
+    function X.NcAirPrepState(T, nc, res)
+        local AP = T.CFG.NC_AIR_PREP
+        local frame = T.frame or 0
+        if nc.airPrepState and frame - nc.airPrepState.frame < 30 then return nc.airPrepState end
+        local comp = AirComp(AP)
+        local mi = Income(res)
+        local ei = res.energyIncomeS or res.energyIncome or 0
+        local incMeq = mi + ei / comp.eM
+        -- the build power that can make T2 air: every finished lab of ours that can build a comp unit (the block's and the spine's T2 air
+        -- plants) + the static builders (nanos) within R of one, each once.  Engine-side queries only: GetTeamUnitsByDefs, GetUnitsInCylinder.
+        if not comp.labDefs then
+            comp.labDefs, comp.unitIDs = {}, {}
+            for name in pairs(AP.UNITS or {}) do local ud = UnitDefNames and UnitDefNames[name]; if ud then comp.unitIDs[ud.id] = true end end
+            for id, d in pairs(UnitDefs) do
+                if d.isFactory then
+                    for _, o in ipairs(d.buildOptions or {}) do if comp.unitIDs[o] then comp.labDefs[#comp.labDefs + 1] = id; break end end
+                end
+            end
+        end
+        local bp, labs = 0, 0
+        local R = (T.CFG.NC_LAB_FEED and T.CFG.NC_LAB_FEED.R) or 400
+        local used = {}
+        for _, id in ipairs(Spring.GetTeamUnitsByDefs(T.teamID, comp.labDefs) or {}) do
+            local d = Spring.GetUnitDefID(id)
+            local _, _, _, _, bprog = Spring.GetUnitHealth(id)
+            local x, _, z = Spring.GetUnitPosition(id)
+            if d and x and (bprog or 1) >= 1 then
+                labs = labs + 1
+                bp = bp + ((UnitDefs[d] and UnitDefs[d].buildSpeed) or 0)
+                for _, nid in ipairs(Spring.GetUnitsInCylinder(x, z, R, T.teamID) or {}) do
+                    if not used[nid] and nid ~= id then
+                        local nd = UnitDefs[Spring.GetUnitDefID(nid) or -1]
+                        if nd and nd.isBuilder and not nd.isFactory and (nd.speed or 0) == 0 and (nd.buildSpeed or 0) > 0 then
+                            local _, _, _, _, np = Spring.GetUnitHealth(nid)
+                            if (np or 1) >= 1 then used[nid] = true; bp = bp + nd.buildSpeed end
+                        end
+                    end
+                end
+            end
+        end
+        local target = (AP.SPEND_FRAC or 0.7) * incMeq / math.max(1e-6, comp.meqPerBT)
+        local st = { frame = frame, bp = bp, labs = labs, target = target, incMeq = incMeq,
+                     spend_frac = incMeq > 0 and bp * comp.meqPerBT / incMeq or 0,
+                     e_cover = bp > 0 and ei / (bp * comp.ePerBT) or 0 }
+        nc.airPrepState = st
+        local mb = T.WG and T.WG.MetalBot
+        if mb then mb.airPrep = st end
+        return st
+    end
     function X.NcAirDemand(T)
+        if T.CFG.NC_AIR_PREP and X.NcAirPrep(T) then return true end    -- NC_AIR_PREP: the air labs are fed while the all-in is prepared
         local mb = T.WG and T.WG.MetalBot
         if not mb then return false end
         local fw = mb.fighters
@@ -440,11 +532,37 @@ function M.Install(X)
         return nil
     end
 
+    -- NC_LAB_RESERVE (2026-11-26, CORE_T1G_AIR, user: "the nano cols should reserve slots for t2 air labs.  You want every nano to have the ability to be
+    -- in range of an air lab so once all the eco is built the bp can be used without needing to move it ... Just reserve the space, don't build the
+    -- air labs till they are needed"): block (j, r) of building column j is a lab spot when (r - OFFSET x j) % EVERY == 0 (EVERY 4, OFFSET 2: each
+    -- nano column has a spot in one of its two building columns every 2 block rows = 384, inside a nano's reach).  The fronts leave a spot empty
+    -- (kind "rsv") and build a T2 air lab block there only when one is wanted; with the option on labs go ONLY in spots.  { EVERY = 4, OFFSET = 2 }
+    local function Reserved(T, j, r)
+        local R = T.CFG.NC_LAB_RESERVE
+        if not R then return false end
+        return ((r - (R.OFFSET or 2) * j) % (R.EVERY or 4)) == 0
+    end
+    local function TakeReserved(T, nc, f, res)
+        -- a wanted lab goes into the nearest empty spot of this front's column
+        if not T.CFG.NC_LAB_RESERVE or nc.labsPlanned >= LabsWanted(T, nc, res) then return nil end
+        local best
+        for _, b in pairs(nc.blocks) do
+            if b.kind == "rsv" and b.j == f.col and (not best or math.abs(b.r) < math.abs(best.r)) then best = b end
+        end
+        if not best then return nil end
+        best.kind, best.state = "lab", "t1"
+        best.one = T.CFG.NC_LAB_ONE_FIRST and (LabsWanted(T, nc, res) - nc.labsPlanned) < 2 or nil
+        nc.labsPlanned = nc.labsPlanned + (best.one and 1 or #LAYOUT.SPEC.lab)
+        Echo(T, "%s: reserved spot %d becomes a T2 air lab block", FrontName(f), best.r)
+        return best
+    end
+
     local function StartBuild(T, nc, f, conID, res)
         local P = X.NcPlan(T, nc, res)
         f.later = f.later or {}
         SortRedo(T, nc, f, P)
         local b = (#f.redo > 0 and RedoReady(T, nc, f.redo[1])) and table.remove(f.redo, 1) or nil
+        if not b then b = TakeReserved(T, nc, f, res) end
         if not b then
             local k = LaterPick(T, nc, f, P)
             if k then
@@ -468,7 +586,15 @@ function M.Install(X)
             while r do
                 -- the block's kind
                 local kind
-                if nc.labsPlanned < LabsWanted(T, nc, res) and LabSpaced(T, nc, f.col, r) then kind = "lab"
+                local rsv = Reserved(T, f.col, r)
+                if T.CFG.NC_LAB_RESERVE and rsv then
+                    kind = (nc.labsPlanned < LabsWanted(T, nc, res)) and "lab" or "rsv"     -- NC_LAB_RESERVE: a lab spot
+                elseif T.CFG.NC_LAB_RESERVE then
+                    kind = nil                                                              -- (labs only in spots: fall through to eco)
+                end
+                if kind then
+                    -- (a lab spot: decided above)
+                elseif not T.CFG.NC_LAB_RESERVE and nc.labsPlanned < LabsWanted(T, nc, res) and LabSpaced(T, nc, f.col, r) then kind = "lab"
                 elseif (T.CFG.NC_T1_AIR_LAB or 0) > 0 and not nc.t1AirPlanned and Income(res) >= T.CFG.NC_T1_AIR_LAB then
                     kind = "airlab"                                   -- NC_T1_AIR_LAB: one T1 air lab (the lift's transports, more fighters)
                     nc.t1AirPlanned = true
@@ -488,13 +614,21 @@ function M.Install(X)
                     b.one = T.CFG.NC_LAB_ONE_FIRST and (LabsWanted(T, nc, res) - nc.labsPlanned) < 2 or nil
                     nc.labsPlanned = nc.labsPlanned + (b.one and 1 or #LAYOUT.SPEC.lab)
                 end
-                if kind ~= "gap" then break end
+                if kind == "rsv" then
+                    -- NC_LAB_RESERVE: an empty spot kept for a T2 air lab; the front moves on
+                    b.state = "reserved"
+                    Echo(T, "%s: block %d kept for a T2 air lab", FrontName(f), r)
+                    b = nil
+                    r = BuildForward(T, nc, f)
+                elseif kind ~= "gap" then break
+                else
                 -- an energy gap: nothing to build now (a T2 con fills it), the front moves on
                 b.state = "t1done"
                 nc.count.gap = nc.count.gap + 1
                 Echo(T, "%s: block %d energy gap (left for %s)", FrontName(f), r, T.CFG.NC_ENERGY_UNIT)
                 b = nil
                 r = BuildForward(T, nc, f)
+                end
             end
             if not b then return false end
         end
@@ -908,6 +1042,12 @@ function M.Install(X)
                 local parts = {}
                 for _, id in ipairs(ids) do parts[#parts + 1] = string.format("%d:%.2f (busy %.2f, fed %.2f)", id, nc.lu.Util(id) or 0, nc.lu.Busy(id) or 0, nc.lu.Fed(id) or 0) end
                 Echo(T, "T2 air lab utilization %s (next lab at %.2f on every lab; %d planned)", table.concat(parts, " "), K.NC_T2_LAB_UTIL or 0.5, nc.labsPlanned)
+            end
+        end
+        if K.NC_AIR_PREP and frame % 30 == 0 and X.NcAirPrep(T) then
+            local st = X.NcAirPrepState(T, nc, res)
+            if frame % 900 == 0 then
+                Echo(T, "air prep: %d labs, air bp %d / target %d, spend %.2f of income, energy cover %.2f", st.labs, st.bp, st.target, st.spend_frac, st.e_cover)
             end
         end
         X.UpdateNcHelpers(T, frame)

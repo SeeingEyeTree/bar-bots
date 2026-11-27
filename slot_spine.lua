@@ -82,6 +82,11 @@ M.CFG = {
     FLOAT_MULT      = 1,      -- while both banks float (free run) nanos and labs are planned for this multiple of income (capacity look-ahead)
     MAX_JOBS_FLOAT  = 6,      -- ... while metal and energy both bank (free run): spending capacity is what is short then
     RECLAIM_DELAY   = 900,    -- frames a lab must have been unneeded before it may be reclaimed
+    -- (2026-11-26, CORE_T1G_AIR, user: "As soon as an air lab is not needed it should be eaten.  Every second it is a lab you are 'losing' 30 m/s ...
+    -- If you stall on m eat a lab ... you want the lag time between what you were doing and what you are doing now to be as low as possible")
+    FAST_CLEAR      = false,  -- a lab being cleared is reclaimed by every spine nano in reach at once (nano_broker, ahead of the spine's guards), not only the con
+    EAT_HOLD_S      = 60,     -- (RECLAIM_ON_STALL) no lab of a type eaten on a stall is planned again for this long, and none at all while metal stalls
+    RECLAIM_ON_STALL = false, -- while metal stalls, SURPLUS labs (more of a type than the plan needs) are cleared too, past RECLAIM_DELAY
     RECLAIM_UNNEEDED = false, -- DRAGON_ECO: a lab the plan no longer has at all (slot or adopted) is reclaimed after RECLAIM_DELAY even when
                               -- no slot is wanted, once a lab that builds the comp stands (false: only when its slot is wanted)
     CLEAR_NEEDS_CON = false,  -- DRAGON_ECO: a lab is cleared (any path) only while one of the spine's cons that can build its replacement is
@@ -113,6 +118,7 @@ M.CFG = {
     GATE_COST       = 1000,   -- labs this expensive wait for army value (below)
     KEEP_REQUIRED   = false,  -- true (KIDNAP_BOT): the first standing lab that builds a unit a live lab_orders request names is never surplus (else a
                               -- lab only a tool wants is reclaimed the moment its request is met)
+    REQUIRED_MAX    = false,  -- at most this many of a lab planned only for a lab_orders request (false = no cap)
     REQUIRED_SHARE  = 0.05,   -- the plan share given to a lab only lab_orders' requests need (SetRequired); counts once, ranks under the comp's labs
     GATE_MARGIN     = 1.0,    -- ground army value must reach margin x lab cost (env.ArmyValue); floating overrides
     LOG_EVERY       = 1800,
@@ -172,6 +178,10 @@ M.GRID_DEFAULTS = {
     MAX_FRAC      = 0.45,   -- no block further from home than this share of the home -> enemy distance
     SAFE_R        = 900,    -- no new block with a threat this close (env.Safe)
     PULL_MEMORY_S = 60,     -- the fighting pulls the growth while it was seen this recently (env.PullPoint), else the enemy's build power
+    -- PULL (2026-11-26, CORE_T1G_AIR, user: "have the spine grow around the base instead of towards the enemy"): "home" = the cells nearest the
+    -- base (GridHome: env.Home, the eco footprint) come first, so the lattice grows outward round it (with a wide SIDE / low SIDE_COST it
+    -- widens instead of running ahead); nil = the fighting / the enemy's build power (as before).  Labs still face the enemy (door rule).
+    PULL          = nil,
     FILL          = true,   -- nanos fill a block whose T1 lab a T2 / T3 swap reclaimed, and a gantry's free side lanes
     T2_CLEARS     = true,   -- a T2 lab in a lane reclaims the T1 labs beside it once it stands (its 8 nanos then all go to it)
     HIGH          = false,  -- the spine's labs and nanos at HIGH builder priority (the eco's builders are HIGH already: off by default)
@@ -846,6 +856,7 @@ end
 -- power / base (env.Foe), else straight on along the axis.
 local function PullPoint()
     local G, env = GCfg(), S.env
+    if G.PULL == "home" then local hx, hz = GridHome(); if hx then return hx, hz, "home" end end   -- PULL "home": grow round the base
     if env.PullPoint then local px, pz = env.PullPoint(G.PULL_MEMORY_S); if px then return px, pz, "fight" end end
     if env.Foe then local fx, fz = env.Foe(); if fx then return fx, fz, "foe" end end
     local x, z = SG.ToWorld(S.grid, 1e5, 0)
@@ -1672,7 +1683,21 @@ local function StartClear(slot)
         local L = S.labs[slot.uid]
         if L then L.leaving = true end
         Spring.GiveOrderToUnit(slot.uid, CMD_STOP, {}, {})
+        -- FAST_CLEAR: every spine nano in reach reclaims it now (a T1 lab is ~630 metal: 30 m/s of mexes for every second it stands unneeded)
+        local NANO = S.env.NANO
+        if Cfg().FAST_CLEAR and NANO and NANO.Reclaim then
+            local lx, _, lz = Spring.GetUnitPosition(slot.uid)
+            local n = 0
+            for uid in pairs(S.nanos) do
+                local x, _, z = Spring.GetUnitPosition(uid)
+                local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+                local r = (d and d.buildDistance or 400) + 60
+                if x and lx and (x - lx) ^ 2 + (z - lz) ^ 2 <= r * r and NANO.Reclaim(0.2, uid, slot.uid) then n = n + 1 end
+            end
+            if n > 0 then Log("slot %d: %d nanos reclaim the %s", slot.id, n, tostring(was)) end
+        end
     end
+    slot.clearF, slot.lagFrom = S.frame, slot.surplusSince or S.frame     -- (strategy lag: from the moment the plan stopped needing it)
     Log("slot %d: clearing %s", slot.id, tostring(was))
 end
 StartClearFwd = StartClear
@@ -1778,6 +1803,22 @@ local function GridOnLab(slot)
     end
 end
 
+-- FAST_CLEAR: spine nanos that reach a slot's lab (game 13: 11 surplus labs stood 5 min after the burst -- clearing waited for a spine con in range,
+-- though the nanos do the reclaiming)
+local function NanosInReach(slot)
+    if not slot.uid then return 0 end
+    local lx, _, lz = Spring.GetUnitPosition(slot.uid)
+    if not lx then return 0 end
+    local n = 0
+    for uid in pairs(S.nanos) do
+        local x, _, z = Spring.GetUnitPosition(uid)
+        local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+        local r = (d and d.buildDistance or 400) + 60
+        if x and (x - lx) ^ 2 + (z - lz) ^ 2 <= r * r then n = n + 1 end
+    end
+    return n
+end
+
 -- RECLAIM_UNNEEDED: labs the plan has dropped (need 0) are cleared once one that builds the comp (plan share > 0) stands.  Slot labs
 -- go through StartClear; an adopted lab (the host's own, not in a slot) gets a reclaim session at its own position.
 local function ReclaimUnneeded(need, plan, have)
@@ -1786,10 +1827,24 @@ local function ReclaimUnneeded(need, plan, have)
     for name, share in pairs(plan) do if share > 0 and (have[name] or 0) > 0 then ready = true end end
     if not ready then return end
     local maxJobs = S.freeRun and K.MAX_JOBS_FLOAT or K.MAX_JOBS
+    local stall = false
+    if K.RECLAIM_ON_STALL then
+        local m, ms, mp, mi = Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")
+        stall = m ~= nil and ms and ms > 0 and m < 0.03 * ms and (mp or 0) >= (mi or 0)
+    end
+    S.stallNow = stall
+    if K.FAST_CLEAR then maxJobs = math.max(maxJobs, #S.slots) end       -- (clears are fast with the nanos: never queue one behind a build)
     for _, slot in ipairs(S.slots) do
         if JobCount() >= maxJobs then return end
-        if slot.state == "lab" and (need[slot.labName] or 0) == 0 and slot.surplusSince
-           and S.frame - slot.surplusSince >= K.RECLAIM_DELAY and ConInRange(SlotPos(slot)) then
+        local unneeded = slot.state == "lab" and (need[slot.labName] or 0) == 0 and slot.surplusSince
+        -- FAST_CLEAR (game 14: 5 T1 air plants stood 60-100 s after the T2 switch -- the plan still wanted 1-2 of the type, so they were SURPLUS,
+        -- not "unneeded", and only a stall ate them): any lab over the plan's count goes, after RECLAIM_DELAY
+        if K.FAST_CLEAR and not unneeded and slot.state == "lab" and slot.surplusSince then unneeded = slot.surplusSince end
+        local stallSurplus = stall and slot.state == "lab" and slot.surplusSince ~= nil
+        if (unneeded and S.frame - slot.surplusSince >= K.RECLAIM_DELAY or stallSurplus) and (ConInRange(SlotPos(slot)) or (K.FAST_CLEAR and NanosInReach(slot) > 0)) then
+            if stallSurplus and not unneeded then Log("slot %d: metal stalls -- surplus %s eaten", slot.id, tostring(slot.labName)) end
+            S.eatenF = S.eatenF or {}
+            S.eatenF[slot.labName] = S.frame       -- (EAT_HOLD_S: no new lab of an eaten type for a while -- no eat / rebuild churn)
             StartClear(slot)
         end
     end
@@ -2051,6 +2106,7 @@ local function PlanLabs()
     local plan, tab = M.Cover(S.units, standing, LabAllowed, fresh)
     -- REQUIRED (lab_orders, 2026-11-01): a unit another system asks the labs for (WG.LabOrders.Wanted: the Quakers of the arty element) that no
     -- planned lab builds gets the cheapest candidate lab that does, with a small share, past the army-value gate (the requester gates its timing)
+    local reqOnly = {}    -- labs planned only for a lab_orders request
     for name in pairs(S.required or {}) do
         local ud = UnitDefNames[name]
         local covered = ud == nil
@@ -2072,6 +2128,7 @@ local function PlanLabs()
                 if L and BT.Options(L.id)[ud.id] and (not best or (L.metalCost or 0) < bestCost) then best, bestCost = ln, L.metalCost or 0 end
             end
             if best then
+                reqOnly[best] = true
                 plan[best] = K.REQUIRED_SHARE
                 tab[best] = tab[best] or { name = best, defID = UnitDefNames[best].id, cost = bestCost, units = {} }
                 if not (S.reqLogged or {})[best] then
@@ -2095,6 +2152,9 @@ local function PlanLabs()
     local spend = S.income * math.min(math.max(S.share, S.nanoFloor, ahead), K.NANO_SHARE_CAP or 1) * (S.freeRun and K.FLOAT_MULT or 1)
     do local SGr = GCfg() and GCfg().SHORT_GROW; if SGr and SGr.AHEAD and S.frame >= (SGr.FROM or 0) and not S.freeRun then spend = spend * SGr.AHEAD end end
     local need = M.Counts(S.units, plan, tab, spend)
+    -- REQUIRED_MAX (nil = no cap; 2026-11-25, CORE_v5_MAMMOTH): a lab planned only for a request is at most this many (the Mammoth's 65k build
+    -- time made the REQUIRED_SHARE's spend ask for a second 2600-metal T2 bot lab for 6 Mammoths)
+    if K.REQUIRED_MAX then for name in pairs(reqOnly) do if need[name] then need[name] = math.min(need[name], K.REQUIRED_MAX) end end end
     -- FIRST_VP: until that many labs stand (or are building), the missing ones are vehicle plants, whatever the comp says
     local forcedVp, forcedNeed = false, 0
     if (K.FIRST_VP or 0) > 0 and S.frame < K.EARLY_CONS_UNTIL then
@@ -2182,12 +2242,26 @@ local function PlanLabs()
         if L.adopted and not L.leaving and Alive(uid) then KeepForRequired(L.name) end
     end
     local seen = {}
+    local nSur = 0
     for _, slot in ipairs(S.slots) do
-        if slot.state == "lab" then
-            seen[slot.labName] = (seen[slot.labName] or 0) + 1
-            local surplus = seen[slot.labName] > (need[slot.labName] or 0) and not slot.keep and not KeepForRequired(slot.labName)
-            if surplus then slot.surplusSince = slot.surplusSince or S.frame else slot.surplusSince = nil end
+        if slot.state == "lab" or slot.state == "clear" then
+            if slot.state == "lab" then
+                seen[slot.labName] = (seen[slot.labName] or 0) + 1
+                local surplus = seen[slot.labName] > (need[slot.labName] or 0) and not slot.keep and not KeepForRequired(slot.labName)
+                if surplus then slot.surplusSince = slot.surplusSince or S.frame else slot.surplusSince = nil end
+            end
+            if slot.surplusSince or slot.state == "clear" then nSur = nSur + 1 end
         end
+    end
+    -- SURPLUS LAB-SECONDS (2026-11-26, tracking_log #8): labs standing that the plan does not need (surplus or being cleared), x seconds -- the
+    -- strategy-switch lag in metal terms (a T1 lab is ~630 metal).  One [SLOT] row a minute.
+    S.surLast = S.surLast or S.frame
+    S.surLabS = (S.surLabS or 0) + nSur * (S.frame - S.surLast) / 30
+    S.surLast = S.frame
+    if S.frame >= (S.surLogF or 0) then
+        S.surLogF = S.frame + 1800
+        Log("surplus labs: %d standing now, %.0f lab-seconds so far; reclaimed %d (mean lag %.0f s, worst %.0f s)", nSur, S.surLabS,
+            S.lagN or 0, (S.lagN or 0) > 0 and S.lagSum / S.lagN or 0, S.lagMax or 0)
     end
 
     if K.RECLAIM_UNNEEDED then ReclaimUnneeded(need, plan, have) end
@@ -2232,6 +2306,9 @@ local function PlanLabs()
         -- a lab nothing can place yet waits for its enabler (the T1 lab that makes the con): never park a slot on it
         local d0 = UnitDefNames[name]
         if missing > 0 and d0 and (d0.metalCost or 0) >= K.GATE_COST and not HasConSource(name) then missing = 0 end
+        -- RECLAIM_ON_STALL (tracking_log #8 caveat: the stall rule churned -- labs eaten on a stall were re-planned at once): no new lab while metal
+        -- stalls, and none of a type eaten on a stall in the last EAT_HOLD_S
+        if missing > 0 and (K.RECLAIM_ON_STALL or K.FAST_CLEAR) and ((K.RECLAIM_ON_STALL and S.stallNow) or (S.eatenF and S.eatenF[name] and S.frame - S.eatenF[name] < (K.EAT_HOLD_S or 60) * 30)) then missing = 0 end
         if missing > 0 and S.frame - (S.wantLogF or -1e9) >= 1800 then
             S.wantLogF = S.frame
             local fr = 0
@@ -3010,7 +3087,15 @@ function M.Update(frame, res)
             local slot = ses.slot
             if ses.kind == "clear" and slot then
                 if slot.uid then S.labs[slot.uid] = nil end
-                slot.state, slot.uid, slot.labName, slot.ses, slot.surplusSince, slot.keep = "free", nil, nil, nil, nil, nil
+                -- STRATEGY LAG (2026-11-26, user: "What is the lag time between the bot making a strategic choice and it being realized in game"): how
+                -- long the lab stood after the plan stopped needing it, and how long the clear itself took
+                if slot.lagFrom then
+                    local lag, clr = (frame - slot.lagFrom) / 30, (frame - (slot.clearF or frame)) / 30
+                    S.lagN, S.lagSum, S.lagMax = (S.lagN or 0) + 1, (S.lagSum or 0) + lag, math.max(S.lagMax or 0, lag)
+                    Log("slot %d: %s reclaimed %.0f s after it became surplus (clear took %.0f s); so far %d, mean %.0f s, worst %.0f s",
+                        slot.id, tostring(slot.labName), lag, clr, S.lagN, S.lagSum / S.lagN, S.lagMax)
+                end
+                slot.state, slot.uid, slot.labName, slot.ses, slot.surplusSince, slot.keep, slot.lagFrom, slot.clearF = "free", nil, nil, nil, nil, nil, nil, nil
                 if slot.wide then
                     slot.wide = nil
                     local p = Partner(slot)
@@ -3051,6 +3136,8 @@ function M.Update(frame, res)
     for _, ses in ipairs(S.sessions) do
         if ses.kind == "clear" and not ses.done then
             local target = (ses.slot and ses.slot.uid) or ses.adoptedUid
+            -- FAST_CLEAR: the nanos ate it -- the session is done without waiting for a builder to run its reclaim item
+            if Cfg().FAST_CLEAR and target and not Alive(target) then ses.done = true end
             if target and Alive(target) then
                 for _, b in ipairs(ses.state.builders) do
                     if Alive(b) and frame - (ses.reclaimF or -1e9) >= 90 then

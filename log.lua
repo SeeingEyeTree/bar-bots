@@ -22,6 +22,7 @@ M.DEFAULT_OFF = {
     SINK  = true,   -- metal_sink / sink_lift progress
     LO    = true,   -- lab_orders status
     PUSH  = true,   -- heavy_push squads
+    FS    = true,   -- fighter_screen posts (2026-11-26)
     AV    = true,   -- army value rates (unit_runtime)
     SPY   = true,   -- spy_bomb / crush
     BEH   = true,   -- named no-op behaviours (gator_raid / brute_raid) head counts

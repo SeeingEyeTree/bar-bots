@@ -121,6 +121,9 @@ local function NeedsOrder(d, spec, unitID, frame)
        > eps * eps then
         return true
     end
+    -- spec.noHeartbeat (2026-11-26, bomb_run LAND): a parked unit (a bomber landed at the bank) is not re-told the same order -- a re-stated MOVE
+    -- makes a landed aircraft take off
+    if spec.noHeartbeat then return false end
     if frame - d.lastOrderFrame > M.ORDER_HEARTBEAT then return true end
     if Stuck(d, unitID, frame) then return true end
     return false

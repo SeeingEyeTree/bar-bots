@@ -110,6 +110,56 @@ function Strategy:Tick(frame, state)
     else
         self.weights = nil
     end
+    -- plan.bomber_ramp (2026-11-26, CORE_T1G_AIR, user: "give bombers a ramping function of the metal that would go to eco ... would still allow the
+    -- ground army to do its job"): { unit = name, min, max }.  The army share the stance started with (rampBase) keeps buying what it bought;
+    -- every share point above it (the share machine eases the share up) goes to the ramp unit: its share of army spend = 1 - rampBase / share,
+    -- at least its stance share (min) and at most max.  Applied as a weight, so the spine plans the unit's labs (T1 air plants) as it grows.
+    local ramp = plan and plan.bomber_ramp
+    if ramp and self.current then
+        if self.rampStance ~= self.current then self.rampStance, self.rampBase = self.current, self.share end
+        -- ramp.base (2026-11-26, game 9: the stance began during an attack at share 0.8, so only 0.8 -> 0.95 ramped): a fixed share the ground keeps
+        local base = math.max(0.01, ramp.base or self.rampBase or self.share)
+        local b = 1 - base / math.max(base, self.share)          -- the share of army spend above what the stance began with
+        -- FIGHTERS FIRST (2026-11-26, user: "It makes as many fighters as it thinks it needs and only then does it start making bombers.  There
+        -- is no point in making bombers if they will just die to fighters"): while our fighters are under the labs' fighter target (lab_rules
+        -- mb.fighters: enemy air seen, enemy air labs, raids) the ramp goes to ramp.fighter (at least fighter_min of army spend) and the bomber
+        -- gets nothing; once they meet it the ramp goes to the bomber.
+        local fw = state.fighters
+        local short
+        if ramp.fighter and ramp.gate == "air_open" then
+            -- (game 7, 2026-11-26: the labs' fighter target follows ALL enemy air -- Shurikens, Whirlwinds -- and reached 120-178 fighters with
+            -- ~25 standing, so the bomber phase never came) gate = "air_open": the goal system's air picture, enemy FIGHTERS only
+            local g = state.goal
+            short = g ~= nil and g.airOpen == false
+            fw = g and { have = g.ourFighters, want = g.enemyFighters } or fw
+        else
+            short = ramp.fighter and fw and (state.frame or 0) - (fw.frame or -1e9) <= 300 and (fw.have or 0) < (fw.want or 0) * (ramp.fighter_frac or 1)
+        end
+        local target, tshare, zero
+        if short then
+            target, tshare, zero = ramp.fighter, math.max(ramp.fighter_min or 0.2, b), ramp.unit
+        else
+            target, tshare = ramp.unit, nil
+        end
+        local u0
+        for _, u in ipairs(self.current.units or {}) do if u.n == target then u0 = u.share end end
+        if u0 and u0 > 0 and u0 < 1 then
+            local want = tshare or math.max(ramp.min or u0, math.min(ramp.max or 0.9, b))
+            want = math.max(0.001, math.min(0.95, want))
+            local w = {}
+            for k, v in pairs(self.weights or {}) do w[k] = v end
+            w[target] = (w[target] or 1) * (want * (1 - u0)) / ((1 - want) * u0)
+            if zero then w[zero] = 0 end
+            self.weights, self.rampFrac, self.rampPhase = w, want, short and "fighters" or "bombers"
+            if self.log and self.rampLogged ~= self.rampPhase then
+                self.rampLogged = self.rampPhase
+                Spring.Echo(string.format("[STRAT] bomber ramp: %s (%s %.0f%% of army spend; fighters %.0f / %.0f)", self.rampPhase, target, 100 * want,
+                    fw and fw.have or 0, fw and fw.want or 0))
+            end
+        end
+    else
+        self.rampStance, self.rampBase, self.rampFrac = nil, nil, nil
+    end
     if self.slotSpine then
         self.slotSpine.SetUnits(self:UnitList())
         self.slotSpine.SetShare(self.share)
