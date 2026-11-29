@@ -34,7 +34,7 @@ local LEDGER = VFS.Include("LuaUI/Widgets/bar_framework/eco_ledger.lua")   -- sp
 local UQ = VFS.Include("LuaUI/Widgets/bar_framework/unit_query.lua")   -- the per-frame unit snapshot (C5)
 local RegisterJobs                                                       -- defined below the jobs it registers
 
-LT.NIL_OPTIONS = { "GRID_FOCUS", "AIR_LAB_INCOME", "NANO_CREW_PAUSE_SHARE", "SHARE_GOV_ALPHA_FLOOR", "SHARE_GOV_ALPHA_CAP", "SHARE_GOV_MIN_ALPHA", "NANO_FIRST", "ANTINUKE_GRIDS", "BANK_LOW", "CAPSTONE_MAX", "CAP_SLACK_FRAC", "CONSOLIDATE_MAX", "CON_HOLD", "EARLY_CAPSTONES", "EARLY_CAPSTONE_NANOS", "FAST_OPEN_CAP", "HELP_ANY", "HELP_MAX", "HELP_NANOS", "NANO_CREW_NANOS", "PLANNER_CFG", "PLANNER_NEW_CELLS", "PLANNER_ONLY", "RECLAIM_BUDGET_FRAC", "RECLAIM_EVERY", "RETROFIT_FLOAT_BATCH", "RETROFIT_FLOAT_FRAC", "SPEND_SLOW", "STACK_HALF", "TIGHT_FLOAT_FRAC", "TIGHT_FLOAT_FRAMES", "TIGHT_FLOAT_START", "WIND_LATTICE", "EP_RATIO", "EP_BANK_SECONDS", "NC_BUILD_AFTER_NANOS", "NC_WIND_UNTIL_FUSION", "NC_T2_LAB_TARGET_S", "LANE_AIR_LAB_LABS" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
+LT.NIL_OPTIONS = { "NC_ESTOR", "NC_LINE_CONSOLIDATE", "GRID_FOCUS", "AIR_LAB_INCOME", "NANO_CREW_PAUSE_SHARE", "SHARE_GOV_ALPHA_FLOOR", "SHARE_GOV_ALPHA_CAP", "SHARE_GOV_MIN_ALPHA", "NANO_FIRST", "ANTINUKE_GRIDS", "BANK_LOW", "CAPSTONE_MAX", "CAP_SLACK_FRAC", "CONSOLIDATE_MAX", "CON_HOLD", "EARLY_CAPSTONES", "EARLY_CAPSTONE_NANOS", "FAST_OPEN_CAP", "HELP_ANY", "HELP_MAX", "HELP_NANOS", "NANO_CREW_NANOS", "PLANNER_CFG", "PLANNER_NEW_CELLS", "PLANNER_ONLY", "RECLAIM_BUDGET_FRAC", "RECLAIM_EVERY", "RETROFIT_FLOAT_BATCH", "RETROFIT_FLOAT_FRAC", "SPEND_SLOW", "STACK_HALF", "TIGHT_FLOAT_FRAC", "TIGHT_FLOAT_FRAMES", "TIGHT_FLOAT_START", "WIND_LATTICE", "EP_RATIO", "EP_BANK_SECONDS", "NC_BUILD_AFTER_NANOS", "NC_WIND_UNTIL_FUSION", "NC_T2_LAB_TARGET_S", "LANE_AIR_LAB_LABS" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
 LT.CFG = {
     GAP            = 48,          -- elmos between the line's outer edge and the first grid
     NANO_FIRST     = nil,         -- n: every grid's first jobs are n nanos, chained (a nano a finished nano reaches first); nil = the blueprint's order
@@ -769,6 +769,14 @@ local function UpdateWait(T, frame, res)
     -- AIR_LAB_INCOME: from EARLIEST_FRAME on, metal income at this level is enough (the army share can keep the bank near zero, so the bank test never passes)
     if T.CFG.AIR_LAB_INCOME and not early and (res.metalIncomeS or res.metalIncome or 0) >= T.CFG.AIR_LAB_INCOME then ready = true end
     if early or not (ready or late) then return end
+    -- 2026-11-27: ready by AIR_LAB_INCOME / AIR_LAB_FLOAT with the bank test (p.ok) failing used to queue the lab on the unclaimed candidate site:
+    -- no T.site, so no nanos-first, its slots open to the line, and the finish handler crashed on T.site (eco_sim, cons-on-repeat opener: the
+    -- transition broke at 5:13 and the eco froze on energy from ~11:30).  Claim it now.
+    if not T.site then
+        for _, s in ipairs(site.slots) do s.state = "reserved" end
+        for _, s in ipairs(site.nanos) do s.state = "reserved" end
+        T.site = site
+    end
     -- GOV_AIR_LAB: while the share governor holds the eco pipeline paused (the army is starved of metal) the air lab waits, at most GOV_AIR_LAB_MAX frames
     if T.CFG.GOV_AIR_LAB and T.ecoPaused then
         T.labGovSince = T.labGovSince or frame
@@ -855,7 +863,9 @@ RegisterJobs = function(T)
     end
 
     for _, name in ipairs(JOB_ORDER) do
-        if not (T.CFG.NANO_COLS and NC_REPLACES[name]) then X.jobs[name](T, cb) end
+        -- (NC_LINE_CONSOLIDATE: the line's wind consolidation runs beside the nano columns -- its job too)
+        local keep = T.CFG.NC_LINE_CONSOLIDATE and name == "consolidate"
+        if not (T.CFG.NANO_COLS and NC_REPLACES[name]) or keep then X.jobs[name](T, cb) end
     end
 end
 
@@ -907,6 +917,13 @@ local function UpdateGrids(T, frame, res)
         end
         if frame % T.CFG.RECLAIM_EVERY == 0 then UpdateWindReclaim(T) end
         UpdateSpendPressure(T, res)
+    elseif T.CFG.NC_LINE_CONSOLIDATE then
+        -- NC_LINE_CONSOLIDATE (2026-11-27, user: "Wind never seemed to consolidate.  It is supposed to eat wind when it is near unit cap"): the nano
+        -- columns' mode skipped the line's cap pressure, so its ~750 winds were never consolidated (wind blocks -> fusions / mohos, T2 cons) nor
+        -- reclaimed near the cap (game 6: 3000 units at 17:00, income flat after)
+        CheckCapPressure(T, res, frame)
+        if T.consolidateOn and not T.ecoPaused then UpdateConsolidation(T, frame, res) end
+        if frame % T.CFG.RECLAIM_EVERY == 0 then UpdateWindReclaim(T) end
     end
     -- hand the cons out, ask the labs for what is short (T1: the reserve; T2: the jobs' `produce`)
     CB.Update(T.CB, frame, res, true)
@@ -1111,6 +1128,15 @@ local function SpineEnv(T, g)
             return true
         end,
         LiftBusy    = function(uid) local L = T.WG and T.WG.AirLift; return L and L.Busy and L.Busy(uid) or false end,
+        -- slot_spine CON_PLAN (2026-11-26): ask lab `labID` (not one of the spine's) for one con of `conName` ahead of its queue (lab_orders, high
+        -- tier, renewed by the caller); false when there is no lab_orders
+        RequestCon  = function(key, conName, labID)
+            local LO = T.WG and T.WG.LabOrders
+            if not (LO and LO.Request) then return false end
+            LO.Request(key, { picks = { conName }, n = 1, tier = "high", require = false, budget = false,
+                              where = function(lab) return lab.id == labID end })
+            return true
+        end,
         OnGridCell  = function(x, z) T.spineBoxes = T.spineBoxes or {}; T.spineBoxes[#T.spineBoxes + 1] = { x = x, z = z } end,
         -- slot_spine OFFSHOOTS (2026-11-25): the base's predicted final outline as world boxes -- the line's box (its grown rows included) and the
         -- nano-column strip at its predicted full length -- and whether the strip is known yet (second value)

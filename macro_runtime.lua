@@ -28,6 +28,16 @@ M.DEFAULTS = {
     CON_BANK_TRIGGER    = 130,       -- metal in the bank
     CON_FALLBACK_FRAMES = 45 * 30,   -- frames after the previous con came out (no other condition needed)
     CON1_RELEASE_WAIT   = 20 * 30,   -- frames con #1 may finish a starter item first
+    -- (2026-11-27, opener study from the slimegirl G4 replay: "1 wind, lab, cons on repeat"; knowledge/sessions/opener_2026-11-27.md)
+    -- A starter blueprint with no nano: con #1 takes its lane (2) as soon as it is out (there is no starter nano for it to build).
+    CMDR_HELP_CON1      = true,      -- the commander guards the lab for con #1 once the starter is placed; false = straight to its lane
+    -- CMDR_ASSIST_LAB (nil = off): the commander leaves its lane and guards the starter lab (cons faster) while BOTH resources are in surplus:
+    -- (income + bank / TAU) / pull >= ON for metal and energy (smoothed); back to its lane when either falls under OFF, after MIN_S at least.
+    -- Only before UNTIL (frame) and while the starter lab stands and makes cons.  { ON = 1.1, OFF = 0.9, TAU = 60, MIN_S = 10, UNTIL = 6 * 60 * 30 }
+    CMDR_ASSIST_LAB     = nil,
+    LINE_WIND_RULE      = nil,
+    LINE_WIND_TAU       = nil,       -- "tandem": the bank counts as income spread over this many s (nil = line_crew's 60)       -- "tandem": the line's mex / wind choice by supply over pull (line_crew LC.WIND_RULE); nil = the bank-fraction rule
+    STARTER_LAB_HIGH    = false,     -- the starter bot lab at HIGH builder priority (its cons are not starved first when the bank runs dry)
     EARLY_GRUNTS        = 2,         -- user 2026-10-26: an enemy unit / radar blip seen before EARLY_GRUNTS_BY: the starter bot lab makes this many Grunts first (0 = off)
     EARLY_GRUNTS_BY     = 4 * 60 * 30,
     EARLY_GRUNTS_MAX    = 8,         -- user 2026-10-26
@@ -143,7 +153,8 @@ M.DEFAULTS = {
 }
 
 -- Options whose default is nil on purpose (a key set to nil is "absent", so these are the only ones not in M.DEFAULTS).
-M.NIL_OPTIONS = { UNIT_SWAP = true, ARMY_SHARE_FIXED = true, ARMY_SHARE_MAX = true, ROW_MAX = true, SITE_K_LAST = true, ESTOR_KMAX = true, MACHINE = true, MANUAL_STANCES = true, CMDR_RETIRE_FRAME = true, INCOME_SWITCH = true, INCOME_SWITCH2 = true, BURST_SWITCH = true }
+M.NIL_OPTIONS = { NEEDS = true, UNIT_SWAP = true, ARMY_SHARE_FIXED = true, ARMY_SHARE_MAX = true, ROW_MAX = true, SITE_K_LAST = true, ESTOR_KMAX = true, MACHINE = true, MANUAL_STANCES = true, CMDR_RETIRE_FRAME = true, INCOME_SWITCH = true, INCOME_SWITCH2 = true, BURST_SWITCH = true,
+                  CMDR_ASSIST_LAB = true, LINE_WIND_RULE = true, LINE_WIND_TAU = true }
 
 function M.Install(widget, WG, K)
 local CFG = {}
@@ -294,6 +305,8 @@ local function StartBuildOrder()
     LC.ROW_BOTH = CFG.ROW_BOTH
     LC.HELP_LANES = CFG.HELP_LANES
     LC.CON_HIGH = CFG.LINE_CONS_HIGH and true or false
+    LC.WIND_RULE = CFG.LINE_WIND_RULE
+    LC.WIND_TAU = CFG.LINE_WIND_TAU or LC.WIND_TAU
     LC.GROW, LC.ROW_CONS, LC.ROW_COLS, LC.ROW_MAX = CFG.SCALE_ROWS and true or false, CFG.ROW_CONS, CFG.ROW_COLS, CFG.ROW_MAX
     LC.FAN = CFG.ROW_FAN and true or false
     LC.FAN_K0, LC.FAN_COLS, LC.FAN_ENEMY, LC.FAN_ENEMY_PEN = CFG.FAN_K0, CFG.FAN_COLS, CFG.FAN_ENEMY, CFG.FAN_ENEMY_PEN
@@ -514,6 +527,17 @@ local function ReclaimStarterLab(frame)
     end
 end
 
+-- Does the starter blueprint hold a nano (con #1's first job)?  Openers without one send con #1 straight to its lane.
+local function StarterHasNano()
+    if TS.starterHasNano == nil then
+        TS.starterHasNano = false
+        for _, u in ipairs((BUILD_ORDER and BUILD_ORDER.layout) or {}) do
+            if u.n and u.n:find("nanotc") then TS.starterHasNano = true end
+        end
+    end
+    return TS.starterHasNano
+end
+
 -- Con #1 starts in the starter's queue (the commander cannot build its nano).  Once that nano stands it
 -- takes the nano lane.
 local function ReleaseCon1(frame)
@@ -578,6 +602,44 @@ local function CommanderHasStarterWork(frame, res)
     return false
 end
 
+-- CMDR_ASSIST_LAB (opener study 2026-11-27): with cons on repeat and no nanos, build power binds from ~2:00 while metal and energy pile
+-- up; the commander's 300 BP on the starter lab triples the con rate.  It leaves its lane (suspended, a half-built item is resumed later)
+-- while both resources are in surplus against what the builders pull, and goes back when either is short.  True = the commander is assisting.
+local function UpdateCommanderAssist(frame, res)
+    local A = CFG.CMDR_ASSIST_LAB
+    if not A or not crew then return false end
+    local lab = TS.botLabID
+    local labOk = lab and spGetUnitDefID(lab) and not Spring.GetUnitIsBeingBuilt(lab)
+    local tau, minF = A.TAU or 60, (A.MIN_S or 10) * 30
+    local rm = ((res.metalIncomeS or res.metalIncome) + res.metal / tau) / math.max(res.metalPullS or res.metalPull, 1)
+    local re = ((res.energyIncomeS or res.energyIncome) + res.energy / tau) / math.max(res.energyPullS or res.energyPull, 1)
+    local r = math.min(rm, re)
+    -- the lab is making something (between two cons for under 3 s counts: the next one is queued within a tick or two)
+    if FactoryBusy(lab) then TS.labBusyAt = frame end
+    local making = TS.labBusyAt ~= nil and frame - TS.labBusyAt <= 90
+    if TS.cmdPhase == "assist" then
+        local why = (not labOk and "lab gone") or (frame >= (A.UNTIL or 1e12) and "time") or (not making and "no cons")
+                    or (frame - TS.assistFrom >= minF and r < (A.OFF or 0.9) and string.format("short (m %.2f e %.2f)", rm, re))
+        if not why then return true end
+        StopGuard()
+        LC.Resume(crew, commanderID)
+        TS.cmdPhase, TS.assistTo = "lane", frame
+        TS.assistS = (TS.assistS or 0) + (frame - TS.assistFrom) / 30
+        Spring.Echo(string.format("[LN] %s commander back to its lane: %s (assisted %.0f s in all)", Clock(frame), why, TS.assistS))
+        return false
+    end
+    if TS.cmdPhase ~= "lane" or not labOk or not making or frame >= (A.UNTIL or 1e12) then return false end
+    if frame - (TS.assistTo or -1e12) < minF or r < (A.ON or 1.1) then return false end
+    local c = crew.cons[commanderID]
+    if not c or c.phase == "help" or c.phase == "suspended" then return false end
+    LC.Suspend(crew, commanderID)
+    StopGuard()
+    Guard(lab)
+    TS.cmdPhase, TS.assistFrom = "assist", frame
+    Spring.Echo(string.format("[LN] %s commander assists the starter lab: surplus m %.2f e %.2f (bank %d / %d)", Clock(frame), rm, re, res.metal, res.energy))
+    return true
+end
+
 -- The commander builds its own lane.  It only helps con #1 (guard) while con #1 is placing one of the first
 -- NANOS_HELPED nanos, and goes back to its slots between items once they stand.
 local function UpdateCommander(frame, res)
@@ -585,7 +647,7 @@ local function UpdateCommander(frame, res)
     if TS.cmdPhase == "starter" then
         if CommanderHasStarterWork(frame, res) then return end
         -- Starter placed.  If the bot lab is still on con #1, help it (guard the lab) before the lane.
-        if not TS.con1ID and TS.botLabID and spGetUnitDefID(TS.botLabID) then
+        if CFG.CMDR_HELP_CON1 ~= false and not TS.con1ID and TS.botLabID and spGetUnitDefID(TS.botLabID) then
             StopGuard()
             Guard(TS.botLabID)
             TS.cmdPhase = "lab"
@@ -599,6 +661,7 @@ local function UpdateCommander(frame, res)
         if TS.con1ID or not (TS.botLabID and spGetUnitDefID(TS.botLabID)) then JoinLane("con #1 out") end
         return
     end
+    if UpdateCommanderAssist(frame, res) then return end
     local c = crew.cons[commanderID]
     if not c then return end
     local nanos = BP_PLACER.CountBuilt(distState, "nano") + crew.nNano
@@ -878,9 +941,23 @@ function widget:Initialize()
                 -- a person picks the stance (stance_panel.lua writes WG.StanceRequest); no automatic switch runs
                 switches = { function() local r = WG and WG.StanceRequest; if r and r ~= (STRAT and STRAT:Name()) then return r end end }
             end
+            -- NEEDS (2026-11-26, bar_framework/needs.lua; user: "swapping from stances to a needs based system"): one doctrine stance (behaviours, plan,
+            -- extras), the shares come from the needs each tick (strategy:SetSource); no stance switch, no weights hook.  The share machine still runs.
+            local NEEDS, needsRaw
+            if CFG.NEEDS then
+                local okN, Nm = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/needs.lua")
+                if okN and Nm then
+                    NEEDS = Nm
+                    needsRaw = NEEDS.Doctrine(type(CFG.NEEDS) == "table" and CFG.NEEDS or {})
+                    switches = {}
+                else
+                    Spring.Echo("[NEED] needs.lua failed to load: " .. tostring(Nm) .. "; using the stances")
+                end
+            end
             STRAT = ST.New{
                 swap = CFG.UNIT_SWAP,      -- { corgator = "corraid" }: stance units built as another unit (stance_loader Prepare)
-                stances = StanceList(), initial = (BUNDLE and BUNDLE.stanceMachine and BUNDLE.InitialStance()) or CFG.STANCE, capFilter = CFG.CAP_T1_FRAC or nil,
+                stances = needsRaw and { needs = needsRaw } or StanceList(),
+                initial = needsRaw and "needs" or (BUNDLE and BUNDLE.stanceMachine and BUNDLE.InitialStance()) or CFG.STANCE, capFilter = CFG.CAP_T1_FRAC or nil,
                 maxShare = (not CFG.MANUAL_STANCES) and CFG.ARMY_SHARE_MAX or nil,
                 -- MATCH: keep our army value up with the scouted enemy's (for games against people; two bots would chase
                 -- each other's share, so bot-vs-bot tests set CFG.MATCH = false)
@@ -904,8 +981,12 @@ function widget:Initialize()
                               end
                           end)((BUNDLE and BUNDLE.shareMachine) and BUNDLE.army_share or (CFG.MATCH and H.match_enemy or H.v16_share)(CFG.SHARE)),
                           switch = (#switches > 0) and H.chain_switch(switches) or nil,
-                          weights = H.income_mix(CFG.MIX) },
+                          weights = (not needsRaw) and H.income_mix(CFG.MIX) or nil },
             }
+            if NEEDS and STRAT:Stance() then
+                STRAT:SetSource(NEEDS)
+                CH.Publish(WG, "Needs", NEEDS)
+            end
             if STRAT:Stance() and CFG.SINK then
                 for _, st in pairs(STRAT.stances) do
                     for _, e in ipairs(CFG.SINK_EXTRAS or {}) do
@@ -1078,6 +1159,11 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
         StartBuildOrder()
     end
     if unitID == TS.botLabID then
+        if CFG.STARTER_LAB_HIGH then                       -- re-sent 1 s later: BAR's stock Builder Priority widget sets new builders low (build_priority.lua)
+            local gc = Game and Game.CustomCommands and Game.CustomCommands.GameCMD
+            spGiveOrderToUnit(unitID, (gc and gc.PRIORITY) or 34571, { 1 }, {})
+            TS.labHighAt = currentFrame + 30
+        end
         TS.conDefID = FindConBotDefID(unitDefID)
         if TS.conDefID then
             LT.OrderCon(WG, TS.botLabID, TS.conDefID, currentFrame)       -- through the lab broker when the bot has one
@@ -1093,7 +1179,13 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
         TS.conBots[#TS.conBots + 1] = unitID
         TS.conOrderOpen, TS.lastConFrame = false, currentFrame
         if trans then LT.AdoptCon(trans, unitID, "line") end      -- the line's cons are the line's: not for defense_crew or the jobs
-        if not TS.con1ID then
+        if not TS.con1ID and crew and not StarterHasNano() then
+            -- a starter with no nano (CMDR_HELP_CON1 openers): con #1 goes straight to the nano lane
+            TS.con1ID, TS.con1JoinFrame = unitID, currentFrame
+            crew.reserved[2] = nil
+            LC.AddCon(crew, unitID, 2, LC.LaneRoute(layout, 2))
+            TS.con1Released, TS.con1ReleaseFrame = true, currentFrame
+        elseif not TS.con1ID then
             TS.con1ID, TS.con1JoinFrame = unitID, currentFrame
             BP_PLACER.AddBuilder(distState, unitID)           -- builds the starter's nano
         elseif crew then
@@ -1154,6 +1246,11 @@ function widget:GameFrame(frame)
 
     local S = TS.Safe       -- every subsystem step runs under pcall (ERROR CONTAINMENT above): one failing does not stop the rest
     local res = ReadResources()
+    if TS.labHighAt and frame >= TS.labHighAt then
+        TS.labHighAt = nil
+        local gc = Game and Game.CustomCommands and Game.CustomCommands.GameCMD
+        if TS.botLabID and spGetUnitDefID(TS.botLabID) then spGiveOrderToUnit(TS.botLabID, (gc and gc.PRIORITY) or 34571, { 1 }, {}) end
+    end
     S("next_con", MaybeQueueNextCon, frame, res)
     S("starter_lab", ReclaimStarterLab, frame)
     S("early_grunts", EarlyGrunts, frame)

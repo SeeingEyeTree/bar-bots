@@ -160,10 +160,23 @@ function Strategy:Tick(frame, state)
     else
         self.rampStance, self.rampBase, self.rampFrac = nil, nil, nil
     end
+    -- SOURCE (needs.lua, 2026-11-26): production by need -- it sets the doctrine stance's shares from the needs, after the share is known
+    if self.source and self.source.Tick then
+        local ok, err = pcall(self.source.Tick, frame, state, self)
+        if not ok then self:Fail("source", err, frame) end
+    end
     if self.slotSpine then
         self.slotSpine.SetUnits(self:UnitList())
         self.slotSpine.SetShare(self.share)
     end
+end
+
+-- SOURCE (2026-11-26, bar_framework/needs.lua; user: "swapping from stances to a needs based system"): a module that answers the pick, the comp and
+-- the ledger notes in place of the stance's fixed shares.  src.Tick(frame, state, strat), src.Pick(st, canBuild, skip, positiveOnly, loader),
+-- src.Note(defID, n, loader), src.UnitList(st).  The stance (one doctrine stance) still carries the behaviours, extras and plan fields.
+function Strategy:SetSource(src)
+    self.source = src
+    if self.log then Spring.Echo("[STRAT] production source: " .. tostring(src and src.NAME or "needs")) end
 end
 
 function Strategy:Fail(hook, err, frame)
@@ -215,8 +228,9 @@ local function CapCanBuild(self, canBuild)
     return function(d) return not IsT1Combat(d) and (canBuild == nil or canBuild(d)) end
 end
 
-function Strategy:Pick(canBuild, skip, positiveOnly)
+function Strategy:Pick(canBuild, skip, positiveOnly, labID)
     if not self.current then return nil end
+    if self.source then return self.source.Pick(self.current, MaxCanBuild(self, CapCanBuild(self, canBuild or function() return true end)), skip, positiveOnly, self.loader, labID) end
     return self.loader.Pick(self.current, self.ledger, MaxCanBuild(self, CapCanBuild(self, canBuild)), skip, positiveOnly, self.weights)
 end
 
@@ -230,6 +244,10 @@ function Strategy:PickPrev(canBuild)
 end
 
 function Strategy:Note(defID, n)
+    if self.source then
+        if self.current and self.current.byDef[defID] then self.source.Note(defID, n, self.loader) end
+        return
+    end
     if self.current and self.current.byDef[defID] then self.loader.Note(self.ledger, defID, n) end
 end
 
@@ -264,6 +282,7 @@ end
 function Strategy:UnitList()
     local out, sum = {}, 0
     if not self.current then return out end
+    if self.source then return self.source.UnitList(self.current) end
     local drop = false
     if self.capTight then                          -- the cap filter, unless it would leave nothing
         for _, u in ipairs(self.current.units) do if not IsT1Combat(u.defID) then drop = true; break end end

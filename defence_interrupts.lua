@@ -43,6 +43,8 @@ M.CFG = {
     NANO_BONUS   = 60,       -- a spot scores this much closer per nano that reaches it (game 1: most frames had 0-2 nanos, 14-26 s per Twin Guard)
     ORDER_TTL_S  = 20,       -- an order with no frame after this long is dropped (the spot rests)
     AA_PER_VALUE = 0.5,      -- AA worth this x the enemy air-to-ground value near the area
+    AA_NAMES     = false,    -- (2026-11-27, user: "have a con place an Eradicator down and have all the nanos work on it if there are air units flying
+                             -- towards the spine grid") the AA picks, best first, e.g. { "corerad", "corrl" }; a T2+ one only from T2_INCOME.  false = flak, then Thistle
     AA_COVER_R   = 700,
     NC_CONS      = 2,        -- T1 air cons held (con_broker owner "dint") for the nano columns while they stand
     RECLAIM_BANK = 0.02,     -- a building may be reclaimed while the metal bank is under this share of storage ...
@@ -146,6 +148,14 @@ local function DefFor(conID, kind, income)
     local cd = Spring.GetUnitDefID(conID)
     if not cd then return nil end
     local names
+    if kind == "aa" and S.C.AA_NAMES then
+        -- AA_NAMES: the bot's list, best first; the income gate only for a T2+ building (an Eradicator is a T1 con's)
+        for _, n in ipairs(S.C.AA_NAMES) do
+            local d = UnitDefNames[n]
+            if d and BT.CanBuild(cd, d.id) and ((BT.Tier(d) or 1) < 2 or (income or 0) >= S.C.T2_INCOME) then return d end
+        end
+        return nil
+    end
     if kind == "aa" then names = { ROLES.Get("aa_heavy"), ROLES.Get("aa_light") }
     else names = { ROLES.Get("def_t2_popup"), ROLES.Get("hllt") } end
     for i, n in ipairs(names) do

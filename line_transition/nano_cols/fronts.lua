@@ -243,7 +243,7 @@ function M.Install(X)
     local function RetroCandidates(nc, f)
         local out = {}
         for _, b in pairs(nc.blocks) do
-            if b.j == f.col and b.state == "t1done" and b.kind ~= "lab" and b.kind ~= "airlab" and b.kind ~= "nursery" and ((f.dir > 0) == (b.r >= 0)) then out[#out + 1] = b end
+            if b.j == f.col and b.state == "t1done" and b.kind ~= "lab" and b.kind ~= "airlab" and b.kind ~= "nursery" and b.kind ~= "estor" and ((f.dir > 0) == (b.r >= 0)) then out[#out + 1] = b end
         end
         return out
     end
@@ -598,6 +598,11 @@ function M.Install(X)
                 elseif (T.CFG.NC_T1_AIR_LAB or 0) > 0 and not nc.t1AirPlanned and Income(res) >= T.CFG.NC_T1_AIR_LAB then
                     kind = "airlab"                                   -- NC_T1_AIR_LAB: one T1 air lab (the lift's transports, more fighters)
                     nc.t1AirPlanned = true
+                elseif T.CFG.NC_ESTOR and (nc.estorPlanned or 0) < (T.CFG.NC_ESTOR.N or 1)
+                       and (nc.count.mexT1 or 0) + (nc.count.windT1 or 0) >= (T.CFG.NC_ESTOR.AFTER or 6) then
+                    kind = "estor"                                    -- NC_ESTOR: one block of energy storages (wiggle room for a wind eco)
+                    nc.estorPlanned = (nc.estorPlanned or 0) + 1
+                    Echo(T, "%s: block %d holds energy storages (%d of %d)", FrontName(f), r, nc.estorPlanned, T.CFG.NC_ESTOR.N or 1)
                 elseif X.NcNurseryWanted(nc) then
                     kind = "nursery"                                  -- the metal sink is short of nanos to fly (nc.nurseryWant, sink_lift.lua)
                 elseif P then

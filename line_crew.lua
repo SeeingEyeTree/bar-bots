@@ -535,7 +535,33 @@ end
 --   * metal floating (bank over WIND_METAL_FLOAT) and energy not spare                       -> wind
 --     (a mex adds metal the bot is not spending; energy is what its spending lacks)
 --   * otherwise mex.  Energy spare = bank over WIND_BANK_RICH and pull under income.
+-- LC.WIND_RULE = "tandem" (opener study 2026-11-27; nil = the rule below): wind when energy is the scarcer resource against what the builders
+-- pull, counting the slots already ordered / being built as if they stood and the bank spread over WIND_TAU s:
+--   metal  (income + MEX_YIELD x mexes on the way + bank / TAU) / pull     energy (income + WIND_E x winds on the way - upkeep + bank / TAU) / pull
+-- The bank-fraction rule reads the lab's con draw (74 E/s) as an energy stall and built 4 winds per mex in a cons-on-repeat opener (eco_sim).
+LC.WIND_RULE = nil
+LC.WIND_TAU = 60
+LC.MEX_YIELD = 2.37      -- T1 mex on a metal map (Full Metal Plate); the rule only compares the two ratios, so it is not sensitive to it
+LC.WIND_E = 25
+local function TandemWantWind(crew, res)
+    local pm, pw = 0, 0
+    for _, c in pairs(crew.cons) do
+        local s = c.target
+        if s and (s.state == "ordered" or s.state == "building") then
+            if s.cls == "mex" then pm = pm + 1 elseif s.cls == "wind" then pw = pw + 1 end
+        end
+    end
+    local tau = LC.WIND_TAU
+    local sm = (res.metalIncomeS or res.metalIncome or 0) + LC.MEX_YIELD * pm + (res.metal or 0) / tau
+    local se = (res.energyIncomeS or res.energyIncome or 0) + LC.WIND_E * pw - 3 * pm + (res.energy or 0) / tau
+    local rm = sm / math.max(res.metalPullS or res.metalPull or 0, 1)
+    local re = se / math.max(res.energyPullS or res.energyPull or 0, 1)
+    if re < rm then return true, "tandem-e" end
+    return false, "tandem-m"
+end
+
 function LC.WantWind(crew, res)
+    if LC.WIND_RULE == "tandem" then return TandemWantWind(crew, res) end
     local um, ue = crew.BP.Utilization(res)
     local eStore = (res.energyStorage and res.energyStorage > 0) and res.energyStorage or 1
     local mStore = (res.metalStorage and res.metalStorage > 0) and res.metalStorage or 1

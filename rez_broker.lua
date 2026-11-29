@@ -15,6 +15,7 @@
 --     bot takes the best wreck (metal / (distance + DIST_K)) on our half (OWN_FRAC) or within ARMY_REACH of our ground combat units -- the
 --     enemy side too: 1k reclaimed there is a 2k swing (we get it, they lose it).  The one hard rule: no order (wreck, repair, move) within
 --     ENEMY_CLEAR (500) of a known enemy unit that can hit ground; everything else is fair game.  Such an enemy within EVADE_R of a bot makes it walk away (EVADE).
+--     KPF 48 (2026-11-27, NEAR_R / DETOUR, opt-in): a wreck near the bot or on its way comes before the best-scored one; it never walks past one.
 --   * An idle bot FOLLOWS the attack group most likely to trade soon (click_army groups, scored by value / distance to the fight), a little
 --     behind it, so it starts reclaiming as soon as the fight starts; with no group out it waits at the stage.
 --   * Two jobs deep: a working bot always has its next wreck (or friend) queued behind the current one (army_broker spec.queue, shift), so
@@ -61,6 +62,13 @@ M.CFG = {
     RECLAIM_MIN    = 15,     -- metal left in a wreck before it is worth the walk
     DIST_K         = 600,    -- wreck score = metal / (distance + DIST_K): near ones first, a rich one is worth a walk
     SHARE_METAL    = 400,    -- one bot per this much metal in a wreck (a big wreck takes several)
+    -- KPF 48 (user 2026-11-27: "it is just wrong for a rez bot to walk past a wreck"; on the front, walking deeper for a better wreck can get
+    -- nothing, since the bot has to run away later).  A wreck within NEAR_R of the bot, or one costing at most DETOUR extra elmos on its way to
+    -- the best-scored wreck, is taken first, nearest first; the best one is queued behind it.  A bot still walking to its wreck switches to such a
+    -- wreck when one turns up (fights make new ones), so the target only ever gets nearer.  SHARE_METAL still caps the bots per wreck, so they
+    -- share a big wreck and spread over small ones instead of piling on the nearest.  0 / 0 = off (the metal / distance pick alone).
+    NEAR_R         = 0,
+    DETOUR         = 0,
     ENEMY_CLEAR    = 500,    -- user 2026-10-31: no order (wreck, repair, move) within this of a known enemy unit that can hit ground; everything else is fair game
     BLIP_FRESH     = 300,    -- a moving radar dot counts as an enemy for this long
     OWN_FRAC       = 0.5,    -- wrecks are allowed on our half ...
@@ -257,7 +265,24 @@ local function Room(fid)
     return (wreckBusy[fid] or 0) < math.max(1, math.ceil(w.metal / Cfg("SHARE_METAL")))
 end
 
+-- KPF 48: the nearest wreck with room (not `exclude`) that a bot at (x, z) walking to (gx, gz) would pass: nearer than the goal, and within
+-- NEAR_R of the bot or at most DETOUR off the way.  nil when there is none or both options are off.
+local function OnTheWay(x, z, gx, gz, exclude)
+    local nr, dt = Cfg("NEAR_R") or 0, Cfg("DETOUR") or 0
+    if nr <= 0 and dt <= 0 then return nil end
+    local dg = math.sqrt(Dist2(x, z, gx, gz))
+    local best, bd
+    for _, w in ipairs(wrecks) do
+        if w.fid ~= exclude and Room(w.fid) then
+            local d = math.sqrt(Dist2(x, z, w.x, w.z))
+            if d < dg and (not bd or d < bd) and (d <= nr or d + math.sqrt(Dist2(w.x, w.z, gx, gz)) - dg <= dt) then best, bd = w, d end
+        end
+    end
+    return best
+end
+
 -- The best allowed wreck for a bot at (x, z): metal / (distance + DIST_K), only wrecks with room (not `exclude`).
+-- With NEAR_R / DETOUR (KPF 48) a wreck on the way comes first: returns it, then the best one (to queue behind it).
 local function PickWreck(x, z, exclude)
     local best, bestS
     local dk = Cfg("DIST_K")
@@ -266,6 +291,10 @@ local function PickWreck(x, z, exclude)
             local s = w.metal / (math.sqrt(Dist2(x, z, w.x, w.z)) + dk)
             if not bestS or s > bestS then best, bestS = w, s end
         end
+    end
+    if best then
+        local w = OnTheWay(x, z, best.x, best.z, exclude)
+        if w then return w, best end
     end
     return best
 end
@@ -293,8 +322,8 @@ local function Busy(fid, d) wreckBusy[fid] = math.max(0, (wreckBusy[fid] or 0) +
 local WRECK = {
     name = "wreck", prio = 60,
     find = function(bot)
-        local w = PickWreck(bot.x, bot.z)
-        if w then return { fid = w.fid, cmd = WreckCmd(w) } end
+        local w, goal = PickWreck(bot.x, bot.z)
+        if w then return { fid = w.fid, cmd = WreckCmd(w), next = goal and goal.fid or nil } end
     end,
     valid = function(bot, st)
         local fid = st.target.fid
@@ -316,6 +345,19 @@ local WRECK = {
     refresh = function(bot, st)
         local t = st.target
         if t.cmd == CMD_RESURRECT and BankFrac() < Cfg("RESURRECT_KEEP") then t.cmd = CMD_RECLAIM end   -- bank ran down: reclaim instead
+        -- KPF 48: still walking to it and a wreck turned up on the way: take that one first, this one queued behind it
+        if (Cfg("NEAR_R") or 0) > 0 or (Cfg("DETOUR") or 0) > 0 then
+            local fx, fz = FeatureXZ(t.fid)
+            if fx and Dist2(bot.x, bot.z, fx, fz) > (BuildRange(bot.uid) + 50) ^ 2 then
+                local w = OnTheWay(bot.x, bot.z, fx, fz, t.fid)
+                if w then
+                    Busy(t.fid, -1); Busy(w.fid, 1)
+                    st.target = { fid = w.fid, cmd = WreckCmd(w), next = Cfg("QUEUE") and t.fid or nil }
+                    stats.onway = (stats.onway or 0) + 1
+                    return
+                end
+            end
+        end
         if not Cfg("QUEUE") then t.next = nil; return end
         if t.next and not (t.next ~= t.fid and WreckAlive(t.next) and Room(t.next)) then t.next = nil end
         if not t.next then
@@ -749,8 +791,8 @@ function M.Update(frame, frontX, frontZ)
         local parts = {}
         for name, n in pairs(counts) do parts[#parts + 1] = name .. "=" .. n end
         table.sort(parts)
-        Spring.Echo(string.format("[RB] %d:%02d rez bots=%d %s switches=%d queued=%d want=%d reclaim=%.0f (%d wrecks) repair=%.0f groups=%d patients=%d",
-            math.floor(frame / 1800), math.floor(frame / 30) % 60, #ids, table.concat(parts, " "), stats.switches, queued,
+        Spring.Echo(string.format("[RB] %d:%02d rez bots=%d %s switches=%d onway=%d queued=%d want=%d reclaim=%.0f (%d wrecks) repair=%.0f groups=%d patients=%d",
+            math.floor(frame / 1800), math.floor(frame / 30) % 60, #ids, table.concat(parts, " "), stats.switches, stats.onway or 0, queued,
             demand.want, reclaim, #wrecks, repair, #follow.groups, (function() local n = 0; for _ in pairs(patients) do n = n + 1 end; return n end)()))
     end
 end

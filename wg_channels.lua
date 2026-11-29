@@ -29,10 +29,13 @@ M.SCHEMA = {
         scoutWant = "number", ringRadarWant = "number", callScouts = "number",
         armyCount = "number", armyValue = "number", armyGround = "number", armyAir = "number", squadHave = "number", squadWant = "number", squadMade = "number", garrisonHave = "number", garrisonWant = "number", garrisonMade = "number", avOwnRate = "number", avEnemyRate = "number", avProjRatio = "number",
         trade = "table", airKills = "number", airLost = "number", hunt = "boolean", airAlarm = "table", airRaid = "table", raidAir = "table", supportHold = "table", pushMode = "string", blobs = "table",
+        anchors = "table",
+        pushTrade = "table",   -- death_ledger.Trade("PUSH", 180): { killed, lost } over the last 3 min (needs/portfolio.lua: heavy's results)     -- defence/anchor.lua (ANCHORS): { [guard key] = anchors alive } (needs/guard.lua's `have`)
         rez = "table",         -- rez_broker.Demand(): { want, reclaim, repair, bots, frame } rez bots the work wants (lab_rules' rez floor)
         support = "table",     -- army_groups.lua: { [element] = { want, have, made } } support units the labs still owe (lab_rules "group-support")
     } },
     Strategy    = { kind = "table", open = true },                  -- strategy.lua object: Name / Plan / Assign / Pick / Note
+    Needs       = { kind = "table", open = true },                  -- needs.lua (2026-11-26): Set / Drop / List / Mix / Last / LabCost
     Spine       = { kind = "table", open = true },                  -- spine / slot_spine API
     TileLabHold = { kind = "function" },                            -- function(labID) -> boolean
     StarterLab  = { kind = "function" },                            -- function() -> starter bot lab id | nil, con order open (macro_runtime; lab_rules "rez-starter")

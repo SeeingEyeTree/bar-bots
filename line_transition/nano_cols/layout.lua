@@ -40,9 +40,12 @@ do
     -- a NURSERY (user 2026-11-04): 6x4 nanos on the wind grid, built to be flown to the metal sink (sink_lift.lua) and rebuilt; an empty one the sink no
     -- longer needs becomes a mex block (nano_cols/recovery.lua)
     SPEC.nursery = grid("nano", { 40, 88, 136, 184, 232, 280 }, { -72, -24, 24, 72 })
+    -- an ENERGY STORAGE block (2026-11-27, user: "Add a few energy storages into the nano cols.  Just like one block where it can build storages.  With
+    -- pure wind eco you don't get any wiggle room"): 3 x 2 corestor (64 x 64 each), 6 x 6000 E (LT NC_ESTOR)
+    SPEC.estor = grid("storage", { 64, 160, 256 }, { -48, 48 })
 end
 M.SPEC = SPEC
-M.UNITS = { mex = 15, moho = 15, wind = 24, fusion = 8, afus = 6, lab = 2, lab1 = 1, airlab = 1, nursery = 24 }
+M.UNITS = { mex = 15, moho = 15, wind = 24, fusion = 8, afus = 6, lab = 2, lab1 = 1, airlab = 1, nursery = 24, estor = 6 }
 
 -- o = { ox, oz (world point of a = 0, c = 0), ux, uz (unit vector of +a), vx, vz (unit vector of +c), nc, mapX, mapZ, margin }
 function M.New(o)

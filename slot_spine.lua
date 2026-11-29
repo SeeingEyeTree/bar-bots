@@ -87,6 +87,14 @@ M.CFG = {
     FAST_CLEAR      = false,  -- a lab being cleared is reclaimed by every spine nano in reach at once (nano_broker, ahead of the spine's guards), not only the con
     EAT_HOLD_S      = 60,     -- (RECLAIM_ON_STALL) no lab of a type eaten on a stall is planned again for this long, and none at all while metal stalls
     RECLAIM_ON_STALL = false, -- while metal stalls, SURPLUS labs (more of a type than the plan needs) are cleared too, past RECLAIM_DELAY
+    KEEP_UNTIL_BUILT = false, -- (see PlanLabs)
+    -- CON_PLAN (2026-11-26, bar_framework/con_plan.lua; user: "make sure the spine has a good way to get the cons it needs ... a plan to get to a con
+    -- to build any lab it needs"): a lab job no con can serve now asks the lab with the lowest ETA (any of ours, not only the spine's) for a placer --
+    -- a spine lab through conWanted, any other through lab_orders (env.RequestCon), the con adopted as it comes out; a con further than CP_LIFT_DIST
+    -- from its site is flown (env.Lift); an air con is ordered only for a lab an air con can place (a T2 bot lab's lane job ordered one); a lab is
+    -- planned when ANY con or lab of ours can serve it (HasConSource).  [CP] rows: the route and the wait.  false = as before.
+    CON_PLAN      = false,
+    CP_LIFT_DIST  = 1500, -- CORE_NEEDS 2026-11-26: make before break -- while a planned lab is missing, no lab that builds the comp is surplus (PlanLabs)
     RECLAIM_UNNEEDED = false, -- DRAGON_ECO: a lab the plan no longer has at all (slot or adopted) is reclaimed after RECLAIM_DELAY even when
                               -- no slot is wanted, once a lab that builds the comp stands (false: only when its slot is wanted)
     CLEAR_NEEDS_CON = false,  -- DRAGON_ECO: a lab is cleared (any path) only while one of the spine's cons that can build its replacement is
@@ -225,16 +233,37 @@ M.GRID_DEFAULTS = {
     LEAP_LIFT_NANOS  = 2,
     LEAP_MIN_BLOCKS  = 4,          -- no leap before this many blocks stand (never in the opening: game C1 2026-11-24, the 3rd opening block leaped
     LEAP_FROM        = 7 * 60 * 30, -- out of the line nanos' reach and the first army came ~1 min late) nor before this frame
+    -- REAL_OBSTACLES (2026-11-26, user: "the spine grids growing into the starter line and labs getting blocked, when planning a new one check where
+    -- buildings are actually placed"): the door check (spine_grid DoorPaths) knew only the lattice's own footprints, and its "escape" was the
+    -- lattice's bounding box, so a door facing the line's mexes / winds passed.  With this on, every standing building within REAL_OBS_R of the
+    -- lattice that is not the spine's own (any team) is an obstacle in the door search, and a door must get out past them.  Cached REAL_OBS_S.
+    -- SLOT_GROUND_TEST: before a lane / crossing slot takes a lab, the lab's footprint is tested there (Spring.TestBuildOrder); a slot a building
+    -- stands on rests SLOT_BAD_S instead of being handed to a con that cannot place it.  false = off (as before).
+    REAL_OBSTACLES   = false,
+    REAL_OBS_R       = 480,
+    REAL_OBS_S       = 3,
+    SLOT_GROUND_TEST = false,
+    SLOT_BAD_S       = 60,
+    -- LAB_UTIL_GATE (2026-11-27, user: "it is adding on too many t2 labs and not enough nanos.  It is better to add nanos around the t2 labs that exist
+    -- to spend more on the better units than to add more labs, you only really want to add on more labs when you are nearing 40-50% utilization"):
+    -- { UTIL = 0.45, AGE_S = 60, FEED_S = 30 }.  A second+ T2 / T3 lab of a type is started only when EVERY standing one runs at >= UTIL of its
+    -- possible output (bar_framework/lab_util.lua, as the nano columns' NC_T2_LAB_NEED), sampled AGE_S at least, one at a time; a T2 / T3 lab under
+    -- UTIL is FED instead: a free lane beside its blocks, else an empty block in the rows next to it, is filled with nanos (one fill per lab per
+    -- FEED_S) -- only while it is BUSY (>= BUSY of the time building) but short of build power (fed < UTIL).  false = off.
+    LAB_UTIL_GATE    = false,
 }
 
 local S = nil
 local CMD_STOP = 0
 local GCfg            -- GRID's options or nil (defined in the GRID section; used above it)
+local LabUtilHold     -- LAB_UTIL_GATE (GRID section)
 local StartClearFwd   -- StartClear, for GridFreeSlot above it
 local LabTier         -- a lab's lattice tier (GRID section; M.Counts above it uses it)
 
 local function Alive(uid) return uid ~= nil and Spring.GetUnitDefID(uid) ~= nil end
 -- A lab only an AIR con can place: the AIR_LABS option forces it, else the build tree says so (no ground con has it in its options).
+local CPmod                                                           -- CON_PLAN: con_plan.lua, loaded on first use
+local function CP() if CPmod == nil then local ok, m = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/con_plan.lua"); CPmod = ok and m or false end; return CPmod or nil end
 local function AirOnly(name)
     if (M.CFG.AIR_LABS or {})[name] then return true end
     local d = UnitDefNames[name or ""]
@@ -736,6 +765,45 @@ local function OffAirCon()
     return M.OFFSHOOT_DEFAULTS.AIR_CON
 end
 
+local CPRoute, CPServed
+-- CON_PLAN: route a con to a lab job none can serve now (con_plan.lua), at most every 10 s per job
+local function CPKey(ses) return "j" .. tostring(ses) end
+CPRoute = function(ses, defID, sx, sz)
+    local cp = CP()
+    if not cp or not sx then return end
+    if S.frame - (ses.cpF or -1e9) < 300 then return end
+    ses.cpF = S.frame
+    local team = Spring.GetMyTeamID()
+    local name = (UnitDefs[defID] or {}).name or "?"
+    local best = cp.Best(defID, sx, sz, team)
+    local via
+    if best then
+        local cname = (UnitDefs[best.conDefID] or {}).name or "?"
+        if S.labs[best.labID] then
+            via = "spine lab " .. best.labID .. " makes a " .. cname       -- (conWanted is set: NextOrder in that lab orders it)
+        elseif S.env.RequestCon and S.env.RequestCon("cp:" .. name, cname, best.labID) then
+            S.cpLab = S.cpLab or {}
+            S.cpLab[best.labID] = { con = best.conDefID, frame = S.frame }
+            via = "lab " .. best.labID .. " (" .. ((UnitDefs[best.labDefID] or {}).name or "?") .. ") makes a " .. cname
+        end
+    end
+    if not via then via = (#BT.Placers(defID).air > 0) and "an air con" or "nobody (an enabler lab)" end
+    cp.Wait(CPKey(ses), S.frame, name, via, best and math.floor(best.eta))
+end
+-- a builder came: the wait ends; a ground con far from the site is flown there
+CPServed = function(ses, uid, sx, sz, defID)
+    local cp = CP()
+    if cp then cp.Arrived(CPKey(ses), S.frame) end
+    local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+    if not (d and not d.canFly and sx and S.env.Lift) then return end
+    local x, _, z = Spring.GetUnitPosition(uid)
+    if x and (x - sx) ^ 2 + (z - sz) ^ 2 > (Cfg().CP_LIFT_DIST or 1500) ^ 2 and not (S.env.LiftBusy and S.env.LiftBusy(uid)) then
+        if S.env.Lift(uid, sx, sz, "cp") then
+            Log("con %d is flown to its %s job (%d away)", uid, (UnitDefs[defID or -1] or {}).name or "lab", math.sqrt((x - sx) ^ 2 + (z - sz) ^ 2))
+        end
+    end
+end
+
 local function ServiceBuilders(ses)
     local env, st = S.env, ses.state
     local defs, reclaim = PendingDefs(st)
@@ -757,12 +825,17 @@ local function ServiceBuilders(ses)
                         or ((not env.GroundOnly or air or anyCon or offAir) and env.TakeCon(defID, false))
                         or (offAir and TakeOwnCon(defID, sx, sz))
                         or (ses.kind ~= "block" and not air and Cfg().LAB_TAKES_BLOCK_CON and TakeBlockCon(defID)) or nil
-            if uid then env.BP_PLACER.AddBuilder(st, uid)
+            if uid then
+                env.BP_PLACER.AddBuilder(st, uid)
+                if Cfg().CON_PLAN then CPServed(ses, uid, sx, sz, defID) end
             else
                 S.conWanted[defID] = true
+                if Cfg().CON_PLAN then CPRoute(ses, defID, sx, sz) end
                 -- an air lab waits for a T1 air con: the line's air lab makes one (once per CON_ORDER_TTL); GRID's T2 / T3 lab jobs order one too
                 -- (any con may place them: whichever comes first)
-                if (air or anyCon) and env.QueueAirCon and S.frame - (S.airConAskF or -1e9) >= Cfg().CON_ORDER_TTL / 2 then
+                -- (CON_PLAN: only when an air con CAN place it -- a T2 bot lab's lane job ordered air cons none of which could)
+                local airCan = not Cfg().CON_PLAN or #BT.Placers(defID).air > 0
+                if (air or anyCon) and airCan and env.QueueAirCon and S.frame - (S.airConAskF or -1e9) >= Cfg().CON_ORDER_TTL / 2 then
                     S.airConAskF = S.frame
                     env.QueueAirCon()
                     Log("an air con is ordered for the %s job", (UnitDefs[defID] or {}).name or "?")
@@ -840,10 +913,79 @@ local function GridState(extra, L)
     if extra then extra(st) end
     return st
 end
+-- REAL_OBSTACLES: the buildings that actually stand round lattice L (not the spine's own labs / nanos: GridState models those), as spine_grid
+-- items in L's local frame.  One GetUnitsInRectangle per REAL_OBS_S per lattice.
+local function RealObstacles(L)
+    local G = GCfg()
+    if not (G and G.REAL_OBSTACLES and Spring.GetUnitsInRectangle) then return nil end
+    L.realObs = L.realObs or {}
+    local ro = L.realObs
+    if ro.frame and S.frame - ro.frame < (G.REAL_OBS_S or 3) * 30 then return ro.items end
+    ro.frame = S.frame
+    local x0, z0, x1, z1 = 1e18, 1e18, -1e18, -1e18
+    local any = false
+    for _, b in ipairs(S.blocks) do
+        if b.gi and LatOf(b) == L then
+            local x, z = SG.ToWorld(L.grid, SG.BlockUV(L.grid, b.gi, b.gj))
+            x0, z0, x1, z1 = math.min(x0, x), math.min(z0, z), math.max(x1, x), math.max(z1, z)
+            any = true
+        end
+    end
+    local items = {}
+    ro.items = items
+    if not any then return items end
+    local pad = (G.REAL_OBS_R or 480) + SG.CFG.PITCH          -- the next row's cells are tested too
+    for _, uid in ipairs(Spring.GetUnitsInRectangle(x0 - pad, z0 - pad, x1 + pad, z1 + pad) or {}) do
+        if not (S.labs[uid] or S.nanos[uid]) then
+            local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+            if d and (d.isBuilding or d.isFactory or d.isImmobile) and not d.canFly then   -- (factories carry canMove = true in BAR's defs)
+                local x, _, z = Spring.GetUnitPosition(uid)
+                if x then
+                    local u, v = SG.ToLocal(L.grid, x, z)
+                    local half = 4 * math.max(d.xsize or 2, d.zsize or 2)   -- (a turned footprint: the larger side, conservative)
+                    items[#items + 1] = { n = d.name, u = u, v = v, half = half, lab = false, kind = "real", key = "r" .. uid }
+                end
+            end
+        end
+    end
+    return items
+end
+
+local function WithObstacles(items, L)
+    local obs = RealObstacles(L)
+    if obs and #obs > 0 then
+        -- only the buildings near the lattice's items count (a long line far along would stretch the search box for nothing)
+        local r = (GCfg().REAL_OBS_R or 480)
+        local n0 = #items
+        for _, o in ipairs(obs) do
+            for k = 1, n0 do
+                local it = items[k]
+                if math.abs(it.u - o.u) <= r + it.half and math.abs(it.v - o.v) <= r + it.half then items[#items + 1] = o; break end
+            end
+        end
+        return items, true
+    end
+    return items, false
+end
+
 local function GridDoorsOK(extra, L)
     L = L or S.lat0
-    local ok = SG.DoorPaths(SG.Items(L.grid, GridState(extra, L)))
-    return ok
+    local items, real = WithObstacles(SG.Items(L.grid, GridState(extra, L)), L)
+    local ok, res = SG.DoorPaths(items)
+    if ok or not real then return ok end
+    -- REAL_OBSTACLES: a door the real buildings had ALREADY boxed in must not veto every candidate (eco_sim 2026-11-26: one lab boxed by the line
+    -- and the spine stopped at 6 blocks for the game).  The candidate fails only if it blocks a door that was open without it, or its own.
+    L.realBase = L.realBase or {}
+    local rb = L.realBase
+    if rb.frame ~= S.frame then
+        local bi = WithObstacles(SG.Items(L.grid, GridState(nil, L)), L)
+        local _, r0 = SG.DoorPaths(bi)
+        rb.frame, rb.res = S.frame, r0
+    end
+    for key, open in pairs(res) do
+        if not open and rb.res[key] ~= false then return false end
+    end
+    return true
 end
 
 local function GridHome()
@@ -869,6 +1011,7 @@ local function GridCellOK(i, j, maxFrac, L)
     L = L or S.lat0
     local side = L.side or G.SIDE
     if i < 0 or j < -side or j > G.COLS - 1 + side then return nil, "range" end
+    if L.maxRow and i > L.maxRow then return nil, "ring" end          -- (OFFSHOOTS ROWS: an edge strip one block deep)
     local key = i .. ":" .. j
     if L.cells[key] then return nil, "taken" end
     if L.badCells[key] and S.frame < L.badCells[key] then return nil, "rests" end
@@ -1170,7 +1313,7 @@ local function OpenBlock(L)
     if not ax then return nil end
     local bp = env.blueprint
     local ses = NewSession("block", bp.layout, ax, az, off and { lat = off } or nil)
-    local block = { index = #S.blocks + 1, ax = ax, az = az, ses = ses, held = {}, heldStore = {}, slotsIdx = {}, lat = G and (off or S.lat0) or nil }
+    local block = { index = #S.blocks + 1, ax = ax, az = az, ses = ses, held = {}, heldStore = {}, slotsIdx = {}, lat = G and (off or S.lat0) or nil, openF = S.frame }
     -- the first CORE_NANOS (nearest the labs) are built at once, the rest wait to be released
     local n = 0
     for _, it in ipairs(ses.state.queue) do
@@ -1486,9 +1629,31 @@ local function GridFreeSlot(name)
         end
     end
     table.sort(list, function(a, b) if a.d ~= b.d then return a.d < b.d end; return a.s.id < b.s.id end)
+    local G0 = GCfg()
+    local ud0 = UnitDefNames[name]
     for _, e in ipairs(list) do
         local s = e.s
-        local ok = GridDoorsOK(function(st)
+        -- SLOT_GROUND_TEST: a lane a building stands on (the line's mexes / winds the lattice grew over) rests instead of taking the lab.
+        -- (lanes only: a gantry's crossing is blocked by our own inner nanos until its job reclaims them)
+        local groundOK = true
+        if G0 and G0.SLOT_GROUND_TEST and tier == "t2" and ud0 and s.wx then
+            -- (a building that is NOT the spine's own on the lab's footprint: TestBuildOrder also failed on the spine's corner nanos touching the
+            -- snapped footprint, and no T2 lab could stand in any lane -- games 6-8, 2026-11-27: never a T2 vehicle plant / bot lab / gantry)
+            local h = 4 * math.max(ud0.xsize or 12, ud0.zsize or 12) - 8
+            local blocked = false
+            for _, uid in ipairs(Spring.GetUnitsInRectangle(s.wx - h, s.wz - h, s.wx + h, s.wz + h) or {}) do
+                if not (S.labs[uid] or S.nanos[uid]) then
+                    local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+                    if d and (d.isBuilding or d.isFactory or d.isImmobile) and not d.canFly then blocked = true; break end
+                end
+            end
+            if blocked then
+                groundOK = false
+                s.badUntil = S.frame + (G0.SLOT_BAD_S or 60) * 30
+                Log("grid: %s cannot stand in lane slot %d at (%d, %d): something is built there; it rests %ds", name, s.id, s.wx, s.wz, G0.SLOT_BAD_S or 60)
+            end
+        end
+        local ok = groundOK and GridDoorsOK(function(st)
             if tier == "t1" then st.blocks[s.gi][s.gj].lab = name
             else
                 local t = (tier == "t2") and st.lanes or st.cross
@@ -1497,7 +1662,7 @@ local function GridFreeSlot(name)
             end
         end)
         if ok then return s end
-        if S.frame - (s.doorLogF or -1e9) >= 1800 then
+        if groundOK and S.frame - (s.doorLogF or -1e9) >= 1800 then
             s.doorLogF = S.frame
             Log("grid: %s in slot %d would box in a door; skipped", name, s.id)
         end
@@ -1771,6 +1936,95 @@ local function GridFillLane(slot, fx, fz)
     end, "l" .. slot.gi .. ":" .. slot.gj .. ":", fx, fz, string.format("lane slot %d [%d:%d]", slot.id, slot.gi, slot.gj))
 end
 
+-- LAB_UTIL_GATE: the spine's T2 / T3 labs' utilization (lab_util.lua), the hold on new ones, and the feed of nanos round the under-used ones
+local LUmod
+local function LUG() local G = GCfg(); return G and G.LAB_UTIL_GATE or nil end
+local function UtilLabs()
+    local out = {}
+    for _, sl in ipairs(S.slots) do
+        -- (by TECH level, not footprint: a T1 air plant sits in a lane but is a cheap lab -- eco_sim 2026-11-27 held 8 of the 9 the bombers wanted)
+        if (sl.kind == "t2" or sl.kind == "t3") and sl.state == "lab" and sl.uid and Alive(sl.uid) and BT.Tier(sl.labName or "") >= 2 then out[#out + 1] = sl end
+    end
+    return out
+end
+LabUtilHold = function(name, have, building)
+    local U = LUG()
+    if not (U and S.lu) then return false end
+    if BT.Tier(name) < 2 then return false end                              -- (T2 / T3 labs by tech level)
+    if S.floating then return false end                                     -- (a real float: the labs cannot spend it -- game 5, 2026-11-27: one Dragon lab, 184k banked)
+    if (building[name] or 0) > 0 then return true end                       -- one at a time
+    if (have[name] or 0) == 0 then return false end                         -- the first of a type is never held
+    for _, sl in ipairs(UtilLabs()) do
+        if sl.labName == name then
+            local u = S.lu.Util(sl.uid)
+            if not u or S.lu.Age(sl.uid, S.frame) < (U.AGE_S or 60) * 30 or u < (U.UTIL or 0.45) then
+                if S.frame - (S.luHoldLogF or -1e9) >= 1800 then
+                    S.luHoldLogF = S.frame
+                    Log("lab util gate: no new %s -- lab %d runs at %.0f%% (< %.0f%%): it is fed nanos instead", name, sl.uid, (u or 0) * 100, (U.UTIL or 0.45) * 100)
+                end
+                return true
+            end
+        end
+    end
+    return false
+end
+local function LabUtilStep()
+    local U = LUG()
+    if not U then return end
+    if not LUmod then local ok, m = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/lab_util.lua"); LUmod = ok and m or false end
+    if not LUmod then return end
+    S.lu = S.lu or LUmod.New{ teamID = Spring.GetMyTeamID() }
+    local labs = UtilLabs()
+    local ids = {}
+    for _, sl in ipairs(labs) do ids[#ids + 1] = sl.uid end
+    table.sort(ids)
+    S.lu.Sample(S.frame, ids)
+    if S.frame - (S.luFeedF or -1e9) < 300 then return end
+    S.luFeedF = S.frame
+    for _, sl in ipairs(labs) do
+        local u = S.lu.Util(sl.uid)
+        -- (fed only when BUSY but short of build power: an idle lab -- no orders -- gains nothing from nanos; eco_sim 2026-11-27 filled blocks round an
+        -- idle T1 air plant at 1-9%)
+        local busy, fed = S.lu.Busy(sl.uid) or 0, S.lu.Fed(sl.uid) or 1
+        if u and busy >= (U.BUSY or 0.6) and fed < (U.UTIL or 0.45) and S.lu.Age(sl.uid, S.frame) >= (U.AGE_S or 60) * 30 and S.frame - (sl.feedF or -1e9) >= (U.FEED_S or 30) * 30 then
+            u = fed
+            -- the lab's own blocks: a lane (i, j) lies between blocks (i, j) and (i, j + 1); a gantry's quad is (i..i+1, j..j+1)
+            local i, j = sl.gi, sl.gj
+            local cands = {}
+            if sl.kind == "t2" then
+                cands = { { "lane", i, j - 1 }, { "lane", i, j + 1 }, { "block", i - 1, j }, { "block", i - 1, j + 1 }, { "block", i + 1, j }, { "block", i + 1, j + 1 } }
+            else
+                cands = { { "lane", i - 1, j }, { "lane", i + 2, j }, { "block", i - 1, j }, { "block", i - 1, j + 1 }, { "block", i + 2, j }, { "block", i + 2, j + 1 } }
+            end
+            local done = false
+            for _, c in ipairs(cands) do
+                if c[1] == "lane" then
+                    local lane = S.gslots["t2" .. c[2] .. ":" .. c[3]]
+                    if lane and lane.state == "free" and not lane.fill and not lane.temp then
+                        GridFillLane(lane, sl.wx, sl.wz)
+                        if lane.fill then done = true; Log("lab util: lab %d (%s) at %.0f%%: lane slot %d filled with nanos", sl.uid, sl.labName or "?", u * 100, lane.id) end
+                    end
+                else
+                    local b = S.cells[c[2] .. ":" .. c[3]]
+                    local s1 = b and b.slotsIdx and b.slotsIdx[1]
+                    if b and not b.filled and (not s1 or s1.state == "free") then
+                        GridFillBlock(b, sl.wx, sl.wz)
+                        if b.filled then done = true; Log("lab util: lab %d (%s) at %.0f%%: block %d filled with nanos", sl.uid, sl.labName or "?", u * 100, b.index) end
+                    end
+                end
+                if done then break end
+            end
+            sl.feedF = S.frame
+        end
+    end
+    if S.frame - (S.luLogF or -1e9) >= 1800 and #labs > 0 then
+        S.luLogF = S.frame
+        local parts = {}
+        for _, sl in ipairs(labs) do parts[#parts + 1] = string.format("%d %s %.0f%% (busy %.0f%%, fed %.0f%%)", sl.uid, sl.labName or "?", (S.lu.Util(sl.uid) or 0) * 100, (S.lu.Busy(sl.uid) or 0) * 100, (S.lu.Fed(sl.uid) or 0) * 100) end
+        Log("lab util: %s (new T2 / T3 lab at %.0f%% on every one)", table.concat(parts, ", "), (U.UTIL or 0.45) * 100)
+    end
+end
+
 -- A slot's lab now stands.  T2 in a lane: the T1 labs beside it are reclaimed (merged) and their blocks filled.  A gantry: its quad's empty
 -- blocks and its free side lane are filled.
 local function GridOnLab(slot)
@@ -1886,6 +2140,9 @@ local function HasConSource(labName)
         local ld = UnitDefs[Spring.GetUnitDefID(uid) or -1]
         if ld and BT.ConMadeBy(ld, { canPlace = target.id }) then return true end
     end
+    -- CON_PLAN: any con or lab of ours (the line's bot labs make the T1 bot con a T2 bot lab needs)
+    local cp = Cfg().CON_PLAN and CP()
+    if cp and cp.Reachable(target.id, Spring.GetMyTeamID(), { air = S.env.QueueAirCon ~= nil }) then return true end
     return false
 end
 
@@ -2243,11 +2500,26 @@ local function PlanLabs()
     end
     local seen = {}
     local nSur = 0
+    -- KEEP_UNTIL_BUILT (2026-11-26, CORE_NEEDS; eco_sim: the plan went from 21 labs to 9 as the comp moved to Tigers / Demons, the T1 plants that were
+    -- spending were reclaimed in seconds while the T2 / T3 ones and their nanos took minutes, army spend 0.45x the baseline at 16:00): MAKE BEFORE
+    -- BREAK -- while any lab the plan wants is still missing, a standing lab that can build something in the comp is not surplus.
+    local keepProducers = false
+    if K.KEEP_UNTIL_BUILT then
+        for name, n in pairs(need) do if (have[name] or 0) < n then keepProducers = true; break end end
+    end
+    local function Produces(labName)
+        local ld = UnitDefNames[labName]
+        if not ld then return false end
+        local opts = BT.Options(ld.id)
+        for _, u in ipairs(S.units or {}) do if (u.share or 0) > 0.02 and opts[u.defID] then return true end end
+        return false
+    end
     for _, slot in ipairs(S.slots) do
         if slot.state == "lab" or slot.state == "clear" then
             if slot.state == "lab" then
                 seen[slot.labName] = (seen[slot.labName] or 0) + 1
                 local surplus = seen[slot.labName] > (need[slot.labName] or 0) and not slot.keep and not KeepForRequired(slot.labName)
+                    and not (keepProducers and Produces(slot.labName))
                 if surplus then slot.surplusSince = slot.surplusSince or S.frame else slot.surplusSince = nil end
             end
             if slot.surplusSince or slot.state == "clear" then nSur = nSur + 1 end
@@ -2352,6 +2624,8 @@ local function PlanLabs()
             end
             missing = 0
         end
+        -- LAB_UTIL_GATE: a T2 / T3 lab beyond the first waits until every standing one of its type is utilized (the nanos go to them instead)
+        if missing > 0 and LabUtilHold and LabUtilHold(name, have, building) then missing = 0 end
         while missing > 0 and JobCount() < maxJobs do
             local slot = FreeSlot(IsWide(name), name)
             if not slot and GCfg() then S.slotWant, S.slotWantName = S.frame, name end      -- GRID: no slot of this tier: GridGrow opens a block
@@ -2706,6 +2980,18 @@ M.OFFSHOOT_DEFAULTS = {
     SAFE_R         = 600,
     REBUILD_GAP_S  = 30,
     LAB            = nil,            -- nil: the plan's T1 ground lab with the largest share (else FIRST_VP_NAME)
+    -- AIR_DROP (2026-11-27, user: "Having the spine grids be very mobile would be good.  You could just take 5 air trans and drop a grid wherever.  4
+    -- for nanos and 1 for a con, the idea of trying to minimize reinforce time to all sides of the base"): when an offshoot block opens, AIR_DROP of
+    -- the main spine's nanos (the farthest from it; the spine forgets them and rebuilds their spots, as for the nano-column crews) are flown in round
+    -- the block -- its sides and behind, never in front of its lab's door -- and help build it; the con comes by air too (CON_PLAN lifts a con far
+    -- from its job).  0 = off.
+    AIR_DROP       = 0,
+    -- ROWS / BUILD_WAIT_S (2026-11-27, user: "the spine should grow 1 layer around the base, one grid deep and towards where the fighting is ... The
+    -- offshoot grid also never seemed to grow"): ROWS = the last row an offshoot may open (0 = one block deep: it grows ALONG its base edge, SIDE
+    -- columns each way); a block whose nanos are not all up after BUILD_WAIT_S no longer holds the next one (game 5: both offshoots sat at full
+    -- credit from 11:00 to the end -- one nano that could not be built held them).
+    ROWS           = nil,
+    BUILD_WAIT_S   = 90,
     LOG_EVERY      = 60 * 30,
 }
 
@@ -2820,7 +3106,7 @@ local function OffshootSeed(O)
             local ox = math.floor((p.x + p.nx * (O.OUT + 96 * k)) / 16 + 0.5) * 16
             local oz = math.floor((p.z + p.nz * (O.OUT + 96 * k)) / 16 + 0.5) * 16
             local L = { id = id, off = true, grid = SG.New { ox = ox, oz = oz, dx = p.nx, dz = p.nz, px = pxr, pz = pzr, cols = GCfg().COLS },
-                        cells = {}, gslots = {}, badCells = {}, geo = geo, side = O.SIDE, safeR = O.SAFE_R }
+                        cells = {}, gslots = {}, badCells = {}, geo = geo, side = O.SIDE, safeR = O.SAFE_R, maxRow = O.ROWS }
             local ok = true
             for j = 0, GCfg().COLS - 1 do
                 local x, z = GridCellOK(0, j, nil, L)
@@ -2901,7 +3187,9 @@ local function OffshootStep()
         for _, b in ipairs(S.blocks) do
             if b.lat == L then
                 nb = nb + 1
-                for _, it in ipairs(b.ses.state.queue) do if it.cls == "nano" and it.status ~= "built" and not IsHeld(it) then building = true end end
+                if S.frame - (b.openF or 0) < (O.BUILD_WAIT_S or 90) * 30 then
+                    for _, it in ipairs(b.ses.state.queue) do if it.cls == "nano" and it.status ~= "built" and not IsHeld(it) then building = true end end
+                end
             end
         end
         for _, s in ipairs(S.slots) do
@@ -2935,6 +3223,31 @@ local function OffshootStep()
         -- (a lost lab that cannot be rebuilt yet -- a raid on it -- does not hold the growth: games 2026-11-25 sat at credit 2 with 1 block)
         if L.credit >= 1 and not building and nb < O.MAX_BLOCKS then
             local b = OpenBlock(L)
+            if b and (O.AIR_DROP or 0) > 0 and env.Lift then
+                -- AIR_DROP: the main spine's nanos farthest from the new block fly in (sides and behind: (u, v) in the offshoot's frame)
+                local pool = {}
+                for uid, N in pairs(S.nanos) do
+                    local nb = N.block and S.blocks[N.block]
+                    if not N.adopted and Alive(uid) and not Spring.GetUnitIsBeingBuilt(uid) and not (nb and nb.lat and nb.lat.off)
+                       and not (env.LiftBusy and env.LiftBusy(uid)) then
+                        local x, _, z = Spring.GetUnitPosition(uid)
+                        if x then pool[#pool + 1] = { uid = uid, d = Dist2(x, z, b.ax, b.az) } end
+                    end
+                end
+                table.sort(pool, function(p, q) if p.d ~= q.d then return p.d > q.d end return p.uid < q.uid end)
+                local spots = { { 0, 190 }, { 0, -190 }, { -190, 120 }, { -190, -120 }, { -190, 0 }, { 0, 250 } }
+                local g = L.grid
+                local sent = 0
+                for k = 1, math.min(O.AIR_DROP, #pool, #spots) do
+                    local u, v = spots[k][1], spots[k][2]
+                    local lx, lz = b.ax + g.dx * u + g.px * v, b.az + g.dz * u + g.pz * v
+                    if env.Lift(pool[k].uid, lx, lz, "offshoot " .. L.id) then
+                        M.TakeNano(pool[k].uid)            -- (the spine forgets it: its old spot is built again)
+                        sent = sent + 1
+                    end
+                end
+                OLog("offshoot %d: block %d -- %d nano(s) flown in", L.id, b.index, sent)
+            end
             if b then
                 L.credit = L.credit - 1
                 local s = b.slotsIdx[1]
@@ -3076,6 +3389,8 @@ function M.Update(frame, res)
     end
     if frame % Cfg().UPDATE_EVERY ~= 0 then return end
     if BPR and GCfg() then BPR.Tick(frame) end
+    if Cfg().CON_PLAN then local cp = CP(); if cp then cp.Tick(frame) end end   -- (it throttles itself: LOG_EVERY)
+    if GCfg() and GCfg().LAB_UTIL_GATE and frame - (S.luStepF or -1e9) >= 30 then S.luStepF = frame; LabUtilStep() end
 
     if not S.mexReady and S.env.MexGridsReady and S.env.MexGridsReady() then S.mexReady = true end
 
@@ -3320,6 +3635,16 @@ function M.OnUnitFinished(uid, defID, x, z)
 end
 
 function M.OnUnitFromFactory(uid, defID, factID)
+    -- CON_PLAN: the con another lab made for us (env.RequestCon) joins the spine's pool
+    local cl = S and S.cpLab and S.cpLab[factID]
+    if cl and cl.con == defID then
+        S.cpLab[factID] = nil
+        S.cons[uid] = true
+        S.conPending[defID] = nil
+        Spring.GiveOrderToUnit(uid, CMD_STOP, {}, {})
+        Log("con %d (%s) from lab %d joins the spine (CON_PLAN)", uid, (UnitDefs[defID] or {}).name or "?", factID)
+        return
+    end
     if not S or not S.labs[factID] then return end
     local d = UnitDefs[defID]
     if d and d.isBuilder and not d.isFactory and (d.speed or 0) > 0 and not d.canFly
@@ -3571,6 +3896,25 @@ function M.TempLabs(key)
 end
 
 -- The spine's own buildings (its slot labs and block / fill nanos): area_defence's "spine" area (SPINE_AREA)
+-- The spine's standing labs within r of (x, z), nearest first: { { uid, name, x, z, d }, ... } (needs.lua guard needs: the block a threat heads for)
+function M.LabsNear(x, z, r)
+    local out = {}
+    if not S or not x then return out end
+    local r2 = r * r
+    for uid, L in pairs(S.labs) do
+        if not L.leaving and Alive(uid) then
+            local _, _, _, _, bp = Spring.GetUnitHealth(uid)
+            local lx, _, lz = Spring.GetUnitPosition(uid)
+            if lx and (bp or 1) >= 1 then
+                local d2 = (lx - x) ^ 2 + (lz - z) ^ 2
+                if d2 <= r2 then out[#out + 1] = { uid = uid, name = (UnitDefs[Spring.GetUnitDefID(uid)] or {}).name, x = lx, z = lz, d = math.sqrt(d2) } end
+            end
+        end
+    end
+    table.sort(out, function(a, b) if a.d ~= b.d then return a.d < b.d end; return a.uid < b.uid end)
+    return out
+end
+
 function M.MemberIDs()
     local out = {}
     if not S then return out end

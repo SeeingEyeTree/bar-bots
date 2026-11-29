@@ -20,7 +20,7 @@
 
 local M = {}
 
-M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "BLOCK_AIR_STANCE", "RAMP_AIR_LABS", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
+M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SPINE_DECOYS", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "BLOCK_AIR_STANCE", "RAMP_AIR_LABS", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
 
 -- COMPLEMENT (nil = off; 2026-11-25, CORE_v5, user: "find a spot where you can work in tigers without losing too much tempo.  The lab and nanos
 -- that need to be built are the cost.  If it can be paid start adding in a few tigers ... not a full swap, a complement to the t1 units"):
@@ -90,6 +90,10 @@ local dragonNoted = {}                                -- [labID] = true once ech
 -- (= assist) a sink lab: wanted = DECOY_SPEND x income / DECOY_METAL_RATE (one decoy's metal rate on a Dragon), at least DECOY_MIN, at most
 -- DECOY_PER_LAB per sink lab.  Every other want skips a sink lab.
 local SINK_ON          = O("SINK", false)
+-- SPINE_DECOYS (2026-11-27, CORE_NEEDS; user: "Can you build the decoy commanders as well for the sink labs" -- the sink's job is the spine's now): the
+-- decoy machinery (DecoyWant / registration / each decoy guards a lab) runs without the sink, with the SPINE's Dragon labs (the needs' dragon class:
+-- WG.Needs.DragonLabs()) as its labs.  The decoys themselves are the dragon class's own picks (needs/portfolio.lua), made by the spine's T2 bot labs.
+-- (no locals here: lab_rules' Install is at Lua's 200-local limit -- read O("SPINE_DECOYS") inline; the Dragon labs' records live on SK.spineDragon)
 local SINK_DEPTH       = O("SINK_DEPTH", 3)
 local DECOY_UNIT       = O("DECOY_UNIT", ROLES.Get("decoy"))
 local DECOY_SPEND      = O("DECOY_SPEND", 0.9)
@@ -699,8 +703,8 @@ local function StancePick(labDefID, labID)
         for _, u in ipairs(ST.current and ST.current.units or {}) do
             if u.defID and u.share < RAID.SMALL_SHARE then small[u.defID] = true end
         end
-        defID = ST:Pick(function(d) return set[d] end, nil, true)
-        if not defID then defID = ST:Pick(function(d) return set[d] and not small[d] end) end
+        defID = ST:Pick(function(d) return set[d] end, nil, true, labID)
+        if not defID then defID = ST:Pick(function(d) return set[d] and not small[d] end, nil, nil, labID) end
     end
     -- WAVE_SWAP: a lab the new stance has no use for, waiting to be swapped out, keeps making the previous stance's units
     local SPN = WG and WG.Spine
@@ -807,7 +811,7 @@ function widget:UnitCreated(unitID, unitDefID, teamID, builderID)
     if teamID ~= myTeamID then return end
     if lb and builderID then LB.UnitStarted(lb, builderID) end
     if SQUAD.LO then SQUAD.LO.UnitCreated(unitID, unitDefID, builderID) end
-    if SINK_ON then SK.OnCreated(unitID, unitDefID, builderID) end
+    if SINK_ON or O("SPINE_DECOYS", false) then SK.OnCreated(unitID, unitDefID, builderID) end
     if builderID and SQUAD.ScoutLabKind(builderID) then SQUAD.sclBorn[unitID] = true; return end   -- the scout wing counts its own (mb.scoutWing)
     local kind = KindOf(unitDefID)
     if kind then
@@ -822,7 +826,7 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
     if teamID ~= myTeamID then return end
     local d = UnitDefs[unitDefID]
     if not d then return end
-    if SINK_ON and SK.decoys[unitID] then SK.Assign(unitID) end
+    if (SINK_ON or O("SPINE_DECOYS", false)) and SK.decoys[unitID] then SK.Assign(unitID) end
     if SQUAD.LO then SQUAD.LO.UnitDone(unitID) end
 
     if d.isFactory then
@@ -854,7 +858,7 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
 end
 
 function widget:UnitDestroyed(unitID)
-    if SINK_ON then SK.OnDestroyed(unitID) end
+    if SINK_ON or O("SPINE_DECOYS", false) then SK.OnDestroyed(unitID) end
     labs[unitID]        = nil
     myFighters[unitID]   = nil
     myDefenders[unitID]  = nil
@@ -1083,6 +1087,23 @@ local function PushRoom(mb, frame)
 end
 local function SinkLabs()          -- the finished sink labs, in id order
     local out = {}
+    if O("SPINE_DECOYS", false) and not SINK_ON then
+        SK.spineDragon = SK.spineDragon or {}       -- [labID] = the record the decoy code keeps for a spine Dragon lab
+        local spineDragon = SK.spineDragon
+        local N = WG and WG.Needs
+        local seen = {}
+        for _, id in ipairs((N and N.DragonLabs and N.DragonLabs()) or {}) do
+            if spGetUnitDefID(id) then
+                local x, _, z = Spring.GetUnitPosition(id)
+                spineDragon[id] = spineDragon[id] or { id = id, x = x, z = z, ready = true, decoys = {}, decoyMax = DECOY_PER_LAB }
+                out[#out + 1] = spineDragon[id]
+                seen[id] = true
+            end
+        end
+        for id in pairs(spineDragon) do if not seen[id] then spineDragon[id] = nil end end
+        table.sort(out, function(a, b) return a.id < b.id end)
+        return out
+    end
     for _, L in pairs(CH.SinkLabs(WG)) do
         if L.id and L.ready and spGetUnitDefID(L.id) then out[#out + 1] = L end
     end
@@ -1718,6 +1739,8 @@ RegisterWants = function()
                  return rec and DefIDOf(rec.unit) or nil
              end }
     end
+
+    if O("SPINE_DECOYS", false) and not SINK_ON then C.sink = SK end     -- (SPINE_DECOYS: only the decoy tick -- the spine's Dragon labs are spine labs, no sink wants)
 
     -- ── defence and the standing floor ── (ahead of a busy queue, one unit at a time)
     -- A floating bank in a T2 air plant: Dragons, outranking everything below (the Wasp raid answer included).

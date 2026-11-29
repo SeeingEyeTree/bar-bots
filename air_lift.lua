@@ -155,7 +155,8 @@ local function Adopt(frame)
     local TB = TBm.Get(O.WG)
     TB.Update(frame)
     for _, tid in ipairs(Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), ids) or {}) do
-        if not trans[tid] and not ferry[tid] and not Spring.GetUnitIsBeingBuilt(tid) and TB.Claim("air_lift", tid, 10) then
+        -- (KPF 19: a replay rebuild listed transports with no def -> UnitDefs[nil].name; never seen live)
+        if not trans[tid] and not ferry[tid] and Spring.GetUnitDefID(tid) and not Spring.GetUnitIsBeingBuilt(tid) and TB.Claim("air_lift", tid, 10) then
             trans[tid] = Spring.GetUnitDefID(tid)
             LogLIFT(string.format("[LIFT] %s transport %d (%s) joins the pool", Clock(frame), tid, UnitDefs[trans[tid]].name))
         end
@@ -275,7 +276,7 @@ function M.Update(frame)
             if O.ARMY and O.ARMY.Release then O.ARMY.Release(j.uid) end
             Spring.GiveOrderToUnit(j.uid, CMD.STOP, {}, {})       -- wait for the pickup
             LogLIFT(string.format("[LIFT] %s transport %d lifts %s %d -> %.0f,%.0f (%s)", Clock(frame), best,
-                UnitDefs[Spring.GetUnitDefID(j.uid)].name, j.uid, x, z, tostring(j.key)))
+                (UnitDefs[Spring.GetUnitDefID(j.uid) or -1] or { name = "?" }).name, j.uid, x, z, tostring(j.key)))
         elseif not x then
             if not j.blockLogged then                             -- waits (the unit walks meanwhile); logged once per job
                 j.blockLogged = true

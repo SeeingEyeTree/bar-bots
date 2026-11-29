@@ -66,7 +66,33 @@ function M.OnDestroyed(uid, defID, teamID, attackerID, attackerDefID, attackerTe
     end
 end
 
+-- (2026-11-27, needs/portfolio.lua: is the heavy push working?)  Trade(role, windowS, frame) -> killed, lost: value our units of that army_broker
+-- role killed / lost over the last windowS (from per-minute snapshots of the cumulative ledger; the first window reads from the start).
+local snaps = {}          -- { { f, lost = {k = v}, killed = {k = v} } ... } one a minute
+local function Sum(t, role)
+    local v = 0
+    for k, x in pairs(t) do if k:sub(1, #role + 1) == role .. ":" then v = v + x end end
+    return v
+end
+function M.Trade(role, windowS, frame)
+    local k1, l1 = Sum(killed, role), Sum(lost, role)
+    local base
+    for i = #snaps, 1, -1 do
+        if frame - snaps[i].f >= windowS * 30 then base = snaps[i]; break end
+    end
+    if not base then return k1, l1 end
+    return k1 - Sum(base.killed, role), l1 - Sum(base.lost, role)
+end
+
 function M.Update(frame)
+    if frame >= (M.snapF or 0) then
+        M.snapF = frame + 1800
+        local c1, c2 = {}, {}
+        for k, v in pairs(lost) do c1[k] = v end
+        for k, v in pairs(killed) do c2[k] = v end
+        snaps[#snaps + 1] = { f = frame, lost = c1, killed = c2 }
+        if #snaps > 12 then table.remove(snaps, 1) end
+    end
     if frame < nextLog then return end
     nextLog = frame + 1800
     local keys, seen = {}, {}

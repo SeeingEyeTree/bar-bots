@@ -703,7 +703,9 @@ function M.Update(frame, plan)
             if not oldest or S.bankSince[b.uid] < oldest then oldest = S.bankSince[b.uid] end
         end
         for uid in pairs(S.bankSince) do if not live[uid] then S.bankSince[uid] = nil end end
-        if oldest and frame - oldest >= CFG.BANK_MAX_S * 30 and (#pts > 0) and #bombers >= (CFG.BANK_MIN or 1) then
+        -- (plan.fullWave, 2026-11-27: the needs' bombing run banks a full wave sized by income -- the 75 s clock flew 1-23 bomber waves before it, game 6;
+        -- a scouted bank still goes at once, below)
+        if oldest and frame - oldest >= CFG.BANK_MAX_S * 30 and (#pts > 0) and #bombers >= (CFG.BANK_MIN or 1) and not plan.fullWave then
             bankFull, need, blind = true, 1, false
         end
         -- SCOUTED_R (2026-11-26, user: "if bombers are scouted the bombers go to bomb whatever the number. It is better to go with fewer bombers

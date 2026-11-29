@@ -78,7 +78,7 @@ function M.ArmyMode(cur, x, o)
     return "defend", ratio
 end
 
-M.OPTIONS = { FAST_REPLAN = true, FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, PROXY_ARMY = true, LRPC = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
+M.OPTIONS = { ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, PROXY_ARMY = true, LRPC = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
 -- KIDNAP (user 2026-11-23, KIDNAP_BOT; nil = off, true or a table of bar_framework/kidnap.lua's M.CFG keys): the kidnapping tool, one saved-up
 -- strike at a time -- fighters, then Shurikens, then transports are built up; then every fighter, Shuriken and pool transport is reserved
 -- (army_broker Reserve), goes out together, stuns, fills the transports and comes home; the cargo is reclaimed at a jail just outside our base
@@ -2048,6 +2048,8 @@ local function PublishState(frame)
             if spGetUnitDefID(uid) then n = n + 1; armyV = armyV + Value(defID) end
         end
     end
+    if NET.anc then mb.anchors = NET.anc.Counts() end
+    if NET.dl and NET.dl.Trade then local k, l = NET.dl.Trade("PUSH", 180, Spring.GetGameFrame()); mb.pushTrade = { killed = k, lost = l } end   -- (needs/portfolio.lua: heavy's results)                -- ANCHORS: { [guard key] = anchors } (the guard need's `have`)
     if K.SPINE_GARRISON then mb.garrisonHave, mb.garrisonWant, mb.garrisonMade = NET.gar.Count(), K.SPINE_GARRISON.N or 6, NET.gar.made or 0 end   -- the labs' 'garrison' want reads these
     if K.SPINE_GARRISON and (Spring.GetGameFrame() % 900 == 0) then
         local p = NET.gar.Posts()
@@ -2502,6 +2504,17 @@ function widget:Initialize()
                 homeOffer = function(uid, defID) return NET.ad ~= nil and NET.ad.Offer(uid, defID) end }
         end
     end
+    -- ANCHORS (2026-11-26, CORE_NEEDS; bar_framework/defence/anchor.lua): the Pounders / Sumos a threatened spine block's labs make for its guard
+    -- need (needs/guard.lua) hold MOVE posts in front of those labs; handed to the wall / army when the threat has gone
+    if K.ANCHORS and ARMY then
+        local ANm = Load("defence/anchor")
+        if ANm then NET.anc = ANm.New{ ARMY = ARMY, WG = WG, offer = function(uid, defID) return NET.ad ~= nil and NET.ad.Offer(uid, defID) end } end
+    end
+    -- OFFSHOOT_ESCORT (2026-11-27; bar_framework/offshoot_escort.lua): a little of the army holds an offshoot that has no lab yet, released once it is going
+    if K.OFFSHOOT_ESCORT and CA then
+        NET.oe = Load("offshoot_escort")
+        if NET.oe then NET.oe.Init{ CA = CA, WG = WG, cfg = K.OFFSHOOT_ESCORT } end
+    end
     if K.SPY_BOMB and ARMY and EI and MM then
         NET.spy = Load("spy_bomb")
         if NET.spy then
@@ -2524,6 +2537,7 @@ function widget:UnitCreated(unitID, unitDefID, teamID, builderID)
     if NET.ag then NET.ag.NoteCreated(unitID, builderID) end     -- SUPPORT: the spam lab's units are known by their builder
     if NET.sw then NET.sw.NoteCreated(unitID, unitDefID, builderID) end   -- SCOUT_WING: so are the scout labs'
     if NET.ad and NET.ad.NoteCreated then NET.ad.NoteCreated(unitID, unitDefID, builderID) end   -- AREA_DEFENCE: and the proxy labs' (they stay at the proxy)
+    if NET.anc then NET.anc.NoteCreated(unitID, unitDefID, builderID) end   -- ANCHORS: a guard's lab's anchor
     if K.PROXY_ARMY and builderID then                                  -- PROXY_ARMY: units of the proxy's labs (its rez bots stay there)
         local PB = WG and WG.ProxyBase
         if PB and PB.labs and PB.labs[builderID] then NET.proxyBorn[unitID] = true end
@@ -3460,6 +3474,7 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
     if K.PICKET and d.name == ROLES.Get("scout_air") and NET.pk.Take(unitID) then return end     -- PICKET (below) before the scout jobs
     if UQ and UQ.is_bomber(unitDefID) then bombers[unitID] = true; return end
     if NET.kid and NET.kid.Offer(unitID, unitDefID) then return end    -- KIDNAP: a Shuriken over area_defence's HOME_SHURI joins the kidnap pack
+    if NET.anc and NET.anc.Take(unitID, unitDefID) then return end     -- ANCHORS: a threatened spine block's anchor (before the wall takes Pounders)
     if NET.ad and NET.ad.Offer(unitID, unitDefID) then return end      -- AREA_DEFENCE: Pounders / Tzars to the wall, Shurikens / Wasps to the air squad
 
     if IsCommander(unitDefID) then
@@ -3747,6 +3762,14 @@ function NET.DefenceStep(frame)       -- (a NET field: Install is at the 200-loc
     local ok, err = pcall(NET.ad.Step, frame)
     if t0 then NET.ProfEnd("area_defence", t0, m0) end
     if not ok and frame - (NET.adErrF or -1e9) >= 300 then NET.adErrF = frame; Spring.Echo("[DEF] error: " .. tostring(err)) end
+    if NET.oe then
+        local ok3, err3 = pcall(NET.oe.Step, frame)
+        if not ok3 and frame - (NET.oeErrF or -1e9) >= 300 then NET.oeErrF = frame; Spring.Echo("[DEF] offshoot escort error: " .. tostring(err3)) end
+    end
+    if NET.anc then
+        local ok2, err2 = pcall(NET.anc.Step, frame)
+        if not ok2 and frame - (NET.ancErrF or -1e9) >= 300 then NET.ancErrF = frame; Spring.Echo("[DEF] anchors error: " .. tostring(err2)) end
+    end
 end
 
 -- LRPC's kill confirmation (kill_confirm.lua): wrecks (features are always visible), radar dots leaving, our own shells' impacts (BAR's VisibleExplosion)
@@ -3845,6 +3868,15 @@ function widget:GameFrame(frame)
         local bombPlan = bplan and bplan.bomb_run and { bomb = true, launch = bplan.bomb_run == "launch" } or nil
         -- GOALS.ACT: the goal system's bomb plan (target, wave size, hold / go) flies the bombers whatever the stance says
         local gplan = NET.gs and NET.gs.BombPlan and NET.gs.BombPlan()
+        -- (2026-11-27, needs/portfolio.lua) the needs' bombing run sizes the wave by income (>= 60 Whirlwinds / 30 Hailstorms): the bank holds until then
+        local NW = WG and WG.Needs
+        local bw = NW and NW.BombWave and NW.BombWave()
+        if gplan and bw and bw > (gplan.need or 0) then
+            gplan.need = bw
+            local g = WG.MetalBot and WG.MetalBot.goal
+            gplan.hold = ((g and g.bombers) or 0) < bw
+            gplan.fullWave = true             -- (bomb_run: no BANK_MAX_S launch of a part wave while the needs' bank fills)
+        end
         if gplan then bombPlan = gplan end
         if bombPlan then bombPlan.stancePlan = bplan end     -- (bomb_run BANK_STANCE_FLAG reads the current stance's plan)
         if bombPlan then brUsed = true end

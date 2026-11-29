@@ -15,6 +15,7 @@
 -- Tiers: "high" = lab_broker want at HIGH_PRIO (147, just under the air rush), one insert per lab per service ahead of its queue, at most PER_LAB of
 -- one request waiting in a lab; paused while a raid group is within SPINE_THREAT_R of a spine lab (then the defence / garrison / stance wants act).
 -- "normal" = NORMAL_PRIO (60, under the defence floor and the standing roles), same mechanics, never paused.
+-- "urgent" = URGENT_PRIO (149): a need with a deadline at the spine itself (needs.lua guard:<block>); never paused.
 --
 -- The pick: the best pick (first in the list) that any usable lab can build; a lab that cannot build it gives nothing for that request.  So the
 -- flak truck is never swapped for a Lasher while a T2 vehicle plant stands, and the Lasher is made when none does (the requester's list decides).
@@ -33,6 +34,7 @@ local M = {}
 M.CFG = {
     HIGH_PRIO      = 147,
     NORMAL_PRIO    = 60,
+    URGENT_PRIO    = 149,      -- "urgent" (2026-11-26, needs.lua's guard needs): like high, but never paused by a raid at the spine (that is when it is needed)
     GRACE          = 15,       -- frames between two orders of these wants in one lab
     PER_LAB        = 1,        -- at most this many inserts of ALL requests waiting (not started) in one lab: an insert goes to position 1, so a second one
                                -- would jump the first (game 2026-11-01: flak inserts kept jumping two waiting Quakers for 2.5 min)
@@ -187,6 +189,9 @@ function M.Install(o)
     O.add{ name = "lo-high", prio = M.CFG.HIGH_PRIO, mode = "ahead", grace = M.CFG.GRACE, noPending = true, ignorePending = true, note = false,
            applies = function(lab) return Applies(lab, "high") end,
            pick = function(lab, frame) return Pick("high", lab, frame) end }
+    O.add{ name = "lo-urgent", prio = M.CFG.URGENT_PRIO, mode = "ahead", grace = M.CFG.GRACE, noPending = true, ignorePending = true, note = false,
+           applies = function(lab) return Applies(lab, "urgent") end,
+           pick = function(lab, frame) return Pick("urgent", lab, frame) end }
     O.add{ name = "lo-normal", prio = M.CFG.NORMAL_PRIO, mode = "ahead", grace = M.CFG.GRACE, noPending = true, ignorePending = true, note = false,
            applies = function(lab) return Applies(lab, "normal") end,
            pick = function(lab, frame) return Pick("normal", lab, frame) end }

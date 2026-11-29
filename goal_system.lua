@@ -407,7 +407,10 @@ function M.Last()
              need = act and ((A.posture == "bomb" and b and b.need) or (A.posture == "mass" and m and m.need)) or nil,
              -- the air picture (2026-11-26, strategy's bomber_ramp: fighters before bombers): open = enemy fighters (aa-only air) under
              -- AIR_FREE_S s of our income, or ours >= AIR_RATIO x theirs; enemyFighters / ourFighters in value
-             airOpen = b and (b.open and true or false), enemyFighters = b and b.efV or nil, ourFighters = b and b.ourF or nil }
+             airOpen = b and (b.open and true or false), enemyFighters = b and b.efV or nil, ourFighters = b and b.ourF or nil,
+             -- (2026-11-26, needs.lua's bomber need) our bombers and the wave the plan wants: the commander one-shot (cmdNeed / need) or the eco wave
+             bombers = b and b.bombers or nil, bombNeed = b and (b.need or b.cmdNeed) or nil,
+             tags = (function() local t = {}; for name, v in pairs(last.tags or {}) do if v then t[name] = true end end; return t end)() }   -- (needs/portfolio.lua's bias)
 end
 
 return M
