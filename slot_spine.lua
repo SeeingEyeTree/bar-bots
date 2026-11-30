@@ -251,6 +251,18 @@ M.GRID_DEFAULTS = {
     -- UTIL is FED instead: a free lane beside its blocks, else an empty block in the rows next to it, is filled with nanos (one fill per lab per
     -- FEED_S) -- only while it is BUSY (>= BUSY of the time building) but short of build power (fed < UTIL).  false = off.
     LAB_UTIL_GATE    = false,
+    -- CHAIN (2026-11-29, needs clean-up package A; user: "nothing should take more than 20 seconds to go up ... chain nanos"): every block's nanos
+    -- go up nearest-first to the build power that stands (any standing nano: the line's, the vehicle labs', the spine's own), so each one is
+    -- built with nanos helping and then helps the next.  The first block is the cell whose first nano spot is in reach (nano build range) of a
+    -- standing nano (GridAnchorToLine tests the nano spots, not the block centre at NANO_HELP_R), and that cell is the one that opens.  When no
+    -- standing nano reaches the first block, CHAIN_LIFT nanos are flown in first (env.Lift).  false = off (blueprint order, as before).
+    CHAIN            = false,
+    CHAIN_LIFT       = 2,
+    -- FIRST_LABS (package A; user: "the first two spine labs are vehicle labs"): a list of lab names, e.g. { "corvp", "corvp" }.  Until that many
+    -- labs stand (or are building) in the spine's OWN slots (the adopted line labs do not count, unlike FIRST_VP), the next one on the list is
+    -- the only lab the spine places -- every other type waits, the labs lab_orders requires included.  A [SLOT] row says what the next first lab
+    -- waits for (nanos, a site, a con).  false = off.
+    FIRST_LABS       = false,
 }
 
 local S = nil
@@ -824,7 +836,7 @@ local function ServiceBuilders(ses)
             local uid = (ses.slot and not air and TakeResident(ses.slot.block, defID)) or (not air and not offAir and TakeOwnCon(defID, sx, sz))
                         or ((not env.GroundOnly or air or anyCon or offAir) and env.TakeCon(defID, false))
                         or (offAir and TakeOwnCon(defID, sx, sz))
-                        or (ses.kind ~= "block" and not air and Cfg().LAB_TAKES_BLOCK_CON and TakeBlockCon(defID)) or nil
+                        or (ses.kind ~= "block" and not air and (Cfg().LAB_TAKES_BLOCK_CON or (S.firstLabsForcing and ses.slot and not ses.slot.off)) and TakeBlockCon(defID)) or nil   -- (FIRST_LABS: the one con leaves the block's next nano for a first lab)
             if uid then
                 env.BP_PLACER.AddBuilder(st, uid)
                 if Cfg().CON_PLAN then CPServed(ses, uid, sx, sz, defID) end
@@ -1190,10 +1202,76 @@ end
 -- GRID, at the first block: move the lattice's origin (at most ANCHOR_R) so that the first block stands within NANO_HELP_R of a nano the line
 -- already has -- those nanos build it with the con (user 2026-11-23, game 1: the first spine nano was out of the line nanos' reach and built very
 -- slowly).  The line's nanos are our standing cornanotc that are not the spine's.
+-- CHAIN: standing nanos (any: the line's, the vehicle labs', the spine's), as { x, z } points
+local function StandingNanoPts()
+    local nd = UnitDefNames.cornanotc
+    local pts = {}
+    if not nd then return pts end
+    for _, uid in ipairs(Spring.GetTeamUnits(Spring.GetMyTeamID()) or {}) do
+        if Spring.GetUnitDefID(uid) == nd.id and not Spring.GetUnitIsBeingBuilt(uid) then
+            local x, _, z = Spring.GetUnitPosition(uid)
+            if x then pts[#pts + 1] = { x, z, uid = uid } end
+        end
+    end
+    return pts
+end
+local function NanoReach() local nd = UnitDefNames.cornanotc; return ((nd and nd.buildDistance) or 400) - 16 end
+
+-- CHAIN: the block's 4 nano spots (world), as GridCellOK tests them
+local function BlockNanoSpots(L, x, z)
+    local out = {}
+    for _, c in ipairs({ { 72, 72 }, { 72, -72 }, { -72, 72 }, { -72, -72 } }) do
+        out[#out + 1] = { x + L.grid.dx * c[1] + L.grid.px * c[2], z + L.grid.dz * c[1] + L.grid.pz * c[2] }
+    end
+    return out
+end
+
+-- CHAIN: the anchor test on the nano spots -- the origin shift (at most ANCHOR_R) with the fewest elmos moved that puts a row-0 cell's nano spot
+-- in reach of a standing nano; that cell is remembered (S.anchorCell) and opens first.
+local function GridAnchorChain(pts)
+    local G = GCfg()
+    local R = NanoReach()
+    local ox, oz = S.grid.ox, S.grid.oz
+    local best, bestS
+    for du = -G.ANCHOR_R, G.ANCHOR_R, 48 do
+        for dv = -G.ANCHOR_R, G.ANCHOR_R, 48 do
+            S.grid.ox, S.grid.oz = ox + S.grid.dx * du + S.grid.px * dv, oz + S.grid.dz * du + S.grid.pz * dv
+            for j = 0, G.COLS - 1 do
+                local bx, bz = SG.ToWorld(S.grid, SG.BlockUV(S.grid, 0, j))
+                local dmin
+                for _, sp in ipairs(BlockNanoSpots(S.lat0, bx, bz)) do
+                    for _, p in ipairs(pts) do
+                        local d = Dist2(sp[1], sp[2], p[1], p[2])
+                        if not dmin or d < dmin then dmin = d end
+                    end
+                end
+                if dmin and dmin <= R * R then
+                    local score = math.abs(du) + math.abs(dv) + math.sqrt(dmin) / 1000
+                    if (not bestS or score < bestS) and GridCellOK(0, j) then best, bestS = { S.grid.ox, S.grid.oz, du, dv, j, math.sqrt(dmin) }, score end
+                end
+            end
+        end
+    end
+    S.grid.ox, S.grid.oz = ox, oz
+    if best then
+        S.grid.ox, S.grid.oz = math.floor(best[1] / 16 + 0.5) * 16, math.floor(best[2] / 16 + 0.5) * 16
+        S.anchorCell = { i = 0, j = best[5] }
+        Log("grid: origin moved by (%d, %d) to (%d, %d): block 0:%d has a nano spot %.0f from a standing nano (CHAIN)", best[3], best[4],
+            S.grid.ox, S.grid.oz, best[5], best[6])
+    else
+        Log("grid: no first-block nano spot within %d of a standing nano (%d nanos); origin kept (CHAIN)", R, #pts)
+    end
+end
+
 local function GridAnchorToLine()
     local G = GCfg()
     local nd = UnitDefNames.cornanotc
     if not (S.grid and nd) then return end
+    if G.CHAIN then
+        local pts = StandingNanoPts()
+        if #pts > 0 then GridAnchorChain(pts) end
+        return
+    end
     local pts = {}
     for _, uid in ipairs(Spring.GetTeamUnits(Spring.GetMyTeamID()) or {}) do
         if Spring.GetUnitDefID(uid) == nd.id and not S.nanos[uid] and not Spring.GetUnitIsBeingBuilt(uid) then
@@ -1295,7 +1373,13 @@ local function OpenBlock(L)
         for _, b in ipairs(S.blocks) do if not b.lat or b.lat == S.lat0 then nMain = nMain + 1 end end
         if not off and G.MAX_BLOCKS and nMain >= G.MAX_BLOCKS then return nil end
         if not off and nMain == 0 then GridAnchorToLine() end
-        cell = GridPickCell(off)
+        -- CHAIN: the first block is the anchored cell (GridPickCell's pull point picked a cell out of the standing nanos' reach)
+        if G.CHAIN and not off and nMain == 0 and S.anchorCell then
+            local a = S.anchorCell
+            local x, z = GridCellOK(a.i, a.j)
+            if x then cell = { i = a.i, j = a.j, x = x, z = z, why = "anchor" } end
+        end
+        cell = cell or GridPickCell(off)
         if not cell then return nil end
         ax, az = cell.x, cell.z
     else
@@ -1314,6 +1398,32 @@ local function OpenBlock(L)
     local bp = env.blueprint
     local ses = NewSession("block", bp.layout, ax, az, off and { lat = off } or nil)
     local block = { index = #S.blocks + 1, ax = ax, az = az, ses = ses, held = {}, heldStore = {}, slotsIdx = {}, lat = G and (off or S.lat0) or nil, openF = S.frame }
+    -- CHAIN: the nanos go up nearest-first to the standing build power (greedy: each next spot is the one nearest a standing nano or a spot
+    -- already chosen), so every nano after the first is in reach of one that stands; the placer's opening runs in queue order
+    local chainD
+    if G and G.CHAIN then
+        local pts = StandingNanoPts()
+        local nanos, rest = {}, {}
+        for _, it in ipairs(ses.state.queue) do if it.cls == "nano" then nanos[#nanos + 1] = it else rest[#rest + 1] = it end end
+        local order = {}
+        while #nanos > 0 do
+            local bk, bd
+            for k, it in ipairs(nanos) do
+                local d
+                for _, p in ipairs(pts) do local e = Dist2(it.wx, it.wz, p[1], p[2]); if not d or e < d then d = e end end
+                for _, o in ipairs(order) do local e = Dist2(it.wx, it.wz, o.wx, o.wz); if not d or e < d then d = e end end
+                d = d or 0
+                if not bd or d < bd then bk, bd = k, d end
+            end
+            local it = table.remove(nanos, bk)
+            if #order == 0 then chainD = (#pts > 0) and math.sqrt(bd) or nil end
+            order[#order + 1] = it
+        end
+        local q = ses.state.queue
+        for k = #q, 1, -1 do q[k] = nil end
+        for _, it in ipairs(order) do q[#q + 1] = it end
+        for _, it in ipairs(rest) do q[#q + 1] = it end
+    end
     -- the first CORE_NANOS (nearest the labs) are built at once, the rest wait to be released
     local n = 0
     for _, it in ipairs(ses.state.queue) do
@@ -1361,6 +1471,35 @@ local function OpenBlock(L)
         if env.OnGridCell then env.OnGridCell(ax, az) end
         Log("opened block #%d at (%d, %d) [%d:%d] toward the %s: %d nanos (%d held)%s", block.index, ax, az, cell.i, cell.j, cell.why or "?", n, #block.held,
             cell.leap and " -- a LEAP" or "")
+        -- CHAIN: nothing standing reaches the first nano spot -> fly CHAIN_LIFT nanos in first (the spine's own rearmost, else the nearest others)
+        if G.CHAIN and not off and not cell.leap then
+            local R = NanoReach()
+            Log("grid: block #%d chain: first nano %s from standing build power (reach %d)", block.index, chainD and string.format("%.0f", chainD) or "-", R)
+            if (not chainD or chainD > R) and (G.CHAIN_LIFT or 0) > 0 then
+                local pool = {}
+                for _, p in ipairs(StandingNanoPts()) do
+                    local N = S.nanos[p.uid]
+                    if not (S.env.LiftBusy and S.env.LiftBusy(p.uid)) and not (N and N.adopted) then
+                        local d = Dist2(p[1], p[2], ax, az)
+                        pool[#pool + 1] = { uid = p.uid, d = d, own = N and 0 or 1 }
+                    end
+                end
+                -- own spine nanos first, the rearmost of them; then the others, nearest first
+                table.sort(pool, function(a, b)
+                    if a.own ~= b.own then return a.own < b.own end
+                    if a.own == 0 then if a.d ~= b.d then return a.d > b.d end else if a.d ~= b.d then return a.d < b.d end end
+                    return a.uid < b.uid
+                end)
+                local sent = 0
+                for k = 1, math.min(G.CHAIN_LIFT, #pool) do
+                    local side = (k % 2 == 1) and 1 or -1
+                    local lx, lz = ax + S.grid.px * 190 * side, az + S.grid.pz * 190 * side
+                    if S.env.Lift and S.env.Lift(pool[k].uid, lx, lz, "spine chain " .. block.index) then sent = sent + 1 end
+                end
+                Log("grid: block #%d: no standing nano in reach -- %d of %d nano(s) asked to be flown in%s", block.index, sent, G.CHAIN_LIFT,
+                    S.env.Lift and "" or " (no air lift)")
+            end
+        end
         if cell.leap then
             block.leap = true
             S.leaps = (S.leaps or 0) + 1
@@ -1626,6 +1765,20 @@ local function GridFreeSlot(name)
                 end
             end
             if not keepFree then list[#list + 1] = { s = s, d = Dist2(s.wx, s.wz, px, pz) } end
+        end
+    end
+    -- FIRST_LABS: a first lab goes in the block with the most standing spine nanos in reach (a slot in a bare block was skipped after 23 s)
+    if S.firstLabsForcing and tier == "t1" then
+        local R2 = NanoReach() ^ 2
+        for _, e in ipairs(list) do
+            local n = 0
+            for uid in pairs(S.nanos) do
+                if Alive(uid) and not Spring.GetUnitIsBeingBuilt(uid) then
+                    local x, _, z = Spring.GetUnitPosition(uid)
+                    if x and Dist2(x, z, e.s.wx, e.s.wz) <= R2 then n = n + 1 end
+                end
+            end
+            e.d = e.d - n * 1e12
         end
     end
     table.sort(list, function(a, b) if a.d ~= b.d then return a.d < b.d end; return a.s.id < b.s.id end)
@@ -2414,7 +2567,30 @@ local function PlanLabs()
     if K.REQUIRED_MAX then for name in pairs(reqOnly) do if need[name] then need[name] = math.min(need[name], K.REQUIRED_MAX) end end end
     -- FIRST_VP: until that many labs stand (or are building), the missing ones are vehicle plants, whatever the comp says
     local forcedVp, forcedNeed = false, 0
-    if (K.FIRST_VP or 0) > 0 and S.frame < K.EARLY_CONS_UNTIL then
+    local forcedName = K.FIRST_VP_NAME
+    local FL = GCfg() and GCfg().FIRST_LABS
+    if type(FL) == "table" and #FL > 0 then
+        -- FIRST_LABS (package A): the spine's OWN slot labs (building or standing) in the order they were started; the adopted line labs do not count
+        -- (counted when they STAND: a placed second plant let the required air lab in, which then stood first)
+        local own = 0
+        for _, slot in ipairs(S.slots) do
+            if (slot.state == "lab" or slot.state == "clear") and slot.labName and not slot.off then own = own + 1 end
+        end
+        S.firstLabsOwn = math.max(S.firstLabsOwn or 0, own)        -- (never counts back down: a lab lost later is the plan's business)
+        local k = S.firstLabsOwn
+        if k < #FL and UnitDefNames[FL[k + 1]] then
+            forcedName = FL[k + 1]
+            local vp = forcedName
+            forcedNeed = (have[vp] or 0) + (building[vp] or 0) + 1
+            need[vp] = math.max(need[vp] or 0, forcedNeed)
+            plan[vp] = plan[vp] or 1
+            if not tab[vp] then tab[vp] = { name = vp, defID = UnitDefNames[vp].id, cost = UnitDefNames[vp].metalCost or 0, units = {} } end
+            forcedVp = true
+        elseif k >= #FL and not S.firstLabsDone then
+            S.firstLabsDone = S.frame
+            Log("first labs: all %d stand (%s)", #FL, table.concat(FL, ", "))
+        end
+    elseif (K.FIRST_VP or 0) > 0 and S.frame < K.EARLY_CONS_UNTIL then
         -- labs that physically stand or are being placed (Standing() also counts the expected vehicle plant until EXPECT_UNTIL, even after it
         -- stands, which would count it twice); the expected plant counts only while no vehicle plant has been adopted yet
         local vp = K.FIRST_VP_NAME
@@ -2440,10 +2616,11 @@ local function PlanLabs()
             forcedVp = true
         end
     end
+    S.firstLabsForcing = forcedVp and type(FL) == "table" or nil
     -- slots are limited: keep the labs with the most comp share first when there are more wanted than places
     local order = {}
     for name in pairs(need) do order[#order + 1] = name end
-    local fv = forcedVp and K.FIRST_VP_NAME or nil
+    local fv = forcedVp and forcedName or nil
     table.sort(order, function(a, b)
         if fv and a ~= b and (a == fv or b == fv) then return a == fv end     -- FIRST_VP: the forced plant is placed first
         if plan[a] ~= plan[b] then return plan[a] > plan[b] end return a < b
@@ -2454,7 +2631,7 @@ local function PlanLabs()
         need[name] = c
         room = room - c
     end
-    if forcedVp then need[K.FIRST_VP_NAME] = math.max(need[K.FIRST_VP_NAME] or 0, forcedNeed) end    -- the slot-room cap above must not trim the forced plant
+    if forcedVp then need[forcedName] = math.max(need[forcedName] or 0, forcedNeed) end    -- the slot-room cap above must not trim the forced plant
     -- BLOCK_LAB_NANOS: a block puts a lab in a slot for every BLOCK_LAB_NANOS of its nanos that stand (at most one per slot), whatever the plan counts already (the host's
     -- adopted plants fill the plan; without this the first slot lab came after two full blocks of nanos, mirror 2026-10-27)
     if (K.BLOCK_LAB_NANOS or 0) > 0 and #order > 0 then
@@ -2589,9 +2766,15 @@ local function PlanLabs()
                 tostring(HasConSource(name)))
         end
         -- FIRST_VP: until the first labs stand, only the vehicle plant is started (the other labs wait for it)
-        if forcedVp and name ~= K.FIRST_VP_NAME then missing = 0 end
+        if forcedVp and name ~= forcedName then missing = 0 end
         -- FIRST_VP: the forced plant waits until FIRST_LAB_NANOS spine nanos stand (nanos before the lab), and skips the nano-use gate below
-        local forcedHere = forcedVp and name == K.FIRST_VP_NAME
+        local forcedHere = forcedVp and name == forcedName
+        -- FIRST_LABS: one first lab at a time (the one con and the bank go to it; four plants started together took 30-60 s each)
+        if forcedHere and type(FL) == "table" and missing > 0 then
+            local inBuild = false
+            for _, sl in ipairs(S.slots) do if sl.state == "build" and not sl.off then inBuild = true; break end end
+            missing = inBuild and 0 or 1
+        end
         if forcedHere and missing > 0 then
             local built = 0
             for uid in pairs(S.nanos) do if Alive(uid) and not Spring.GetUnitIsBeingBuilt(uid) then built = built + 1 end end
@@ -2645,6 +2828,28 @@ local function PlanLabs()
             StartBuild(slot, name)
             missing = missing - 1
         end
+    end
+    -- FIRST_LABS: what the next first lab waits for, every 15 s while one is missing (so "waits forever" shows)
+    if forcedVp and type(FL) == "table" and S.frame - (S.firstLabsLogF or -1e9) >= 450 then
+        S.firstLabsLogF = S.frame
+        local what = nil
+        for _, slot in ipairs(S.slots) do
+            if slot.state == "build" and slot.labName == forcedName and not slot.off then
+                local nb = 0
+                for _, b in ipairs((slot.ses and slot.ses.state.builders) or {}) do if Alive(b) then nb = nb + 1 end end
+                what = string.format("building in slot %d, %d con(s) on it", slot.id, nb)
+            end
+        end
+        if not what then
+            local built = 0
+            for uid in pairs(S.nanos) do if Alive(uid) and not Spring.GetUnitIsBeingBuilt(uid) then built = built + 1 end end
+            local free = 0
+            for _, sl in ipairs(S.slots) do if sl.state == "free" and not sl.off then free = free + 1 end end
+            local cons = 0
+            for uid in pairs(S.cons) do if Alive(uid) then cons = cons + 1 end end
+            what = string.format("waits: %d spine nanos stand, %d free slots, %d spine cons", built, free, cons)
+        end
+        Log("first labs: %d of %d stand; next %s %s", S.firstLabsOwn or 0, #FL, forcedName, what)
     end
 end
 
@@ -3300,6 +3505,18 @@ local function GridGrow()
     local forLab = S.slotWant and S.frame - S.slotWant <= 2 * Cfg().UPDATE_EVERY
     local float = S.gridFloat
     local short = S.gridShort and not float          -- SHORT_GROW: grow like a float (gap, parallel), but no fill release
+    -- FIRST_LABS: while the first labs go up, the next block opens as soon as every main block's lab slot has its lab started (no grow gap, no
+    -- wait for the block's last nanos: the con left them for the lab) -- the con goes on to its nanos, chained to the standing ones
+    if S.firstLabsForcing and #S.blocks > 0 and S.frame - (S.growF or -1e9) >= 90 then
+        local freeT1 = false
+        for _, sl in ipairs(S.slots) do if sl.kind == "t1" and not sl.off and sl.state == "free" then freeT1 = true; break end end
+        if not freeT1 then
+            S.growF = S.frame
+            local b = OpenBlock()
+            if b then Log("grid: block %d opened (first labs: every block's lab is started)", b.index) end
+            return
+        end
+    end
     if #S.blocks > 0 and #S.blocks < (G.EARLY_BLOCKS or 0) then          -- the opening: the first blocks together
         S.growF = S.frame
         local b = OpenBlock()
@@ -3350,6 +3567,13 @@ function M.Start(frame, opts)
     end
     Log("start: enemy direction (%d, %d), rotation %d, lab facing %d", S.geo.dx, S.geo.dz, S.geo.rot, S.geo.facing)
     if not (opts and opts.deferOpen) then OpenBlock() end
+end
+
+-- FIRST_LABS: true once the spine's first labs stand (or when the option is off) -- the host holds its other early labs until then
+function M.FirstLabsDone()
+    local G = GCfg and GCfg()
+    if not (G and type(G.FIRST_LABS) == "table" and #G.FIRST_LABS > 0) then return true end
+    return S ~= nil and S.firstLabsDone ~= nil
 end
 
 function M.OpenFirst()

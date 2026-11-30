@@ -215,6 +215,8 @@ LT.CFG = {
     -- queued VP2_AFTER_S after the first stands, with its own two nanos.  The spine's first block opens only after it stands (or VP2_WAIT_MAX_S), plus
     -- SPINE_DELAY_S.  RAID_FOCUS: while a raid worth RAID_FOCUS_VALUE  is on the base, every nano in reach of an army lab assists it at
     -- NANO.PRIO.ARMY (above home_defence's repairs), for RAID_FOCUS_HOLD_S after the last sighting.
+    AIR_LAB_AFTER_SPINE = false,  -- needs clean-up A: a frame -- the air lab waits for the spine's first labs (FIRST_LABS) until then; false = off
+    SPINE_AT_VP = false,          -- needs clean-up A: VP2 off and the spine's first block waits for the vehicle lab to stand (StartSpine / UpdateSpineOpen)
     VP2 = false, VP2_AFTER_S = 10, VP2_MIN_FRAME = 4 * 60 * 30 + 30 * 30, VP2_WAIT_MAX_S = 90, SPINE_DELAY_S = 20,
     RAID_FOCUS = false, RAID_FOCUS_VALUE = 500, RAID_FOCUS_HOLD_S = 15,
     VP_NANO_ASSIST = false,
@@ -771,6 +773,15 @@ local function UpdateWait(T, frame, res)
     -- AIR_LAB_INCOME: from EARLIEST_FRAME on, metal income at this level is enough (the army share can keep the bank near zero, so the bank test never passes)
     if T.CFG.AIR_LAB_INCOME and not early and (res.metalIncomeS or res.metalIncome or 0) >= T.CFG.AIR_LAB_INCOME then ready = true end
     if early or not (ready or late) then return end
+    -- AIR_LAB_AFTER_SPINE (needs clean-up A, 2026-11-29; user: "no other lab before the first 2 spine vehicle labs"): the air lab waits until the
+    -- spine's first labs stand (slot_spine FirstLabsDone), at most until this frame
+    if T.CFG.AIR_LAB_AFTER_SPINE and frame < T.CFG.AIR_LAB_AFTER_SPINE and T.spineMod and T.spineMod.FirstLabsDone and not T.spineMod.FirstLabsDone() then
+        if frame - (T.labSpineLogF or -1e9) >= 900 then
+            T.labSpineLogF = frame
+            Spring.Echo(string.format("[LT] %s air lab ready, waits for the spine's first labs (until %s)", Clock(frame), Clock(T.CFG.AIR_LAB_AFTER_SPINE)))
+        end
+        return
+    end
     -- 2026-11-27: ready by AIR_LAB_INCOME / AIR_LAB_FLOAT with the bank test (p.ok) failing used to queue the lab on the unclaimed candidate site:
     -- no T.site, so no nanos-first, its slots open to the line, and the finish handler crashed on T.site (eco_sim, cons-on-repeat opener: the
     -- transition broke at 5:13 and the eco froze on energy from ~11:30).  Claim it now.
@@ -1193,6 +1204,9 @@ StartSpine = function(T, frame)
         T.spineBoxes = SPINE.GridPlan(6)
     end
     if T.CFG.VP2 and SPINE.SetOpenAfter then SPINE.SetOpenAfter(math.huge) end      -- the first block waits for the second vehicle lab (UpdateSpineOpen)
+    -- SPINE_AT_VP (needs clean-up A, 2026-11-29): with VP2 off the spine still waits for the line's vehicle lab (its con comes from it), and opens
+    -- the moment it stands (UpdateSpineOpen: no VP2, no delay); without this the early metal float opened 4 blocks at 1:32 that no con served
+    if T.CFG.SPINE_AT_VP and not T.CFG.VP2 and SPINE.SetOpenAfter then SPINE.SetOpenAfter(math.huge) end
     T.spineOn = true
     -- the spine's ground cons are a broker pool (C2): the sink / the line decoy labs borrow them through CB.TakeAny and give them back by owner
     local SM = T.spineMod
@@ -1344,6 +1358,7 @@ end
 -- Called by line_crew when a job ends.
 function LT.OnJobDone(T, j, state)
     if j.tag == "vp2" then j.tag = "vp"; LT.OnJobDone(Vp2(T), j, state); j.tag = "vp2"; return end
+    if j.tag == "vp2nano" then j.tag = "vpnano"; LT.OnJobDone(Vp2(T), j, state); j.tag = "vp2nano"; return end
     if j.tag == "t2bot" or j.tag == "t2bnano" then T2BotJobDone(T, j, state); return end
     if j.tag == "rezlab" or j.tag == "rzlnano" then RezLabJobDone(T, j, state); return end
     if j.tag == "spamlab" or j.tag == "slnano" then X.SpamLabJobDone(T, j, state); return end
@@ -1408,7 +1423,8 @@ function LT.OnJobDone(T, j, state)
             (T.frame - (T.vpFrame or T.frame)) / 30))
         if T.vpNanosPending == nil then       -- (with VP_NANOS_FIRST they stand already)
             for _, s in ipairs(T.vpSite.nanos) do
-                T.LC.QueueJob(T.crew, T.vpSite.builder, { name = "cornanotc", x = s.wx, z = s.wz, f = 0, tag = "vpnano" })
+                -- (VP2's nanos carry their own tag: as "vpnano" their done callback counted down lab 1's pending nanos)
+                T.LC.QueueJob(T.crew, T.vpSite.builder, { name = "cornanotc", x = s.wx, z = s.wz, f = 0, tag = T.vpIsSecond and "vp2nano" or "vpnano" })
             end
         end
         if T.spineOn then
