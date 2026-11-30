@@ -60,6 +60,7 @@ LC.ROW_CONS = 3          -- builders on each half of a grown row
 LC.GROW = false          -- true: a con with no free lane makes a new row (LC.GrowRow), see LC.NextConLane
 LC.PAUSED = false        -- set by the macro each tick while the share governor holds the eco pipeline paused (GOV_LINE): line builders start no new item
 LC.HELP_LANES = false    -- true: a builder whose lane is done guards a builder on a lane still being built
+LC.LINE_DONE = nil       -- "pool": a builder whose lane is done is handed to crew.onLineFree (line_transition LINE_DONE) instead
 LC.ROW_BOTH = true      -- true: a grown row is two lanes (east and west of the middle); false: one lane running east
 LC.ROW_MAX = nil         -- most rows GrowRow makes (nil = no limit)
 LC.ROW_COLS = 16         -- columns in each half of a grown row
@@ -299,7 +300,8 @@ function LC.LaneFree(crew, laneID) return LaneCount(crew, laneID) < (LC.LANE_CON
 -- The first lane with room for another builder (lane 2 first: it has the nano column), or nil.
 function LC.FreeConLane(crew)
     for _, id in ipairs(LC.CON_LANES) do
-        if LC.LaneFree(crew, id) and not (crew.reserved and crew.reserved[id]) then return id end
+        -- (LC.LINE_DONE "pool": a done lane's con has left the crew -- the lane is not free for a new one)
+        if LC.LaneFree(crew, id) and not (crew.reserved and crew.reserved[id]) and not (LC.LINE_DONE == "pool" and crew.lanesDone[id]) then return id end
     end
     return nil
 end
@@ -933,6 +935,12 @@ local function Step(crew, c, res)
             math.floor(crew.frame / 30) % 60, c.lane.id, c.lane.name, c.walks or 0,
             left > 0 and (", " .. left .. " slots left behind") or ""))
         if crew.onLaneDone then pcall(crew.onLaneDone, c.lane.id, c.id) end
+    end
+    -- LC.LINE_DONE = "pool" (2026-11-29): the builder leaves the crew for the broker's free ground cons (line_transition LINE_DONE) instead of
+    -- guarding another lane; true from the callback = it was taken (LC.Release happened there)
+    if LC.LINE_DONE == "pool" and not c.cmdr and crew.onLineFree then
+        local ok, taken = pcall(crew.onLineFree, c.id)
+        if ok and taken then return end
     end
     -- LC.HELP_LANES: a builder whose lane is done helps (guards) a builder on a lane that is still being built, instead of standing at the far end
     if LC.HELP_LANES and not c.cmdr and crew.frame % 30 == 0 then LC.GuardLeader(crew, c, true) end
