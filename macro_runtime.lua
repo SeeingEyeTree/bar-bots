@@ -44,6 +44,8 @@ M.DEFAULTS = {
     EARLY_GRUNT_RATIO   = 0.5,       -- Grunts worth this share of the enemy value seen (same as lab_rules' DEFENDER_ENEMY_RATIO)
     EARLY_BLIP_VALUE    = 50,        -- a radar blip with no unit type counts this much
     EARLY_GRUNT         = ROLES.Get("grunt"),
+    EARLY_SCOUTS        = false,     -- needs-opener (2026-11-29): { after = n, unit = "corfav", n = 2 }: once con #after is out, the starter lab makes n of
+                                     -- `unit` ahead of its next con (the vehicle-lab opener's 2 Rascals; once per game)
     CMDR_RADAR          = ROLES.Get("radar"), -- user 2026-10-26: the commander builds a radar beside the base once CMDR_RADAR_NANOS nanos stand (early warning); false = none
     CMDR_RADAR_NANOS    = 2,
     NANOS_HELPED        = 2,         -- the commander helps con #1 while it places nanos, until this many stand
@@ -88,6 +90,13 @@ M.DEFAULTS = {
     FAN_ENEMY_PEN       = 0,         -- ROW_FAN (user 2026-11-21: 0, rows toward the enemy are fine): elmos added to those rows' distance from the lab (they open last)
     GOV_LINE            = false,     -- the line's builders start no new slot while the share governor holds the eco pipeline paused (army starved of metal)
     GOV_ROWS            = false,     -- SCALE_ROWS: no new row con while the share governor holds the eco pipeline paused (the army is starved of metal)
+    CON_HOLD_VP         = false,     -- needs-opener (2026-11-29): no con from #CON_HOLD_VP_FROM on while a line vehicle lab is under way (the first: its
+                                     -- nanos queued or its frame up; VP2: from its earliest start, while it waits for the bank), at most CON_HOLD_VP_MAX frames
+                                     -- each: cons on repeat left them bank-short (P0 eco_sim: VP1 done 4:54, VP2 5:24)
+    CON_GAP_SPAN        = false,     -- needs-opener: { from = n1, to = n2, s = seconds }: cons #n1..#n2 wait at least s after the previous one came out
+                                     -- (on top of CON_GAP; a config-settable form of a per-con gap, eco_sim --set macro.CON_GAP_SPAN={...})
+    CON_HOLD_VP_FROM    = 4,
+    CON_HOLD_VP_MAX     = 60 * 30,
     ROW_START_FRAME     = 0,         -- SCALE_ROWS: no con beyond the first 3 before this frame (the opening's metal goes to the army; user 2026-10-27, the 5:30 raid)
     ROW_UNIT_FRAC       = 0.5,       -- SCALE_ROWS: no new con once the team has this share of the unit cap
     EXTRA_LANES         = 0,         -- CORE_LONGLINE: extra lanes beyond the 4 (line_crew LC.AddLanes), on the side away from the enemy; each is served by LANE_CONS builders
@@ -472,6 +481,19 @@ local function EarlyGrunts(frame)
         Clock(frame), seenV, need, CFG.EARLY_GRUNT, want, have))
 end
 
+-- EARLY_SCOUTS: n scouts ahead in the starter lab once con #after is out (once).
+local function EarlyScouts(frame)
+    local E = CFG.EARLY_SCOUTS
+    if not E or TS.earlyScoutsDone or frame % 30 ~= 0 then return end
+    if (TS.conCount or 0) < (E.after or 4) then return end
+    local lab = TS.botLabID
+    local ud = UnitDefNames and UnitDefNames[E.unit or "corfav"]
+    TS.earlyScoutsDone = true
+    if not (lab and spGetUnitDefID(lab) and ud) then return end
+    for _ = 1, (E.n or 2) do LT.OrderCon(WG, lab, ud.id, frame, true) end
+    Spring.Echo(string.format("[LN] %s early scouts: %d %s ahead in the starter lab (con #%d out)", Clock(frame), E.n or 2, ud.name, TS.conCount))
+end
+
 -- One con at a time.  Reason is logged: the thresholds are what the test is for.
 local function MaybeQueueNextCon(frame, res)
     if TS.conOrderOpen or not TS.lastConFrame or not TS.conDefID then return end
@@ -487,8 +509,26 @@ local function MaybeQueueNextCon(frame, res)
         if not LC.FreeConLane(crew) and not LC.GrowRow(crew) then return end
     end
     local n = TS.queuedCount + 1                    -- the con about to be queued
+    if CFG.CON_HOLD_VP and trans and n >= (CFG.CON_HOLD_VP_FROM or 4) then
+        -- which vehicle lab is under way: the first (its nanos queued or its frame up), or VP2 (from VP2's earliest start: it waits for the bank)
+        local which
+        if trans.vpPhase ~= "done" and (trans.vpPhase == "lab" or trans.vpNanosPending ~= nil) then which = 1
+        elseif trans.CFG.VP2 and trans.vpPhase == "done" and trans.vp2Phase ~= "done" and trans.vp2Phase ~= "off"
+            and trans.vp2Earliest and frame >= math.max(trans.vp2Earliest, trans.CFG.VP2_MIN_FRAME or 0) then which = 2 end
+        if which then
+            TS.vpHold = TS.vpHold or {}
+            local h = TS.vpHold[which]
+            if not h then
+                h = { from = frame }; TS.vpHold[which] = h
+                Spring.Echo(string.format("[LN] %s con #%d held: vehicle lab %d is under way (CON_HOLD_VP)", Clock(frame), n, which))
+            end
+            if frame - h.from < (CFG.CON_HOLD_VP_MAX or 1800) then return end
+        end
+    end
     local since = frame - TS.lastConFrame
     if since < (CFG.CON_GAP[n] or 0) then return end
+    local span = CFG.CON_GAP_SPAN
+    if span and n >= (span.from or 1) and n <= (span.to or 1e9) and since < (span.s or 0) * 30 then return end
     local reason
     local need = CFG.CON_INCOME[n]
     if need and res.metalIncome >= need then reason = "income"
@@ -1254,6 +1294,7 @@ function widget:GameFrame(frame)
     S("next_con", MaybeQueueNextCon, frame, res)
     S("starter_lab", ReclaimStarterLab, frame)
     S("early_grunts", EarlyGrunts, frame)
+    if CFG.EARLY_SCOUTS then S("early_scouts", EarlyScouts, frame) end
     S("con1", ReleaseCon1, frame)
     if TS.cmdEvading == nil then S("commander", UpdateCommander, frame, res) end
     if frame % 30 == 0 then S("commander_spine", UpdateCommanderToSpine, frame) end
