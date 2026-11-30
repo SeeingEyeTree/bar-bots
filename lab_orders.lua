@@ -10,7 +10,13 @@
 --                     held_ok = bool, budget = bool, require = bool })
 --       called every tick the system still wants them (a request not renewed for STALE frames is dropped); n = how many MORE the system wants
 --       right now; require = false: the spine never plans a lab for it (the lift's transports: the T1 air labs make them)
+--       require may also be a function() -> bool, read whenever the spine asks (package C, 2026-11-29: the wing / rez requests plan no lab until
+--       LO.FirstLabsReady()); free_labs = true: a held lab outside the spine (the line's air lab, the starter lab) does not count as a lab that
+--       makes the first pick, so the spine is asked for one (the line's air lab owes air cons: it never takes a request that is not held_ok)
 --   LO.Drop(key)    LO.Status(key) -> { n, queued, building, made }    LO.Wanted() -> { [unitName] = true }   (first picks only a spine lab could make)
+--   LO.Origin(uid) -> key: the request a unit was started for (kept until the unit dies; the scout wing claims its scouts by it)
+--   LO.FirstLabsReady() -> bool: the spine's first labs stand (WG.Spine.FirstLabsDone() when the spine has it -- package A's FIRST_LABS --,
+--       else FIRST_LABS_N spine vehicle labs); a request that may make the spine plan a lab waits for it
 --
 -- Tiers: "high" = lab_broker want at HIGH_PRIO (147, just under the air rush), one insert per lab per service ahead of its queue, at most PER_LAB of
 -- one request waiting in a lab; paused while a raid group is within SPINE_THREAT_R of a spine lab (then the defence / garrison / stance wants act).
@@ -43,6 +49,7 @@ M.CFG = {
     THREAT_MIN     = 300,      -- ...when worth at least this
     THREAT_TTL     = 300,      -- frames a raid sighting counts
     LOG_EVERY      = 900,
+    FIRST_LABS_N   = 2,        -- LO.FirstLabsReady's fallback: this many vehicle labs in the spine (user 2026-11-29: "the first two spine labs are vehicle labs")
 }
 
 local O = {}                  -- Install options
@@ -50,10 +57,13 @@ local reqs = {}               -- [key] = request
 local keys = {}               -- request keys in registration order
 local waiting = {}            -- [labID] = { [defID] = { key, ... } }: inserts not started yet, oldest first
 local started = {}            -- [unitID] = key: units started for a request, until finished / dead
+local origin = {}             -- [unitID] = key: units started for a request, until dead (LO.Origin)
 local usable = {}             -- [labID] = defID: this tick's labs that may take requests
 local paused, pausedLogF = false, -1e9
 local lastLog = -1e9
 
+local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
+local CH = VFS.Include("LuaUI/Widgets/bar_framework/wg_channels.lua")
 local function Clock(f) return string.format("%d:%02d", math.floor(f / 1800), math.floor(f / 30) % 60) end
 local function DefOf(name) local d = UnitDefNames and UnitDefNames[name]; return d and d.id end
 local function NameOf(defID) local d = UnitDefs[defID]; return d and d.name or tostring(defID) end
@@ -94,7 +104,9 @@ function M.Request(key, spec)
         keys[#keys + 1] = key
     end
     r.picks, r.n, r.tier, r.where, r.held_ok, r.budget = spec.picks or {}, spec.n, spec.tier or "high", spec.where, spec.held_ok, spec.budget
-    r.require = spec.require ~= false          -- false: never makes the spine plan a lab for it (Wanted)
+    r.require = spec.require                   -- false: never makes the spine plan a lab for it (Wanted); a function: asked each time
+    if r.require == nil then r.require = true end
+    r.free_labs = spec.free_labs
     r.renewed = Spring.GetGameFrame()
     return r
 end
@@ -130,9 +142,33 @@ function M.Wanted()
     local out = {}
     for _, key in ipairs(keys) do
         local r = reqs[key]
-        if r and r.picks[1] and r.spineOnly and r.require then out[r.picks[1]] = true end
+        local req = r and r.require
+        if type(req) == "function" then
+            local ok, v = pcall(req)
+            req = ok and v
+        end
+        if r and r.picks[1] and r.spineOnly and req then out[r.picks[1]] = true end
     end
     return out
+end
+
+function M.Origin(uid) return origin[uid] end
+
+-- the spine's first labs stand: the spine's own answer when it has one (FIRST_LABS), else FIRST_LABS_N vehicle labs among its labs
+function M.FirstLabsReady()
+    local sp = O.WG and O.WG.Spine
+    if not sp then return false end
+    if sp.FirstLabsDone then
+        local ok, v = pcall(sp.FirstLabsDone)
+        return ok and v == true
+    end
+    if not sp.IsLab then return false end
+    local vp = UnitDefNames and UnitDefNames[ROLES.Get("lab_t1_veh")]
+    local n = 0
+    for uid, ldef in pairs(usable) do                      -- (this tick's finished labs)
+        if vp and ldef == vp.id and sp.IsLab(uid) then n = n + 1 end
+    end
+    return n >= M.CFG.FIRST_LABS_N
 end
 
 -- ── lab_broker wants ──────────────────────────────────────────────────────────
@@ -185,7 +221,7 @@ end
 function M.Install(o)
     O = o or {}
     for k, v in pairs(O.cfg or {}) do M.CFG[k] = v end
-    reqs, keys, waiting, started, usable = {}, {}, {}, {}, {}
+    reqs, keys, waiting, started, usable, origin = {}, {}, {}, {}, {}, {}
     O.add{ name = "lo-high", prio = M.CFG.HIGH_PRIO, mode = "ahead", grace = M.CFG.GRACE, noPending = true, ignorePending = true, note = false,
            applies = function(lab) return Applies(lab, "high") end,
            pick = function(lab, frame) return Pick("high", lab, frame) end }
@@ -195,7 +231,8 @@ function M.Install(o)
     O.add{ name = "lo-normal", prio = M.CFG.NORMAL_PRIO, mode = "ahead", grace = M.CFG.GRACE, noPending = true, ignorePending = true, note = false,
            applies = function(lab) return Applies(lab, "normal") end,
            pick = function(lab, frame) return Pick("normal", lab, frame) end }
-    if O.WG then O.WG.LabOrders = { Request = M.Request, Drop = M.Drop, Status = M.Status, Wanted = M.Wanted } end
+    if O.WG then O.WG.LabOrders = { Request = M.Request, Drop = M.Drop, Status = M.Status, Wanted = M.Wanted, Origin = M.Origin,
+                                    FirstLabsReady = M.FirstLabsReady } end
     LogLO("[LO] lab orders on (high " .. M.CFG.HIGH_PRIO .. ", normal " .. M.CFG.NORMAL_PRIO .. ")")
 end
 
@@ -209,6 +246,7 @@ function M.UnitCreated(uid, defID, builderID)
     if #list == 0 then w[defID] = nil end
     local r = reqs[key]
     started[uid] = key
+    origin[uid] = key
     if r then
         r.made = r.made + 1
         if r.budget ~= false and O.onStart then O.onStart(defID, r) end
@@ -216,6 +254,7 @@ function M.UnitCreated(uid, defID, builderID)
 end
 
 function M.UnitDone(uid) started[uid] = nil end           -- finished or destroyed
+function M.UnitGone(uid) origin[uid] = nil end            -- destroyed
 function M.ForgetLab(labID) waiting[labID] = nil end
 
 -- ── tick (lab_rules' GameFrame, before the labs are serviced) ─────────────────
@@ -273,7 +312,8 @@ function M.Tick(frame, labs, spine, mb)
         r.spineOnly = id ~= nil
         if id then
             for lid, ldef in pairs(usable) do
-                if not (spine and spine.IsLab and spine.IsLab(lid)) and O.BT.Options(ldef)[id] then r.spineOnly = false; break end
+                if not (spine and spine.IsLab and spine.IsLab(lid)) and O.BT.Options(ldef)[id]
+                   and not (r.free_labs and not r.held_ok and CH.TileLabHeld(O.WG, lid)) then r.spineOnly = false; break end
             end
         end
     end

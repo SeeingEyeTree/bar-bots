@@ -22,6 +22,7 @@
 -- SW.Take(uid, defID) in UnitFinished (true = the wing owns it); SW.Lost(uid) in UnitDestroyed; SW.Step(frame) every 30 frames.
 
 local M = {}
+local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
 
 M.CFG = {
     AIR_BASE = 6, AIR_PER_INC = 100, AIR_MAX = 16,      -- air scouts wanted: base + 1 per AIR_PER_INC m/s of income, at most AIR_MAX
@@ -64,6 +65,13 @@ M.CFG = {
     -- count enemy AA seen up to AA_MEMORY frames ago (fading after enemy_intel's 30 s; fighters within FIGHTER_R).  false = off.
     FLEE_R = false, FLEE_D = 1500, FLEE_FRAMES = 120,
     AA_MEMORY = false, FIGHTER_R = 1500,
+    -- ORDERS (package C, 2026-11-29: "remove the scout and rez labs; scouts come from the spine through lab-order requests"): no scout labs; the
+    -- wing's shortfall is asked of any lab through WG.LabOrders ("wing:air" / "wing:gnd", tier ORDER_TIER), and a unit started for one of those
+    -- requests is the wing's (LO.Origin).  The scout labs' gates move here: air from AIR_FRAME at AIR_INCOME m/s, ground from GND_FRAME at
+    -- GND_INCOME (each latched once passed).  The requests may make the spine plan a lab only once LO.FirstLabsReady() (the spine's first two
+    -- vehicle labs stand).  false = off (the scout labs' units only).
+    ORDERS = false, ORDER_TIER = "normal",
+    AIR_FRAME = 7 * 60 * 30, AIR_INCOME = 60, GND_FRAME = 7 * 60 * 30, GND_INCOME = 250,
 }
 
 local spGetUnitDefID, spGetUnitPosition = Spring.GetUnitDefID, Spring.GetUnitPosition
@@ -138,8 +146,14 @@ function M.NoteCreated(uid, defID, builderID)
     if k then born[uid] = k end
 end
 
+local ORIGIN_KIND = { ["wing:air"] = "air", ["wing:gnd"] = "ground" }
+
 function M.Take(uid, defID)
     local k = born[uid]
+    if not k and C.ORDERS then                        -- ORDERS: a scout any lab started for the wing's requests
+        local LO = D.WG and D.WG.LabOrders
+        k = LO and LO.Origin and ORIGIN_KIND[LO.Origin(uid) or ""]
+    end
     if not k then return false end
     born[uid] = nil
     units[uid] = { kind = k, job = (k == "ground") and "post" or nil }
@@ -582,12 +596,33 @@ function M.Step(frame)
         if not spGetUnitDefID(uid) then born[uid] = nil
         elseif k == "air" then airB = airB + 1 else gndB = gndB + 1 end
     end
+    -- ORDERS: the shortfall goes to the labs as lab-order requests (LO counts its own queued / started units)
+    local LO = C.ORDERS and D.WG and D.WG.LabOrders
+    if LO then
+        local income = 0
+        if D.teamID then local _, _, _, inc = Spring.GetTeamResources(D.teamID, "metal"); income = inc or 0 end
+        state.airOn = state.airOn or (frame >= C.AIR_FRAME and income >= C.AIR_INCOME)
+        state.gndOn = state.gndOn or (frame >= C.GND_FRAME and income >= C.GND_INCOME)
+        local req = LO.FirstLabsReady or function() return true end
+        if state.airOn then
+            LO.Request("wing:air", { picks = { ROLES.Get("scout_air") }, n = math.max(0, airWant - airHave - airB), tier = C.ORDER_TIER, budget = false,
+                                     require = req, free_labs = true })
+            local st = LO.Status("wing:air")
+            if st then airB = airB + st.queued + st.building end
+        end
+        if state.gndOn then
+            LO.Request("wing:gnd", { picks = { ROLES.Get("scout_veh") }, n = math.max(0, gndWant - gndHave - gndB), tier = C.ORDER_TIER, budget = false,
+                                     require = req, free_labs = true })
+            local st = LO.Status("wing:gnd")
+            if st then gndB = gndB + st.queued + st.building end
+        end
+    end
     local mb = D.WG and D.WG.MetalBot
     if mb then
-        mb.scoutWing = { air = airWant, ground = gndWant, airHave = airHave, groundHave = gndHave, airBuilding = airB, groundBuilding = gndB,
+        mb.scoutWing = { orders = (LO and (state.airOn or state.gndOn)) and true or nil, air = airWant, ground = gndWant, airHave = airHave, groundHave = gndHave, airBuilding = airB, groundBuilding = gndB,
                          airShort = airWant - airHave - airB, groundShort = gndWant - gndHave - gndB }
     end
-    if frame - state.lastLog >= C.LOG_PERIOD and (airHave + gndHave + airB + gndB > 0 or (D.WG and D.WG.ScoutLabs)) then
+    if frame - state.lastLog >= C.LOG_PERIOD and (airHave + gndHave + airB + gndB > 0 or (D.WG and D.WG.ScoutLabs) or state.airOn) then
         state.lastLog = frame
         local fresh, total = 0, #cells
         for _, c in ipairs(cells) do if frame - c.seen <= 60 * 30 then fresh = fresh + 1 end end

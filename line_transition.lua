@@ -333,6 +333,8 @@ LT.CFG = {
     RADAR_RING_OUT    = 900,           -- elmos outside our structures (90th-percentile radius round their centre)
     RADAR_RING_COVER  = 700,           -- a site with a tower of ours this close is done
     RADAR_RING_RETRY  = 3600,          -- frames before two new cons are ordered once both are dead
+    RADAR_RING_ANY_LAB = false,        -- (package C, 2026-11-29) the cons come from any finished lab that makes a T1 ground con (bot or vehicle), the
+                                       -- spine's first, the starter lab last (it makes the line's cons back to back); false = the lowest-id bot lab
     -- LANE AIR LABS (user 2026-11-23, KIDNAP_BOT; line_transition/lane_air_lab.lua): a line con that finishes its lane builds a T1 air lab + nanos past
     -- the lane's end; the lab and nanos are handed to the spine (AdoptLab keep / AdoptNano), so the spine's army / eco spend rules run them
     LANE_AIR_LAB      = false,
@@ -1697,6 +1699,7 @@ end
 function LT.OnUnitFromFactory(T, unitID, defID, factID)
     if factID and factID == T.airLabID then Spring.GiveOrderToUnit(unitID, CMD_STOP, {}, {}) end
     local gd = UnitDefs[defID]
+    if T.CFG.RADAR_RING_ANY_LAB and LT.RadarRingOwns(T, unitID) then return end   -- a radar-ring con from a spine lab is the ring's, not the spine's
     if IsGroundCon(gd) then
         local owner
         if gd.canResurrect then owner = "rez"

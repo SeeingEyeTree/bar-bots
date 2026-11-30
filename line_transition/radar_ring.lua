@@ -99,6 +99,32 @@ function M.Install(X)
         return best
     end
 
+    -- RADAR_RING_ANY_LAB: any finished lab that makes a T1 ground con (bot or vehicle) -- a spine lab first, then any other, the starter lab
+    -- last -- and the con it makes; nil when none
+    local function AnyLab(T)
+        local cons = { UnitDefNames[ROLES.Get("con_t1_veh")], UnitDefNames[ROLES.Get("con_t1_bot")] }
+        local starter = T.WG and T.WG.StarterLab and T.WG.StarterLab()
+        local sp = T.WG and T.WG.Spine
+        local best, bestCon, bestRank
+        for _, uid in ipairs(Spring.GetTeamUnits(T.teamID) or {}) do
+            local ldef = Spring.GetUnitDefID(uid)
+            local d = UnitDefs[ldef or -1]
+            if d and d.isFactory then
+                local _, _, _, _, bp = Spring.GetUnitHealth(uid)
+                if not bp or bp >= 1 then
+                    for _, cd in ipairs(cons) do
+                        if cd and T.BP.CanBuild(ldef, cd.id) then
+                            local rank = (uid == starter) and 2 or ((sp and sp.IsLab and sp.IsLab(uid)) and 0 or 1)
+                            if not bestRank or rank < bestRank or (rank == bestRank and uid < best) then best, bestCon, bestRank = uid, cd, rank end
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        return best, bestCon
+    end
+
     local function UpdateRadarRing(T, frame, res)
         local C = T.CFG
         if not C.RADAR_RING or frame < C.RADAR_RING_FRAME then return end
@@ -123,12 +149,13 @@ function M.Install(X)
         for uid in pairs(S.cons) do if Spring.GetUnitDefID(uid) then alive[#alive + 1] = uid else S.cons[uid] = nil end end
         -- order the cons: once at the start, again when every one is dead and a site is open
         if #alive == 0 and S.pending <= 0 and #open > 0 and (not S.orderedF or frame - S.orderedF >= C.RADAR_RING_RETRY) then
-            local lab = BotLab(T, conDef)
+            local lab, cd
+            if C.RADAR_RING_ANY_LAB then lab, cd = AnyLab(T) else lab, cd = BotLab(T, conDef), conDef end
             if lab then
-                for _ = 1, C.RADAR_RING_CONS do CB.OrderCon(T.WG, lab, conDef.id, frame, true) end
-                S.lab, S.pending, S.orderedF = lab, C.RADAR_RING_CONS, frame
-                Spring.Echo(string.format("[LT] %s radar ring: %d %s ordered from lab %d for %d sites", Clock(frame), C.RADAR_RING_CONS,
-                    conDef.name, lab, #open))
+                for _ = 1, C.RADAR_RING_CONS do CB.OrderCon(T.WG, lab, cd.id, frame, true) end
+                S.lab, S.pending, S.orderedF, S.conDefID = lab, C.RADAR_RING_CONS, frame, cd.id
+                Spring.Echo(string.format("[LT] %s radar ring: %d %s ordered from lab %d (%s) for %d sites", Clock(frame), C.RADAR_RING_CONS,
+                    cd.name, lab, (UnitDefs[Spring.GetUnitDefID(lab) or -1] or {}).name or "?", #open))
             elseif frame - S.logF >= 1800 then
                 S.logF = frame
                 Spring.Echo("[LT] " .. Clock(frame) .. " radar ring: no lab of ours can build " .. conDef.name .. " yet")
@@ -168,7 +195,7 @@ function M.Install(X)
         local S = T.rr
         if not S or S.pending <= 0 or builderID ~= S.lab then return end
         local conDef = UnitDefNames[ROLES.Get("con_t1_bot")]
-        if not conDef or defID ~= conDef.id then return end
+        if defID ~= (S.conDefID or (conDef and conDef.id)) then return end
         S.pending = S.pending - 1
         S.mine[unitID] = true
         S.cons[unitID] = true
