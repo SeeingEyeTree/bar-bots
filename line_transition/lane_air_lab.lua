@@ -90,10 +90,82 @@ function M.Install(X)
         return nil
     end
 
+    -- LINE_DONE = "pool" (2026-11-29, package B): the line crew hands over a con whose lane is done (line_crew onLineFree).  It leaves the crew
+    -- and becomes a FREE ground con of the broker: the nano-column jobs (NC_GROUND, kind "any") and the spine (GiveCons below, no cap) take it.
+    -- S.pool[id] = { since = frame it went idle in the pool (nil while someone holds it), idleS = seconds idle so far, laneID, taken }
+    function X.LineConFree(T, id)
+        if T.CFG.LINE_DONE ~= "pool" or not Spring.GetUnitDefID(id) then return false end
+        local S = State(T)
+        S.pool = S.pool or {}
+        if S.pool[id] then return false end
+        local laneID = S.done[id]
+        T.LC.Release(T.crew, id)
+        X.CB.Add(T.CB, id)
+        X.CB.Release(T.CB, id, true)
+        S.done[id] = nil
+        S.pool[id] = { since = T.frame or 0, idleS = 0, laneID = laneID, taken = 0 }
+        Echo(T.frame, "con %d (lane %s done) joins the free ground cons", id, tostring(laneID))
+        return true
+    end
+
+    -- the pool's idle seconds (measure: line-con idle after its lane is done; a [LAL] pool row each minute)
+    local function PoolTick(T, S, frame)
+        if not S.pool or frame % 30 ~= 0 then return end
+        local n, idle, held = 0, 0, {}
+        for id, p in pairs(S.pool) do
+            if not Spring.GetUnitDefID(id) then S.pool[id] = nil
+            else
+                n = n + 1
+                local owner = X.CB.Owner(T.CB, id)
+                if owner == nil then
+                    if not p.since then p.since = frame end
+                    idle = idle + 1
+                else
+                    if p.since then p.idleS = p.idleS + (frame - p.since) / 30; p.since = nil; p.taken = p.taken + 1 end
+                    held[owner] = (held[owner] or 0) + 1
+                end
+            end
+        end
+        if frame % 1800 == 0 and n > 0 then
+            local tot = 0
+            for _, p in pairs(S.pool) do tot = tot + p.idleS + (p.since and (frame - p.since) / 30 or 0) end
+            local parts = {}
+            for k, v in pairs(held) do parts[#parts + 1] = k .. " " .. v end
+            table.sort(parts)
+            Echo(frame, "pool: %d line cons, %d idle now, %.0f idle s in all; held by %s", n, idle, tot, #parts > 0 and table.concat(parts, ", ") or "-")
+        end
+    end
+
     -- LANE_CON_TO_SPINE: a done line con with nothing of ours queued joins the spine when a spine job waits for a con it can be
+    -- (LINE_DONE "pool": a free con of the pool, no cap)
     local function GiveCons(T, S, frame)
         local C = T.CFG
         local SP = T.spineOn and T.spineMod
+        if C.LINE_DONE == "pool" then
+            if not (SP and SP.ConWanted and SP.AdoptCon and S.pool) then return end
+            local wanted = SP.ConWanted()
+            if not next(wanted) and SP.WantsBuilders and SP.WantsBuilders() then
+                wanted = {}
+                for _, n in ipairs({ ROLES.Get("lab_t1_veh"), ROLES.Get("nano") }) do local d = UnitDefNames[n]; if d then wanted[d.id] = true end end
+            end
+            if not next(wanted) then return end
+            local ids = {}
+            for id in pairs(S.pool) do if X.CB.Owner(T.CB, id) == nil then ids[#ids + 1] = id end end
+            table.sort(ids)
+            for _, id in ipairs(ids) do
+                local bd = Spring.GetUnitDefID(id)
+                local can
+                for wd in pairs(wanted) do if bd and T.BP.CanBuild(bd, wd) then can = wd; break end end
+                if can then
+                    X.CB.Claim(T.CB, id, "spine")
+                    SP.AdoptCon(id)
+                    S.given = S.given + 1                 -- (the spine keeps it: owner "spine"; the pool row counts it as held)
+                    Echo(frame, "con %d (pool) joins the spine: it can place the %s a spine job waits for (%d given)", id, (UnitDefs[can] or {}).name or "?", S.given)
+                    return
+                end
+            end
+            return
+        end
         if not (SP and SP.ConWanted and SP.AdoptCon) or S.given >= (C.LANE_CON_TO_SPINE or 0) then return end
         local wanted = SP.ConWanted()
         -- (the forward spine, slot_spine GRID: also when it just wants builders -- floating metal, a job with none: any done line con that can
@@ -130,6 +202,7 @@ function M.Install(X)
         local C = T.CFG
         if not T.lal then return end
         local S = T.lal
+        PoolTick(T, S, frame)
         GiveCons(T, S, frame)
         if not C.LANE_AIR_LAB then return end
         local income = (res and (res.metalIncomeS or res.metalIncome)) or 0

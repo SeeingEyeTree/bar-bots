@@ -225,6 +225,80 @@ function M.Install(X)
         return f.skipped[1]
     end
 
+    -- NC_CHAIN (2026-11-29, package B; user: "chain nanos -- new nanos in reach of existing ones"): may nano row q of front f start now?  Yes when
+    -- a standing nano reaches one of its spots (it helps from the first second: nanos.lua ChainHelp), or the block has no nano at all (the
+    -- first row starts somewhere), or the front has waited MAX_WAIT_S.  Cached per front and second.
+    local function ChainOK(T, nc, f, q)
+        local CH = T.CFG.NC_CHAIN
+        if not CH or CH.WAIT == false then return true end
+        local frame = T.frame or 0
+        local key = q .. ":" .. math.floor(frame / 30)
+        if f.chainKey == key then return f.chainOK end
+        local ok = false
+        local standing = nc.nanoN > 0 or (nc.leap and nc.leap.pool and next(nc.leap.pool) ~= nil)
+        if not standing then ok = true
+        else
+            for _, it in ipairs(nc.L.NanoItems(f.col, q)) do
+                if #X.NcStripNanos(T, nc, it.x, it.z) > 0 then ok = true; break end
+            end
+        end
+        if ok then f.chainWait = nil
+        else
+            f.chainWait = f.chainWait or frame
+            if frame - f.chainWait >= (CH.MAX_WAIT_S or 90) * 30 then
+                ok = true
+                LogNC(string.format("[NC] %s chain: nano %d%s row %d waited %ds with no nano in reach -- built alone", Clock(frame), f.col, f.dir > 0 and "+" or "-", q, math.floor((frame - f.chainWait) / 30)))
+                f.chainWait = nil
+            end
+        end
+        f.chainKey, f.chainOK = key, ok
+        return ok
+    end
+
+    -- the order of a session's items.  NC_CHAIN: nearest a standing nano first (the first frame is in reach of help, each finished nano then
+    -- reaches the next).  NC_GROUND, a ground con: the STEP-BACK order (user 2026-11-29, his images): the con stands inside the column at the
+    -- front's open end and builds every item in reach except what is behind it (toward the open end), then steps one row back -- the items deepest
+    -- in the block (furthest from the open end, f.dir) first, so nothing it builds stands between it and the way out.
+    -- (more standing nanos in reach first -- the help it gets -- then the nearest)
+    local function NanoHelpKey(T, nc, x, z)
+        local best, n = nil, 0
+        for _, nid in ipairs(X.NcStripNanos(T, nc, x, z)) do
+            local nx, _, nz = Spring.GetUnitPosition(nid)
+            if nx then n = n + 1; local d = (nx - x) ^ 2 + (nz - z) ^ 2; if not best or d < best then best = d end end
+        end
+        return -n * 1e8 + (best or 9e7)
+    end
+    -- NC_CHAIN.PARK_GATE: no new nano row (forward or fill) while more than this share of the block's nanos is parked -- parked nanos are build
+    -- power the army share does not let work, so one more is metal that solves nothing (user 2026-11-27).  Chained nanos finish in ~8 s, not
+    -- ~30-95: without the gate the block finished twice the nanos and the army's spend at 8-10 min fell 204 -> 112 m/s (eco_sim b4_10).
+    function X.NcParkGate(T, nc)
+        local CH = T.CFG.NC_CHAIN
+        if not (CH and CH.PARK_GATE) or nc.nanoN < (CH.PARK_GATE_MIN or 6) then return false end
+        local res = T.lastRes
+        if res then                      -- (metal floats: the build power is short after all -- the gate is open)
+            local inc = math.max(1, res.metalIncomeS or res.metalIncome or 1)
+            if (res.metal or 0) > (CH.FLOAT_S or T.CFG.NC_PARK_FLOAT_S or 20) * inc then return false end
+        end
+        local parked = 0
+        for _ in pairs(nc.parked) do parked = parked + 1 end
+        return parked > CH.PARK_GATE * nc.nanoN
+    end
+    local function OrderItems(T, nc, f, items, ground, chain)
+        if not (ground or chain) or #items < 2 then return items end
+        local keyed = {}
+        for k, it in ipairs(items) do
+            keyed[k] = { it = it, k = k, depth = ground and (f.dir * it.a) or 0, d = chain and NanoHelpKey(T, nc, it.x, it.z) or 0 }
+        end
+        table.sort(keyed, function(a, b)
+            if a.depth ~= b.depth then return a.depth < b.depth end
+            if a.d ~= b.d then return a.d < b.d end
+            return a.k < b.k
+        end)
+        local out = {}
+        for k, e in ipairs(keyed) do out[k] = e.it end
+        return out
+    end
+
     local function BuildForward(T, nc, f)
         if f.done then return nil end
         local r = RowOfStep(f)
@@ -269,7 +343,10 @@ function M.Install(X)
         if f.kind == "nano" then
             if #f.redo > 0 then return true end
             if not BudgetOK(T, nc, 3) then return false end
-            return NanoForward(T, nc, f) ~= nil or NanoFill(T, nc, f) ~= nil
+            if X.NcParkGate(T, nc) then return false end
+            local q = NanoForward(T, nc, f)
+            if q ~= nil and ChainOK(T, nc, f, q) then return true end
+            return NanoFill(T, nc, f) ~= nil
         elseif f.kind == "build" then
             if #f.redo > 0 and RedoReady(T, nc, f.redo[1]) then return true end
             if f.later and #f.later > 0 and LaterPick(T, nc, f, nc.plan) then return true end
@@ -469,8 +546,9 @@ function M.Install(X)
                 Echo(T, "%s: nano row %d filled to feed a T2 air lab", FrontName(f), q)
             end
         end
-        if not q and BudgetOK(T, nc, 3) then
+        if not q and BudgetOK(T, nc, 3) and not X.NcParkGate(T, nc) then
             q = NanoForward(T, nc, f)
+            if q and not ChainOK(T, nc, f, q) then q = nil end          -- NC_CHAIN: no standing nano reaches the row yet (a fill row may go)
             if q then f.step = f.step + 1 end
             if not q then
                 q = NanoFill(T, nc, f)
@@ -479,8 +557,17 @@ function M.Install(X)
         end
         if not q then return false end
         local items = nc.L.NanoItems(f.col, q)
-        local st = NewSession(T, conID, items, items[2].x, items[2].z)
+        local ax, az = items[2].x, items[2].z
+        items = OrderItems(T, nc, f, items, false, T.CFG.NC_CHAIN)
+        local st = NewSession(T, conID, items, ax, az)
         st.nc = { front = f, kind = "nano", q = q, fill = fill }
+        if T.CFG.NC_CHAIN and T.CFG.NC_CHAIN.HANDOFF then st.handoffProgress = T.CFG.NC_CHAIN.HANDOFF end
+        X.NcMeasureNanoRow(T, nc, items)
+        if LOG_NC then
+            local o = {}
+            for _, it in ipairs(items) do o[#o + 1] = string.format("(%d,%d):%d", it.x, it.z, #(T.BP.NanosInRange(it.x, it.z) or {})) end
+            Echo(T, "%s: con %d builds nano row %d%s: %s", FrontName(f), conID, q, fill and " (fill)" or "", table.concat(o, " "))
+        end
         if fill then nc.fillRows = nc.fillRows or {}; nc.fillRows[f.col .. ":" .. q] = true end      -- a fill row: extra density the sink's lift may take
         nc.rows[f.col .. ":" .. q] = "run"
         nc.added = nc.added + 3
@@ -640,6 +727,7 @@ function M.Install(X)
         b.state = "t1"
         local items = nc.L.BlockItems((b.kind == "lab" and b.one) and "lab1" or b.kind, b.j, b.r)
         local cx, cz = nc.L.BlockCenter(b.j, b.r)
+        if T.CFG.NC_GROUND and not X.NcIsAir(conID) then items = OrderItems(T, nc, f, items, true, false) end
         local st = NewSession(T, conID, items, cx, cz)
         st.nc = { front = f, kind = "build", block = b }
         if b.kind == "mex" or b.kind == "wind" then nc.run[b.kind] = nc.run[b.kind] + 1 end
@@ -684,17 +772,35 @@ function M.Install(X)
     end
 
     -- a con of the job's tier was handed to us: the first front (in staffing order) with work takes it; the front it worked last first
+    -- NC_GROUND: may this con work front f?  A ground con: not on a walled-off front.  An air con before T2: AIR = "none" -> walled-off fronts only;
+    -- else (the fallback) any front, walled-off ones first (the broker already gave every free ground con first: job.prefer).
+    local function ConFits(T, nc, f, air)
+        local G = T.CFG.NC_GROUND
+        if not G or f.kind == "retro" then return true end
+        if not air then return not f.airOnly end
+        if nc.t2 or f.airOnly then return true end
+        return G.AIR ~= "none"
+    end
     local function Start(T, kind, conID, frame, res)
         local nc = T.nc
         if not nc or nc.off then return false end
         res = res or T.lastRes
+        local G = T.CFG.NC_GROUND
+        local air = X.NcIsAir(conID)
         local pick
-        for _, f in ipairs(nc.fronts) do
-            if f.kind == kind and f.lastCon == conID and Startable(T, nc, f) then pick = f; break end
+        if G and air and kind ~= "retro" then              -- an air con: a walled-off front first
+            for _, f in ipairs(nc.fronts) do
+                if f.kind == kind and f.airOnly and Startable(T, nc, f) then pick = f; break end
+            end
         end
         if not pick then
             for _, f in ipairs(nc.fronts) do
-                if f.kind == kind and Startable(T, nc, f) then pick = f; break end
+                if f.kind == kind and f.lastCon == conID and ConFits(T, nc, f, air) and Startable(T, nc, f) then pick = f; break end
+            end
+        end
+        if not pick then
+            for _, f in ipairs(nc.fronts) do
+                if f.kind == kind and ConFits(T, nc, f, air) and Startable(T, nc, f) then pick = f; break end
             end
         end
         -- NC_RETRO_NANOS: while the block has fewer nanos than this and nano rows wait to be rebuilt, a T2 con rebuilds nanos first
@@ -714,6 +820,30 @@ function M.Install(X)
         if not st then return false end
         pick.active = pick.active + 1
         pick.lastCon = conID
+        if G and kind ~= "retro" then
+            st.ncGround = not air
+            local m = X.NcMeasure(nc)
+            if air then
+                if nc.t2 then m.airT2 = m.airT2 + 1 else m.airT1 = m.airT1 + 1 end
+            else
+                m.ground = m.ground + 1
+                -- a ground con far from its work is flown (the spine's CON_PLAN pattern, slot_spine CPServed)
+                local it = st.queue and st.queue[1]
+                local x, _, z = Spring.GetUnitPosition(conID)
+                local L = T.WG and T.WG.AirLift
+                if it and x and L and L.Request and (x - it.wx) ^ 2 + (z - it.wz) ^ 2 > (G.LIFT_R or 1500) ^ 2
+                   and not (L.Busy and L.Busy(conID)) and not (L.Waiting and L.Waiting(conID)) then
+                    L.Request(conID, it.wx, it.wz, 10, "nc")
+                    m.lifts = m.lifts + 1
+                    Echo(T, "%s: ground con %d is flown to its work (%d away)", FrontName(pick), conID, math.sqrt((x - it.wx) ^ 2 + (z - it.wz) ^ 2))
+                end
+            end
+        elseif kind ~= "retro" and T.CFG.NC_MEASURE then
+            local m = X.NcMeasure(nc)
+            if air then
+                if nc.t2 then m.airT2 = m.airT2 + 1 else m.airT1 = m.airT1 + 1 end
+            else m.ground = m.ground + 1 end
+        end
         return st
     end
 
@@ -731,6 +861,18 @@ function M.Install(X)
         f.active = math.max(0, f.active - 1)
         if X.NcLeapSessionDone and X.NcLeapSessionDone(T, nc, st) then return end     -- a crew nano session (nano_cols/crews.lua)
         local ok = Complete(st)
+        -- NC_GROUND: FAIL_AIR ground sessions in a row that did not finish -> the front counts as walled off (an air con only from here)
+        local G = T.CFG.NC_GROUND
+        if G and st.ncGround ~= nil and not st.ncSkip then
+            if ok then f.groundFails = 0
+            elseif st.ncGround then
+                f.groundFails = (f.groundFails or 0) + 1
+                if f.groundFails >= (G.FAIL_AIR or 2) and not f.airOnly then
+                    f.airOnly = true
+                    Echo(T, "%s: %d ground sessions left unfinished -- walled off, air cons only", FrontName(f), f.groundFails)
+                end
+            end
+        end
         if info.kind == "nano" then
             local key = f.col .. ":" .. info.q
             if ok then
@@ -792,9 +934,32 @@ function M.Install(X)
     -- ── opening the block ──────────────────────────────────────────────────────────────────────────────
 
     -- a block row of layout L may be built: inside the map, clear of the line and the spine's cells, not on the enemy's side of the line
+    -- NC_KEEP_OFF_SPINE (2026-11-29): a row that passed the fixed tests is also checked against the spine's lattice as it stands NOW
+    -- (slot_spine.OnLattice, PAD round its blocks), at most once a second per row -- the cache below kept a "yes" from before the spine's
+    -- offshoots came, and the block grew into them
+    local function SpinePad(T) local KO = T.CFG.NC_KEEP_OFF_SPINE; return (type(KO) == "table" and KO.PAD) or 200 end
+    local function RowOffSpine(T, L, r)
+        local SP = T.spineOn and T.spineMod
+        if not (SP and SP.OnLattice) then return true end
+        local pad = SpinePad(T)
+        for j = 0, L.nb - 1 do
+            local cx, cz = L.BlockCenter(j, r)
+            if SP.OnLattice(cx, cz, pad) then return false end
+        end
+        return true
+    end
     local function MakeRowOK(T, L)
-        local cache = {}
+        local cache, live = {}, {}
+        local KO = T.CFG.NC_KEEP_OFF_SPINE
         return function(r)
+            if KO and cache[r] == true then
+                local f = T.frame or 0
+                local e = live[r]
+                if e and f - e.f < 30 then return e.ok end
+                local ok = RowOffSpine(T, L, r)
+                live[r] = { f = f, ok = ok }
+                return ok
+            end
             if cache[r] ~= nil then return cache[r] end
             local ok = L.RowFits(r)
             if ok then
@@ -929,6 +1094,7 @@ function M.Install(X)
         end)
         if not (X.NcLeapOpen and X.NcLeapOpen(T, nc, frame)) then X.NcFerryOpen(T, nc, frame) end     -- NC_LEAP: crews instead of the ferry
         local up, down = Room(L, 200)
+        nc.roomUp, nc.roomDown = up, down
         -- the block's predicted FULL length (2026-11-25, slot_spine OFFSHOOTS: the base's final outline): rows of room each way, cut to the unit
         -- budget (the cheapest row: mex blocks + 4 nano rows per block row), split evenly as the fronts grow both ways
         do
@@ -1116,6 +1282,7 @@ function M.Install(X)
             end
         end
         if K.NC_MAP_EVERY and frame % K.NC_MAP_EVERY == 0 then MapDump(T, nc) end
+        X.NcPackageBTick(T, nc, frame)
     end
 
     -- T2 cons for the retro fronts (the retro job's produce): spread over the T2 air labs, what the broker says is short
@@ -1159,7 +1326,32 @@ function M.Install(X)
 
     -- con_broker jobs (registered by line_transition's RegisterJobs; nothing is registered without NANO_COLS)
     local function AddJob(T, cb, kind, prio, tier, produce)
+        -- NC_GROUND (2026-11-29, user: "ground cons first; air cons only for T2 and walled-off nano columns"): the T1 jobs take any con, ground
+        -- first (the free line cons: line_transition LINE_DONE "pool"); an air con only as ConFits allows.  AIR = "none": the labs make air cons
+        -- only for what air may work (labWant).
+        local G = T.CFG.NC_GROUND and kind ~= "retro" and T.CFG.NC_GROUND or nil
+        local canTake, labWant
+        if G then
+            canTake = function(id)
+                if not X.NcIsAir(id) then return true end
+                local nc = T.nc
+                if not nc or nc.off or nc.t2 or G.AIR ~= "none" then return true end
+                for _, f in ipairs(nc.fronts) do if f.kind == kind and f.airOnly and Startable(T, nc, f) then return true end end
+                return false
+            end
+            if G.AIR == "none" then
+                labWant = function()
+                    local nc = T.nc
+                    if not nc or nc.off then return 0 end
+                    if nc.t2 then return Want(T, kind) end
+                    local n = 0
+                    for _, f in ipairs(nc.fronts) do if f.kind == kind and f.airOnly and Startable(T, nc, f) then n = n + 1 end end
+                    return n
+                end
+            end
+        end
         CB.AddJob(cb, { name = "nc" .. kind, section = "nanocols", prio = prio, tier = tier, useReserve = true,
+            kind = G and "any" or nil, prefer = G and "ground" or nil, canTake = canTake, labWant = labWant,
             sessions = T.ncSessions[kind],
             want = function() return Want(T, kind) end,
             near = function()
@@ -1324,6 +1516,76 @@ function M.Install(X)
             start = function(id) return StartHelper(T, id) end,
             onPreempt = function(id) if T.nc and T.nc.helpers then T.nc.helpers[id] = nil end end,
             onLost = function(id) if T.nc and T.nc.helpers then T.nc.helpers[id] = nil end end })
+    end
+
+    -- ── package B helpers (2026-11-29) ──────────────────────────────────────────────────────────────────
+
+    function X.NcIsAir(id)
+        local d = UnitDefs[Spring.GetUnitDefID(id) or -1]
+        return d ~= nil and d.canFly == true
+    end
+
+    -- NC_KEEP_OFF_SPINE: the block's predicted length from the building columns that are really being built (OpenNanoCols assumed all of them:
+    -- with only the inner columns open the block grew past that length into the spine's offshoots).  Every 10 s.
+    local function UpdateExtent(T, nc)
+        local L, used = nc.L, {}
+        for _, b in pairs(nc.blocks) do used[b.j] = true end
+        for _, f in ipairs(nc.fronts) do if f.kind == "build" and (f.leap or f.active > 0) then used[f.col] = true end end
+        local per, nb, lo, hi = 0, 0, 0, -1
+        local ncols = {}
+        for j in pairs(used) do
+            nb = nb + 1
+            per = per + #L.BlockItems("mex", j, 0)
+            for _, i in ipairs({ j - 1, j }) do if i >= 0 and i < L.nc then ncols[i] = true end end
+        end
+        if nb == 0 then return end
+        for _ in pairs(ncols) do per = per + 12 end
+        for _, b in pairs(nc.blocks) do lo, hi = math.min(lo, b.r), math.max(hi, b.r) end
+        local total = math.floor(Budget(T) / math.max(1, per))
+        local up, down = nc.roomUp or 0, nc.roomDown or 0
+        local u = math.min(up, math.ceil(total / 2))
+        local d = math.min(down, total - u)
+        u = math.min(up, total - d)
+        u, d = math.max(u, hi + 1), math.max(d, -lo)
+        local e = nc.extent or {}
+        local a0, a1 = -d * LAYOUT.ROW_H - 96, (u - 1) * LAYOUT.ROW_H + 96
+        if e.a0 ~= a0 or e.a1 ~= a1 then
+            Echo(T, "extent: %d building columns in use -> %d block rows (%d up, %d down), was %s..%s", nb, total, u, d, tostring(e.a0), tostring(e.a1))
+        end
+        nc.extent = { a0 = a0, a1 = a1, rows = total, perRow = per }
+    end
+
+    -- NC_MEASURE / NC_CHAIN / NC_GROUND counters (a [NCM] row each minute, NcMeasureRow)
+    function X.NcMeasure(nc)
+        nc.m = nc.m or { rows = 0, chained = 0, airT1 = 0, airT2 = 0, ground = 0, lifts = 0 }
+        return nc.m
+    end
+    -- a nano row started: was its first nano in reach of a standing nano?
+    function X.NcMeasureNanoRow(T, nc, items)
+        if not (T.CFG.NC_MEASURE and items[1]) then return end
+        local m = X.NcMeasure(nc)
+        m.rows = m.rows + 1
+        if #((X.NcStripNanos and X.NcStripNanos(T, nc, items[1].x, items[1].z)) or T.BP.NanosInRange(items[1].x, items[1].z) or {}) > 0 then m.chained = m.chained + 1 end
+    end
+    local function MeasureRow(T, nc, frame)
+        local m = X.NcMeasure(nc)
+        local past, nearSpine = 0, 0
+        local e = nc.extent
+        local SP = T.spineOn and T.spineMod
+        for _, b in pairs(nc.blocks) do
+            local a = nc.L.RowA(b.r)
+            if e and (a < e.a0 or a > e.a1) then past = past + 1 end
+            local cx, cz = nc.L.BlockCenter(b.j, b.r)
+            if SP and SP.OnLattice and SP.OnLattice(cx, cz, 200) then nearSpine = nearSpine + 1 end
+        end
+        local L = nc.L
+        Spring.Echo(string.format("[NCM] %s nano rows %d (first nano in reach %d) | T1 sessions air %d ground %d, T2 air %d, lifts %d | blocks %d past extent %d near spine %d | t2 %s | origin %d %d u %d %d v %d %d w %d",
+            Clock(frame), m.rows, m.chained, m.airT1, m.ground, m.airT2, m.lifts, (function() local n = 0; for _ in pairs(nc.blocks) do n = n + 1 end; return n end)(),
+            past, nearSpine, tostring(nc.t2), L.ox, L.oz, L.ux, L.uz, L.vx, L.vz, L.width))
+    end
+    function X.NcPackageBTick(T, nc, frame)
+        if T.CFG.NC_KEEP_OFF_SPINE and frame % 300 == 0 then UpdateExtent(T, nc) end
+        if T.CFG.NC_MEASURE and frame % 1800 == 0 then MeasureRow(T, nc, frame) end
     end
 
     X.NcBlock = Block

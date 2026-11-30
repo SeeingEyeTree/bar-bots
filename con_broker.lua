@@ -41,6 +41,9 @@
 --   onPreempt(conID)               the job must forget the con (the broker STOPs it)
 --   onLost(conID)                  a con of the job died
 --   idleCount() -> n               held cons that count as available for the reserve although the job owns them
+--   prefer = "ground" | "air"     (kind "any") which kind of con wins first, before distance (2026-11-29, nano_cols NC_GROUND)
+--   labWant(frame, res) -> n       what CB.Unmet counts for this job (the cons the labs should make for it); default want().  A job that
+--                                  takes ground cons first says here how many AIR cons it still wants (nano_cols NC_GROUND)
 --   produce(frame, res)            called when the job still needs cons (needs() or want() > 0) and none is free (make cons:
 --                                  the labs are the job's business); needs() = the job's need for production, default want()
 --
@@ -196,6 +199,10 @@ local function Better(job, nx, nz, a, b)
     local ra = (not TierNo(job.tier)) and a.tier or 0
     local rb = (not TierNo(job.tier)) and b.tier or 0
     if ra ~= rb then return ra < rb end
+    if job.prefer and a.air ~= b.air then                -- prefer = "ground" | "air": that kind first
+        if job.prefer == "ground" then return not a.air end
+        return a.air
+    end
     if nx then
         local da, db = Dist2(a.id, nx, nz), Dist2(b.id, nx, nz)
         if da ~= db then return da < db end
@@ -471,7 +478,7 @@ function CB.Unmet(cb, tier, frame, res, defs)
     for _, job in ipairs(cb.jobs) do
         local t = TierNo(job.tier)
         if not job.preemptable and (not t or t == tier) and (not defs or DefsOverlap(job.defs, defs)) then
-            n = n + math.max(0, job.want(frame, res) or 0)
+            n = n + math.max(0, ((job.labWant or job.want)(frame, res)) or 0)
         end
     end
     return n

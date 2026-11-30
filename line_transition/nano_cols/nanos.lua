@@ -143,6 +143,68 @@ function M.Install(X)
         end
     end
 
+    -- NC_CHAIN (2026-11-29, package B): a nano frame in the block gets the standing nanos in reach from its first second (up to HELP, nearest
+    -- first) at PRIO.CHAIN -- above the eco focus and the park: a nano multiplies build power.  Before this a con built 30% of every nano alone
+    -- (NC_HANDOFF) and no focus covered nano frames: eco_sim b_meas_10, block nanos with a nano 48-192 away still took 40-60 s.  Crew nanos
+    -- (crews.lua) are left alone: they guard their front's builder already.  nc.chain[nano] = the frame it helps.
+    local NANO_DEF
+    -- the standing nanos in reach of (x, z) that stand in the block's strip (a line / spine nano feeding a lab is not the block's to take)
+    function X.NcStripNanos(T, nc, x, z, except)
+        local out, L = {}, nc.L
+        for _, nid in ipairs(T.BP.NanosInRange(x, z, except) or {}) do
+            local nx, _, nz = Spring.GetUnitPosition(nid)
+            if nx then
+                local _, c = L.Local(nx, nz)
+                if c >= -48 and c <= L.width + 48 then out[#out + 1] = nid end
+            end
+        end
+        return out
+    end
+    local function ChainHelp(T, nc, frame)
+        local CH, NANO = T.CFG.NC_CHAIN, T.BP.NANO
+        NANO_DEF = NANO_DEF or UnitDefNames[ROLES.Get("nano")]
+        if not (NANO and NANO_DEF) then return end
+        local P, L = NANO.PRIO.CHAIN or 1.4, nc.L
+        nc.chain = nc.chain or {}
+        local count = {}
+        for id, tgt in pairs(nc.chain) do
+            local a = NANO.Assignment(id)
+            if not a or a.target ~= tgt or a.prio ~= P then nc.chain[id] = nil else count[tgt] = (count[tgt] or 0) + 1 end
+        end
+        local crew = (nc.leap and nc.leap.phase == "crews" and nc.leap.pool) or {}
+        local help = CH.HELP or 4
+        for _, uid in ipairs(Spring.GetTeamUnitsByDefs(T.teamID, { NANO_DEF.id }) or {}) do
+            if Spring.GetUnitIsBeingBuilt(uid) and (count[uid] or 0) < help then
+                local x, _, z = Spring.GetUnitPosition(uid)
+                local _, c = L.Local(x or 0, z or 0)
+                if x and c >= -48 and c <= L.width + 48 then
+                    local cands = {}
+                    for _, nid in ipairs(X.NcStripNanos(T, nc, x, z, uid)) do
+                        if not nc.chain[nid] and not nc.reclaiming[nid] and not crew[nid] then
+                            local nx, _, nz = Spring.GetUnitPosition(nid)
+                            if nx then cands[#cands + 1] = { id = nid, d = (nx - x) ^ 2 + (nz - z) ^ 2 } end
+                        end
+                    end
+                    table.sort(cands, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.id < b.id end)
+                    local have, refused = count[uid] or 0, 0
+                    for _, cnd in ipairs(cands) do
+                        if have >= help then break end
+                        if NANO.Assist(P, cnd.id, uid) then
+                            nc.chain[cnd.id], nc.parked[cnd.id], nc.focus[cnd.id] = uid, nil, nil
+                            have = have + 1
+                        else refused = refused + 1 end
+                    end
+                    count[uid] = have
+                    if LOG_NC and not (nc.chainLogged and nc.chainLogged[uid]) and #cands > 0 then
+                        nc.chainLogged = nc.chainLogged or {}
+                        nc.chainLogged[uid] = true
+                        LogNC(string.format("[NC] %s chain: nano frame %d at (%d, %d): %d nanos help (%d in reach, %d refused)", Clock(frame), uid, x, z, have, #cands, refused))
+                    end
+                end
+            end
+        end
+    end
+
     -- ── parking ────────────────────────────────────────────────────────────────────────────────────────
 
     local function Park(T, nc, frame, res)
@@ -372,6 +434,7 @@ function M.Install(X)
     function X.NcNanos(T, nc, frame, res)
         local K = T.CFG
         if K.NC_FOCUS and frame % 30 == 0 then Focus(T, nc, frame, res) end
+        if K.NC_CHAIN and frame % 30 == 0 then ChainHelp(T, nc, frame) end
         if frame % 60 == 0 then Park(T, nc, frame, res) end
         local cm = T.WG and T.WG.CapMode
         if K.NC_RECLAIM_NANOS and (nc.t2 or (cm and cm.on)) and frame % 300 == 0 then Reclaim(T, nc, frame) end
