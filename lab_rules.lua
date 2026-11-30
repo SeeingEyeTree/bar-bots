@@ -20,7 +20,7 @@
 
 local M = {}
 
-M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SPINE_DECOYS", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "BLOCK_AIR_STANCE", "RAMP_AIR_LABS", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
+M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SPINE_DECOYS", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "BLOCK_AIR_STANCE", "RAMP_AIR_LABS", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "REZ_ORDERS", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
 
 -- COMPLEMENT (nil = off; 2026-11-25, CORE_v5, user: "find a spot where you can work in tigers without losing too much tempo.  The lab and nanos
 -- that need to be built are the cost.  If it can be paid start adding in a few tigers ... not a full swap, a complement to the t1 units"):
@@ -125,7 +125,12 @@ local SQUAD = { ordered = 0, made = 0, moved = 0, lastOrder = 0,   -- raiders or
                 SUP_BUDGET = O("SUPPORT_FROM_BUDGET", true),                  -- support orders spend the army budget (never refused by it): support is army, not extra
                 -- SUPPORT_ORDERS (2026-11-01, CORE_v4): the support elements are ordered through bar_framework/lab_orders.lua (WG.LabOrders: army_groups
                 -- requests them at the high tier) instead of "group-support" / "support-rush", which are then off.  LAB_ORDERS = lab_orders' CFG overrides.
-                SUPPORT_ORDERS = O("SUPPORT_ORDERS", false), LO = nil }
+                SUPPORT_ORDERS = O("SUPPORT_ORDERS", false), LO = nil,
+                -- REZ_ORDERS (package C, 2026-11-29: the rez lab goes, "rez bots come from the spine through lab-order requests"): the rez room
+                -- (floor / rez_broker demand) is a lab_orders request "rez:floor" at this tier ("normal" | "high"; needs SUPPORT_ORDERS), and the "rez" /
+                -- "rez-overflow" wants are off (rez-starter stays: the starter lab between its cons).  The spine may plan a bot lab for it only
+                -- once LO.FirstLabsReady().  false = off.
+                REZ_ORDERS = O("REZ_ORDERS", false) }
 local GARRISON = { ordered = 0, made = 0, moved = 0, lastOrder = 0 }   -- pounders ordered / made, for the garrison want
 local GARRISON_START = O("GARRISON_START_FRAME", 4 * 60 * 30)   -- SPINE_GARRISON (unit_runtime): the unit controller posts the first N Pounders on the spine's flanks (mb.garrisonWant);
                                                                 -- from this frame the labs make them first, ahead of the other picks, until they stand
@@ -813,6 +818,7 @@ function widget:UnitCreated(unitID, unitDefID, teamID, builderID)
     if SQUAD.LO then SQUAD.LO.UnitCreated(unitID, unitDefID, builderID) end
     if SINK_ON or O("SPINE_DECOYS", false) then SK.OnCreated(unitID, unitDefID, builderID) end
     if builderID and SQUAD.ScoutLabKind(builderID) then SQUAD.sclBorn[unitID] = true; return end   -- the scout wing counts its own (mb.scoutWing)
+    if SQUAD.LO and SQUAD.WING_KEYS[SQUAD.LO.Origin(unitID) or ""] then SQUAD.sclBorn[unitID] = true; return end   -- (scout_wing ORDERS: its requests' scouts)
     local kind = KindOf(unitDefID)
     if kind then
         building[unitID] = kind
@@ -871,7 +877,8 @@ function widget:UnitDestroyed(unitID)
     myGroundAA[unitID]   = nil
     building[unitID]     = nil
     if lb then LB.Forget(lb, unitID) end
-    if SQUAD.LO then SQUAD.LO.UnitDone(unitID); SQUAD.LO.ForgetLab(unitID) end
+    if SQUAD.LO then SQUAD.LO.UnitDone(unitID); SQUAD.LO.ForgetLab(unitID); SQUAD.LO.UnitGone(unitID) end
+    SQUAD.sclBorn[unitID] = nil
     armyFlip[unitID]     = nil
     if myScouts[unitID] then
         myScouts[unitID] = nil
@@ -1178,6 +1185,23 @@ end
 function SQUAD.ScoutLabUp()
     local r = WG and WG.ScoutLabs
     return r ~= nil and ((r.air and spGetUnitDefID(r.air)) or (r.ground and spGetUnitDefID(r.ground))) and true or false
+end
+-- ... or the scout wing orders its scouts through lab_orders (scout_wing ORDERS: mb.scoutWing.orders once its gates have passed)
+SQUAD.WING_KEYS = { ["wing:air"] = true, ["wing:gnd"] = true }
+function SQUAD.WingUp()
+    if SQUAD.ScoutLabUp() then return true end
+    local sw = WG and WG.MetalBot and WG.MetalBot.scoutWing
+    return sw ~= nil and sw.orders == true
+end
+-- REZ_ORDERS: this tick's rez room as the "rez:floor" request; the room left for the other rez wants (rez-starter) is cut by what waits in the queues
+function SQUAD.RezOrders()
+    local LO = SQUAD.LO
+    if not (SQUAD.REZ_ORDERS and LO) then return end
+    local st = LO.Status("rez:floor")
+    local wait, bld = st and st.queued or 0, st and st.building or 0     -- (Have("rez") counts the started ones already)
+    LO.Request("rez:floor", { picks = { ROLES.Get("rez_bot") }, n = math.max(0, C.rezRoom + bld), tier = (SQUAD.REZ_ORDERS == "high") and "high" or "normal",
+                              budget = false, require = LO.FirstLabsReady, free_labs = true })
+    C.rezRoom = C.rezRoom - wait
 end
 -- The spam lab's id while it stands (line_transition/spam_lab.lua publishes WG.SpamLab = { id }), else nil.
 function SQUAD.SpamLabID()
@@ -1843,7 +1867,7 @@ RegisterWants = function()
              end
          end }
     add{ name = "rez", prio = 60, mode = "empty",
-         applies = function(lab) return lab.picks ~= nil and lab.picks ~= false and RezLabID() == nil end,
+         applies = function(lab) return lab.picks ~= nil and lab.picks ~= false and RezLabID() == nil and not SQUAD.REZ_ORDERS end,
          pick = function(lab) if C.rezRoom > 0 and lab.picks.rez then return lab.picks.rez end end }
     -- user 2026-10-31: rez bots early from the starter bot lab when there is reclaim to get (the macro holds it for its cons: only while
     -- no con order is open and the queue is empty, so a con is never delayed by more than one rez bot)
@@ -1857,7 +1881,7 @@ RegisterWants = function()
     -- many rez bots wanted (more than the rez lab's queue -- or the starter lab's one -- by REZ_OVERFLOW): the other T1 bot labs put one ahead
     -- of their queue too (close spawns 2026-10-31: no room for the rez lab, the starter lab alone made 9 against a want of 42)
     add{ name = "rez-overflow", prio = 58, mode = "ahead", why = "rez-overflow",
-         applies = function(lab) return lab.picks ~= nil and lab.picks ~= false and lab.picks.rez ~= nil and not lab.isSink end,
+         applies = function(lab) return lab.picks ~= nil and lab.picks ~= false and lab.picks.rez ~= nil and not lab.isSink and not SQUAD.REZ_ORDERS end,
          pick = function(lab) if C.rezRoom > (RezLabID() and REZ_LAB_DEPTH or 1) + SQUAD.REZ_OVERFLOW then return lab.picks.rez end end }
     -- LINE_CLICK scout calls: one T2 air lab keeps the radar plane plus one Hawk per call the attack groups have out
     add{ name = "radar-plane", prio = 55, mode = "empty", applies = picks,
@@ -1867,11 +1891,11 @@ RegisterWants = function()
              end
          end }
     add{ name = "scout", prio = 50, mode = "empty", applies = picks,
-         pick = function(lab) if lab.canScout and not SQUAD.ScoutLabUp() then return CheapestScout(lab.cache.scouts) end end }
+         pick = function(lab) if lab.canScout and not SQUAD.WingUp() then return CheapestScout(lab.cache.scouts) end end }
     -- the same scout, ahead of a BUSY queue (one insert, then the broker waits for it to start): a lab that is always working never
     -- reached the empty-queue rule above, so the scout net (creep, perimeter, watch) was never filled
     add{ name = "scout-ahead", prio = 49, aheadPrio = 74, mode = "ahead", why = "scout",
-         applies = function(lab) return SCOUT_AHEAD and lab.picks and lab.canScout and not lab.empty and not SQUAD.ScoutLabUp() end,
+         applies = function(lab) return SCOUT_AHEAD and lab.picks and lab.canScout and not lab.empty and not SQUAD.WingUp() end,
          pick = function(lab) return CheapestScout(lab.cache.scouts) end }
     -- a slow trickle of ring radar units from any lab that can build one; a lab with no army picks can still make it
     add{ name = "ring-radar", prio = 45, mode = "ahead", noPending = true, log = RingLog, onOrder = RingOrdered,
@@ -2135,6 +2159,7 @@ function widget:GameFrame(frame)
     C.scoutsHave    = Have("scout", frame)
     C.scoutRoom     = ((mb and mb.scoutWant) or SCOUT_TARGET) - C.scoutsHave
     C.rezRoom       = SQUAD.RezRoom(mb, frame, metalIncome, Have("rez", frame))     -- floor / rez_broker demand (+ SUPPORT: the groups' rez bots)
+    SQUAD.RezOrders()                                                              -- REZ_ORDERS: that room goes to lab_orders
     C.pushRoom, C.pushShare = PushRoom(mb, frame)                                  -- PUSH: heavy push units still to order (metal)
     ComplementStep(mb, frame, metalIncome)                                         -- COMPLEMENT: a few T2 units once their lab can be paid
     C.supRoom       = SQUAD.SupportRooms(mb and mb.support, frame)                                    -- SUPPORT: the "group-support" want's room per element

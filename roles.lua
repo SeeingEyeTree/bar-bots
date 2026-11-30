@@ -21,6 +21,7 @@ M.TABLE = {
         sink_unit    = "corcrwh",      -- the unit the metal sink makes (a Dragon)
         radar_plane  = "corawac",
         scout_air    = "corfink",      -- T1 air scout (bomb_run's wave scouts)
+        scout_veh    = "corfav",       -- T1 vehicle scout (Rascal): the scout wing's ground posts
         fighter_t1   = "corveng",   fighter_t2 = "corvamp",
         bomber_t1    = "corshad",   bomber_t2  = "corhurc",
         stunner      = "corbw",        -- cheap air raider that stuns (Shuriken)
