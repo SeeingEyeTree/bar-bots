@@ -34,6 +34,7 @@ end
 
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")   -- unit roles per faction (C4)
 local CHN = VFS.Include("LuaUI/Widgets/bar_framework/spine_chain.lua")   -- GRID.CHAIN: standing nanos, nearest-first order, lift picks
+local FIRST = VFS.Include("LuaUI/Widgets/bar_framework/spine_first_labs.lua")   -- FIRST_LABS / FIRST_VP: the lab the spine must place first
 local BT = VFS.Include("LuaUI/Widgets/bar_framework/build_tree.lua")   -- the build tree (C1): who can build what
 local SG, BPR                                                           -- GRID (the forward spine): its lattice, and HIGH builder priority
 do
@@ -1738,20 +1739,7 @@ local function GridFreeSlot(name)
             if not keepFree then list[#list + 1] = { s = s, d = Dist2(s.wx, s.wz, px, pz) } end
         end
     end
-    -- FIRST_LABS: a first lab goes in the block with the most standing spine nanos in reach (a slot in a bare block was skipped after 23 s)
-    if S.firstLabsForcing and tier == "t1" then
-        local R2 = NanoReach() ^ 2
-        for _, e in ipairs(list) do
-            local n = 0
-            for uid in pairs(S.nanos) do
-                if Alive(uid) and not Spring.GetUnitIsBeingBuilt(uid) then
-                    local x, _, z = Spring.GetUnitPosition(uid)
-                    if x and Dist2(x, z, e.s.wx, e.s.wz) <= R2 then n = n + 1 end
-                end
-            end
-            e.d = e.d - n * 1e12
-        end
-    end
+    if S.firstLabsForcing and tier == "t1" then FIRST.PreferSlots(S, list, NanoReach(), Alive) end   -- FIRST_LABS: the slot with the most nanos in reach
     table.sort(list, function(a, b) if a.d ~= b.d then return a.d < b.d end; return a.s.id < b.s.id end)
     local G0 = GCfg()
     local ud0 = UnitDefNames[name]
@@ -2546,58 +2534,17 @@ local function PlanLabs()
     -- REQUIRED_MAX (nil = no cap; 2026-11-25, CORE_v5_MAMMOTH): a lab planned only for a request is at most this many (the Mammoth's 65k build
     -- time made the REQUIRED_SHARE's spend ask for a second 2600-metal T2 bot lab for 6 Mammoths)
     if K.REQUIRED_MAX then for name in pairs(reqOnly) do if need[name] then need[name] = math.min(need[name], K.REQUIRED_MAX) end end end
-    -- FIRST_VP: until that many labs stand (or are building), the missing ones are vehicle plants, whatever the comp says
-    local forcedVp, forcedNeed = false, 0
-    local forcedName = K.FIRST_VP_NAME
+    -- the lab the spine must place first, whatever the comp says (FIRST_LABS / FIRST_VP: bar_framework/spine_first_labs.lua)
     local FL = GCfg() and GCfg().FIRST_LABS
-    if type(FL) == "table" and #FL > 0 then
-        -- FIRST_LABS (package A): the spine's OWN slot labs (building or standing) in the order they were started; the adopted line labs do not count
-        -- (counted when they STAND: a placed second plant let the required air lab in, which then stood first)
-        local own = 0
-        for _, slot in ipairs(S.slots) do
-            if (slot.state == "lab" or slot.state == "clear") and slot.labName and not slot.off then own = own + 1 end
-        end
-        S.firstLabsOwn = math.max(S.firstLabsOwn or 0, own)        -- (never counts back down: a lab lost later is the plan's business)
-        local k = S.firstLabsOwn
-        if k < #FL and UnitDefNames[FL[k + 1]] then
-            forcedName = FL[k + 1]
-            local vp = forcedName
-            forcedNeed = (have[vp] or 0) + (building[vp] or 0) + 1
-            need[vp] = math.max(need[vp] or 0, forcedNeed)
-            plan[vp] = plan[vp] or 1
-            if not tab[vp] then tab[vp] = { name = vp, defID = UnitDefNames[vp].id, cost = UnitDefNames[vp].metalCost or 0, units = {} } end
-            forcedVp = true
-        elseif k >= #FL and not S.firstLabsDone then
-            S.firstLabsDone = S.frame
-            Log("first labs: all %d stand (%s)", #FL, table.concat(FL, ", "))
-        end
-    elseif (K.FIRST_VP or 0) > 0 and S.frame < K.EARLY_CONS_UNTIL then
-        -- labs that physically stand or are being placed (Standing() also counts the expected vehicle plant until EXPECT_UNTIL, even after it
-        -- stands, which would count it twice); the expected plant counts only while no vehicle plant has been adopted yet
-        local vp = K.FIRST_VP_NAME
-        local total, haveVp = 0, 0
-        for uid, L in pairs(S.labs) do
-            if Alive(uid) and not L.leaving then
-                total = total + 1
-                if L.name == vp then haveVp = haveVp + 1 end
-            end
-        end
-        for _, slot in ipairs(S.slots) do
-            if slot.state == "build" then
-                total = total + 1
-                if slot.labName == vp then haveVp = haveVp + 1 end
-            end
-        end
-        if haveVp == 0 and (S.expect[vp] or 0) > 0 then total = total + 1; haveVp = 1 end
-        if total < K.FIRST_VP and UnitDefNames[vp] then
-            forcedNeed = (have[vp] or 0) + (building[vp] or 0) + (K.FIRST_VP - total)
-            need[vp] = math.max(need[vp] or 0, forcedNeed)
-            plan[vp] = plan[vp] or 1
-            if not tab[vp] then tab[vp] = { name = vp, defID = UnitDefNames[vp].id, cost = UnitDefNames[vp].metalCost or 0, units = {} } end
-            forcedVp = true
-        end
+    local forcedName, forcedNeed, firstList = FIRST.Forced(S, K, FL, have, building, Alive, Log)
+    local forcedVp = forcedName ~= nil
+    if forcedVp then
+        local vp = forcedName
+        need[vp] = math.max(need[vp] or 0, forcedNeed)
+        plan[vp] = plan[vp] or 1
+        if not tab[vp] then tab[vp] = { name = vp, defID = UnitDefNames[vp].id, cost = UnitDefNames[vp].metalCost or 0, units = {} } end
     end
-    S.firstLabsForcing = forcedVp and type(FL) == "table" or nil
+    S.firstLabsForcing = (forcedVp and firstList) or nil
     -- slots are limited: keep the labs with the most comp share first when there are more wanted than places
     local order = {}
     for name in pairs(need) do order[#order + 1] = name end
@@ -2756,23 +2703,8 @@ local function PlanLabs()
         if forcedVp and name ~= forcedName then missing = 0 end
         -- FIRST_VP: the forced plant waits until FIRST_LAB_NANOS spine nanos stand (nanos before the lab), and skips the nano-use gate below
         local forcedHere = forcedVp and name == forcedName
-        -- FIRST_LABS: one first lab at a time (the one con and the bank go to it; four plants started together took 30-60 s each)
-        if forcedHere and type(FL) == "table" and missing > 0 then
-            local inBuild = false
-            for _, sl in ipairs(S.slots) do if sl.state == "build" and not sl.off then inBuild = true; break end end
-            missing = inBuild and 0 or 1
-        end
-        if forcedHere and missing > 0 then
-            local built = 0
-            for uid in pairs(S.nanos) do if Alive(uid) and not Spring.GetUnitIsBeingBuilt(uid) then built = built + 1 end end
-            if built < (K.FIRST_LAB_NANOS or 0) then
-                if S.frame - (S.firstVpLogF or -1e9) >= 900 then
-                    S.firstVpLogF = S.frame
-                    Log("first vehicle plant waits for nanos: %d of %d stand", built, K.FIRST_LAB_NANOS)
-                end
-                missing = 0
-            end
-        end
+        if forcedHere and firstList and missing > 0 then missing = FIRST.OneInBuild(S) and 0 or 1 end   -- FIRST_LABS: one at a time
+        if forcedHere and missing > 0 and not FIRST.NanosReady(S, K, Alive, Log) then missing = 0 end
         -- LAB_MIN_NANOS: nanos before labs -- a new spine lab waits until LAB_MIN_NANOS nanos stand for each lab (placed ones + this one)
         if (K.LAB_MIN_NANOS or 0) > 0 and missing > 0 then
             local built, placed = 0, 0
@@ -2816,28 +2748,7 @@ local function PlanLabs()
             missing = missing - 1
         end
     end
-    -- FIRST_LABS: what the next first lab waits for, every 15 s while one is missing (so "waits forever" shows)
-    if forcedVp and type(FL) == "table" and S.frame - (S.firstLabsLogF or -1e9) >= 450 then
-        S.firstLabsLogF = S.frame
-        local what = nil
-        for _, slot in ipairs(S.slots) do
-            if slot.state == "build" and slot.labName == forcedName and not slot.off then
-                local nb = 0
-                for _, b in ipairs((slot.ses and slot.ses.state.builders) or {}) do if Alive(b) then nb = nb + 1 end end
-                what = string.format("building in slot %d, %d con(s) on it", slot.id, nb)
-            end
-        end
-        if not what then
-            local built = 0
-            for uid in pairs(S.nanos) do if Alive(uid) and not Spring.GetUnitIsBeingBuilt(uid) then built = built + 1 end end
-            local free = 0
-            for _, sl in ipairs(S.slots) do if sl.state == "free" and not sl.off then free = free + 1 end end
-            local cons = 0
-            for uid in pairs(S.cons) do if Alive(uid) then cons = cons + 1 end end
-            what = string.format("waits: %d spine nanos stand, %d free slots, %d spine cons", built, free, cons)
-        end
-        Log("first labs: %d of %d stand; next %s %s", S.firstLabsOwn or 0, #FL, forcedName, what)
-    end
+    if forcedVp and firstList then FIRST.LogWait(S, FL, forcedName, Alive, Log) end   -- what the next first lab waits for, every 15 s
 end
 
 -- ── Nano control ─────────────────────────────────────────────────────────────
@@ -3495,9 +3406,7 @@ local function GridGrow()
     -- FIRST_LABS: while the first labs go up, the next block opens as soon as every main block's lab slot has its lab started (no grow gap, no
     -- wait for the block's last nanos: the con left them for the lab) -- the con goes on to its nanos, chained to the standing ones
     if S.firstLabsForcing and #S.blocks > 0 and S.frame - (S.growF or -1e9) >= 90 then
-        local freeT1 = false
-        for _, sl in ipairs(S.slots) do if sl.kind == "t1" and not sl.off and sl.state == "free" then freeT1 = true; break end end
-        if not freeT1 then
+        if FIRST.NoFreeT1Slot(S) then
             S.growF = S.frame
             local b = OpenBlock()
             if b then Log("grid: block %d opened (first labs: every block's lab is started)", b.index) end
@@ -3557,11 +3466,7 @@ function M.Start(frame, opts)
 end
 
 -- FIRST_LABS: true once the spine's first labs stand (or when the option is off) -- the host holds its other early labs until then
-function M.FirstLabsDone()
-    local G = GCfg and GCfg()
-    if not (G and type(G.FIRST_LABS) == "table" and #G.FIRST_LABS > 0) then return true end
-    return S ~= nil and S.firstLabsDone ~= nil
-end
+function M.FirstLabsDone() return FIRST.Done(S, GCfg and GCfg()) end
 
 function M.OpenFirst()
     if not S or not S.started or #S.blocks > 0 then return false end
