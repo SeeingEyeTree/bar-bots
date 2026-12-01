@@ -19,6 +19,8 @@ local MASS = VFS.Include("LuaUI/Widgets/bar_framework/needs/mass.lua")
 
 local M = {}
 M.CFG = {
+    HEAVY         = true,       -- false: no heavy-push class (CORE_v5_NEEDS: v5's lab PUSH want builds the Pounders for heavy_push)
+    BOMB          = true,       -- false: no bombing-run class (no bombers, no escort bank; CORE_v5_NEEDS 2026-11-30: one part at a time)
     HEAVY_N       = 100,
     HEAVY_FLOOR   = 0.1,        -- at its target the heavy push still replaces losses (this share of HEAVY_N solved for)
     WAVE_MIN      = { 60, 30 }, -- bombers in a wave, T1 (Whirlwinds) / T2 (Hailstorms) ...
@@ -131,7 +133,9 @@ function M.Step(c)
         if tags.t1_spam then hw = hw * C.BIAS.t1_spam end
         local pt = c.pushTrade
         if pt and (pt.killed or 0) + (pt.lost or 0) >= C.TRADE_MIN then hw = hw * Clamp((pt.killed or 0) / math.max(1, pt.lost or 0), C.W_MIN, C.W_MAX) end
-        classes[#classes + 1] = { key = "heavy", w = hw, req = FillCost(hrows, Dh, c.LabCost) / B, rows = hrows, D = Dh, alive = hAlive }
+        if C.HEAVY ~= false then
+            classes[#classes + 1] = { key = "heavy", w = hw, req = FillCost(hrows, Dh, c.LabCost) / B, rows = hrows, D = Dh, alive = hAlive }
+        end
 
         -- the bombing run: the escort, then the bank; a wave's result decides the next
         local bs = S.bomb
@@ -176,7 +180,7 @@ function M.Step(c)
         if bs.state == "build" and brow then
             if not bs.W then
                 bs.W = math.max(C.WAVE_MIN[bs.tier] or 30, math.ceil(C.WAVE_INCOME_S * S.incSm / math.max(1, brow.cost)))
-                Spring.Echo(string.format("[NEED] %s bombing run: a T%d wave of %d %s (by income %.0f, smoothed)", Clock(frame), bs.tier, bs.W, UnitDefs[brow.defID].name, S.incSm))
+                if C.BOMB ~= false then Spring.Echo(string.format("[NEED] %s bombing run: a T%d wave of %d %s (by income %.0f, smoothed)", Clock(frame), bs.tier, bs.W, UnitDefs[brow.defID].name, S.incSm)) end
             end
             local g = c.goal or {}
             local escort = math.max(0, C.AIR_RATIO * (g.enemyFighters or 0) - (g.ourFighters or 0))
@@ -187,8 +191,10 @@ function M.Step(c)
             if tags.heavy_aa then bw = bw * C.BIAS.heavy_aa end
             if tags.heavy_army then bw = bw * C.BIAS.heavy_army end
             if bs.lastRatio then bw = bw * Clamp(bs.lastRatio, C.W_MIN, C.W_MAX) end
-            classes[#classes + 1] = { key = "bomb", w = bw, req = need / B, escort = escort, bomberVal = math.max(0, bs.W - have) * brow.cost,
-                                      brow = brow, have = have }
+            if C.BOMB ~= false then
+                classes[#classes + 1] = { key = "bomb", w = bw, req = need / B, escort = escort, bomberVal = math.max(0, bs.W - have) * brow.cost,
+                                          brow = brow, have = have }
+            end
         end
     end
     -- dragons: the ladder's end (a float before it moves the ladder instead, above)

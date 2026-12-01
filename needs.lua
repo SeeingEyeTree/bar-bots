@@ -46,7 +46,6 @@ M.CFG = {
     FIGHTERS        = true,
     FIGHTER_RATIO   = 1.5,     -- fighters worth this x the enemy's (the goal system's AIR_RATIO rule)
     FIGHTER_MAX_FRAC = 0.5,
-    BOMBERS         = true,
     BOMB_FROM_INCOME = 300,    -- (the old t1_air ramp node: income >= 300)
     BOMBER_MAX_FRAC = 0.6,
     BOMB_FILL_S     = 45,      -- the wave is sized to be built in this long (game 2 vs CORE_T1G, 2026-11-27: sized over the 120 s mass horizon at 2k m/s it
@@ -55,7 +54,8 @@ M.CFG = {
     HEAVY_FRONT     = nil,     -- 0..1 (2026-11-27, user: "build heavy units/labs at the edge of the spine so there is less travel time"): heavy units are picked
                                -- only in this share of the spine labs that can build them, the ones nearest the enemy (nil = anywhere)
     PORTFOLIO       = nil,     -- needs/portfolio.lua's options (HEAVY_N, WAVE_MIN, WAVE_INCOME_S, BIAS, ...): the flow of army spending
-    GUARD           = true,    -- needs/guard.lua: guard:<block> anchors, guard_air, eco:<threat> (from area_defence's threat list)
+    GUARD           = true,    -- needs/guard.lua: guard:<block> anchors, guard_air, eco:<threat> (from area_defence's threat list); a table = its
+                               -- CFG keys (ECO = false: no eco guards) + AIR = false (no guard_air), like macro_runtime GUARDS' guard_runner
     URGENT          = true,    -- needs/urgent.lua: HIGH builder priority on the labs + nanos building a deadline need (the user's overdraw)
     PLAN            = nil,     -- the doctrine stance's plan fields (army = "raid", raid_groups, batch, bomb_bank, ...): the bot's config
     LOG_EVERY       = 900,
@@ -89,6 +89,7 @@ end
 
 -- ── the registry (needs from other modules) ─────────────────────────────────
 function M.Set(key, spec)
+    if spec.kind == "air" and type(M.CFG.GUARD) == "table" and M.CFG.GUARD.AIR == false then return end   -- (GUARD = { AIR = false }: no guard_air)
     local n = S.needs[key]
     if not n then
         n = { key = key, since = S.frame }
@@ -274,6 +275,10 @@ function M.Tick(frame, state, strat)
     for _, s in pairs(shares) do sum = sum + s end
     for _, u in ipairs(st.units) do u.share = sum > 0 and (shares[u.defID] or 0) / sum or 0 end
     if C.GUARD then
+        if type(C.GUARD) == "table" and not S.guardCfg then
+            S.guardCfg = true
+            for k, v in pairs(C.GUARD) do if k ~= "AIR" then GU.CFG[k] = v end end
+        end
         local ok, err = pcall(GU.Step, frame, M, strat.slotSpine, CAT, WG and WG.MetalBot)
         if not ok and frame - (S.guardErrF or -1e9) > 900 then S.guardErrF = frame; Spring.Echo("[NEED] guard step failed: " .. tostring(err)) end
     end
