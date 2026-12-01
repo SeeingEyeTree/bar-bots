@@ -337,8 +337,6 @@ LT.CFG = {
     LANE_AIR_LAB_INCOME = 0,           -- no lab under this metal income (m/s) ...
     LANE_AIR_LAB_FRAME = 0,            -- ... nor before this frame
     LANE_CON_TO_SPINE = 0,             -- up to this many line cons that finished their lane join the spine when one of its jobs waits for a con they can be
-    LINE_DONE         = false,         -- "pool" (2026-11-29): a line con whose lane is done goes to the broker's free ground cons (no HELP_LANES guard); the
-                                       -- spine (no LANE_CON_TO_SPINE cap) and the nano-column jobs (NC_GROUND) take them; [LAL] pool rows
     LANE_AIR_LAB_LABS = nil,           -- { { role = "lab_t1_air" | "lab_t2_bot" | ..., income = m/s }, ... }: the n-th lab (nil = all T1 air labs)
     SCOUT_LAB_HIGH    = true,          -- the labs and their nanos on HIGH builder priority (BAR GameCMD.PRIORITY): every builder but the commander is low,
                                        -- so in a metal stall the lab got nothing (eco_sim 2026-10-30: one Finch took 3 min); a scout is 51 metal
@@ -454,15 +452,9 @@ LT.CFG = {
     NC_RECLAIM_BATCH  = 20,            -- ... at most this many started per look (every 10 s)
     NC_LOG_EVERY      = 1800,          -- [NC] status row
     NC_MAP_EVERY      = 5 * 60 * 30,   -- [NC] map dump (false = off)
-    -- package B (2026-11-29, knowledge/bots/nanocols_chain_ground_2026-11-29.md); all off by default
-    NC_CHAIN          = false,         -- { HELP = 4, HANDOFF = 0.05, WAIT = true }: a nano row's nanos nearest-first to a standing nano; nanos in reach
-                                       -- help a block nano frame from the start (PRIO.FOCUS, parked ones too); a front whose next row no standing nano
-                                       -- reaches waits while another front can chain (WAIT); nano rows hand off at HANDOFF
-    NC_GROUND         = false,         -- { AIR_NO_GROUND = true, LIFT_R = 1500, FAIL_AIR = 2 }: the block's T1 nano / build jobs prefer ground cons; an air
-                                       -- con only at T2, for a walled-off front (FAIL_AIR ground sessions on it failed) or while no ground con is ours
-                                       -- (AIR_NO_GROUND); a ground con further than LIFT_R is flown (WG.AirLift); step-back item order
+    -- 2026-11-29 (knowledge/bots/nanocols_chain_ground_2026-11-29.md; NC_CHAIN / NC_GROUND / LINE_DONE from the same package were removed 2026-11-30: off in every live bot)
     NC_KEEP_OFF_SPINE = false,         -- rows checked live against the spine lattice (no cached "no"); nc.extent from the columns actually built
-    NC_MEASURE        = false,         -- [NCM] row each minute: chain / ground / line-pool / extent measures (reads only)
+    NC_MEASURE        = false,         -- [NCM] row each minute (nano_cols/measure.lua; reads only)
 }
 
 local HALF_GRID = 240
@@ -491,7 +483,7 @@ local X = { LT = LT, CB = CB, BC = BC, CH = CH, Clock = Clock, Key = Key, jobs =
 setmetatable(X, { __index = function(_, k) error("line_transition: X." .. tostring(k) .. " read before a module exported it (install order)", 2) end })
 for _, name in ipairs({ "con_orders", "grid_recovery", "grid_core", "grid_interrupts", "grid_helpers", "grid_retrofit",
                         "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "spam_lab", "scout_lab", "lane_air_lab", "radar_ring", "line_decoy", "spine_cons",
-                        "nano_cols/nanos", "nano_cols/ferry", "nano_cols/plan", "nano_cols/fronts", "nano_cols/crews", "nano_cols/recovery" }) do
+                        "nano_cols/nanos", "nano_cols/measure", "nano_cols/ferry", "nano_cols/plan", "nano_cols/fronts", "nano_cols/crews", "nano_cols/recovery" }) do
     VFS.Include(INC .. name .. ".lua").Install(X)
 end
 local JOB_ORDER = { "silo", "consolidate", "retrofit", "lab2", "linenano", "nanocrew", "grid", "fusionhelp", "gridhelp", "spine", "spinet3",
@@ -585,11 +577,6 @@ function LT.New(o)
         end
     end
     T.lineBox = { x0 = math.min(unpack(xs)), x1 = math.max(unpack(xs)), z0 = math.min(unpack(zs)), z1 = math.max(unpack(zs)) }
-    -- LINE_DONE = "pool": the line crew hands a con whose lane is done to the broker's free ground cons (lane_air_lab.lua)
-    if T.CFG.LINE_DONE == "pool" and o.LC and o.crew then
-        o.LC.LINE_DONE = "pool"
-        o.crew.onLineFree = function(id) return X.LineConFree(T, id) end
-    end
     return T
 end
 

@@ -40,7 +40,6 @@ M.PRIO = {
     ENERGY       = 0.5,   -- energy is stalling: nanos in reach of a fusion job guard its builder (line_transition ENERGY_PRIORITY)
     WIND_RECLAIM = 1,
     DECOM        = 1.2,   -- one of our own units area_defence no longer wants (a surplus wall Pounder) stands next to the nano: reclaim it (home_defence.lua)
-    CHAIN        = 1.4,   -- nano-column block, NC_CHAIN: nanos in reach of a new nano frame of the block (nano_cols/nanos.lua ChainHelp): a nano multiplies build power
     FOCUS        = 1.5,   -- nano-column block: nanos in reach of an eco frame of the type the economy needs (line_transition/nano_cols/nanos.lua)
     HANDOFF      = 2,
     LIFT         = -1,    -- a nano picked up / carried by the metal sink's air lift (sink_lift.lua): held (parked) so nothing orders it in the air
