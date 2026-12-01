@@ -33,6 +33,7 @@ do
 end
 
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")   -- unit roles per faction (C4)
+local CHN = VFS.Include("LuaUI/Widgets/bar_framework/spine_chain.lua")   -- GRID.CHAIN: standing nanos, nearest-first order, lift picks
 local BT = VFS.Include("LuaUI/Widgets/bar_framework/build_tree.lua")   -- the build tree (C1): who can build what
 local SG, BPR                                                           -- GRID (the forward spine): its lattice, and HIGH builder priority
 do
@@ -1214,20 +1215,9 @@ end
 -- GRID, at the first block: move the lattice's origin (at most ANCHOR_R) so that the first block stands within NANO_HELP_R of a nano the line
 -- already has -- those nanos build it with the con (user 2026-11-23, game 1: the first spine nano was out of the line nanos' reach and built very
 -- slowly).  The line's nanos are our standing cornanotc that are not the spine's.
--- CHAIN: standing nanos (any: the line's, the vehicle labs', the spine's), as { x, z } points
-local function StandingNanoPts()
-    local nd = UnitDefNames.cornanotc
-    local pts = {}
-    if not nd then return pts end
-    for _, uid in ipairs(Spring.GetTeamUnits(Spring.GetMyTeamID()) or {}) do
-        if Spring.GetUnitDefID(uid) == nd.id and not Spring.GetUnitIsBeingBuilt(uid) then
-            local x, _, z = Spring.GetUnitPosition(uid)
-            if x then pts[#pts + 1] = { x, z, uid = uid } end
-        end
-    end
-    return pts
-end
-local function NanoReach() local nd = UnitDefNames.cornanotc; return ((nd and nd.buildDistance) or 400) - 16 end
+-- CHAIN: standing nanos (any: the line's, the vehicle labs', the spine's) and the nano's reach (bar_framework/spine_chain.lua)
+local function StandingNanoPts() return CHN.Standing(Spring.GetMyTeamID()) end
+local NanoReach = CHN.Reach
 
 -- CHAIN: the block's 4 nano spots (world), as GridCellOK tests them
 local function BlockNanoSpots(L, x, z)
@@ -1413,29 +1403,7 @@ local function OpenBlock(L)
     -- CHAIN: the nanos go up nearest-first to the standing build power (greedy: each next spot is the one nearest a standing nano or a spot
     -- already chosen), so every nano after the first is in reach of one that stands; the placer's opening runs in queue order
     local chainD
-    if G and G.CHAIN then
-        local pts = StandingNanoPts()
-        local nanos, rest = {}, {}
-        for _, it in ipairs(ses.state.queue) do if it.cls == "nano" then nanos[#nanos + 1] = it else rest[#rest + 1] = it end end
-        local order = {}
-        while #nanos > 0 do
-            local bk, bd
-            for k, it in ipairs(nanos) do
-                local d
-                for _, p in ipairs(pts) do local e = Dist2(it.wx, it.wz, p[1], p[2]); if not d or e < d then d = e end end
-                for _, o in ipairs(order) do local e = Dist2(it.wx, it.wz, o.wx, o.wz); if not d or e < d then d = e end end
-                d = d or 0
-                if not bd or d < bd then bk, bd = k, d end
-            end
-            local it = table.remove(nanos, bk)
-            if #order == 0 then chainD = (#pts > 0) and math.sqrt(bd) or nil end
-            order[#order + 1] = it
-        end
-        local q = ses.state.queue
-        for k = #q, 1, -1 do q[k] = nil end
-        for _, it in ipairs(order) do q[#q + 1] = it end
-        for _, it in ipairs(rest) do q[#q + 1] = it end
-    end
+    if G and G.CHAIN then chainD = CHN.OrderQueue(ses.state.queue, StandingNanoPts()) end
     -- the first CORE_NANOS (nearest the labs) are built at once, the rest wait to be released
     local n = 0
     for _, it in ipairs(ses.state.queue) do
@@ -1488,20 +1456,9 @@ local function OpenBlock(L)
             local R = NanoReach()
             Log("grid: block #%d chain: first nano %s from standing build power (reach %d)", block.index, chainD and string.format("%.0f", chainD) or "-", R)
             if (not chainD or chainD > R) and (G.CHAIN_LIFT or 0) > 0 then
-                local pool = {}
-                for _, p in ipairs(StandingNanoPts()) do
-                    local N = S.nanos[p.uid]
-                    if not (S.env.LiftBusy and S.env.LiftBusy(p.uid)) and not (N and N.adopted) then
-                        local d = Dist2(p[1], p[2], ax, az)
-                        pool[#pool + 1] = { uid = p.uid, d = d, own = N and 0 or 1 }
-                    end
-                end
-                -- own spine nanos first, the rearmost of them; then the others, nearest first
-                table.sort(pool, function(a, b)
-                    if a.own ~= b.own then return a.own < b.own end
-                    if a.own == 0 then if a.d ~= b.d then return a.d > b.d end else if a.d ~= b.d then return a.d < b.d end end
-                    return a.uid < b.uid
-                end)
+                -- own spine nanos first, the rearmost of them; then the others, nearest first (an adopted or lifting nano stays)
+                local pool = CHN.LiftPool(StandingNanoPts(), function(uid) return S.nanos[uid] ~= nil end,
+                    function(uid) local N = S.nanos[uid]; return (S.env.LiftBusy and S.env.LiftBusy(uid)) or (N ~= nil and N.adopted) end, ax, az)
                 local sent = 0
                 for k = 1, math.min(G.CHAIN_LIFT, #pool) do
                     local side = (k % 2 == 1) and 1 or -1
