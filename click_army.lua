@@ -487,6 +487,9 @@ local CFG = {
     --   REACT_DIST (2026-11-24, same games: from 6-7k away every target's "defence in time" was the whole enemy army -- 20-100k -- so nothing was
     --     ever soft and the groups only massed): the defenders' window is the time the group needs for its last REACT_DIST to the target (the run
     --     in from beside it, when they see it) + KILL_S, not its whole trip.  nil = the whole trip (as before).
+    -- PUSH_AVOID (2026-11-30, user: "give the raids a little bit of a negative score for targets near the heavy push"): a target within R of a
+    -- heavy_push squad or of what it goes at (WG.MetalBot.push.pts) scores x W -- the raids hit other places, the push draws the defence.  nil = off.
+    PUSH_AVOID         = nil,   -- { R = 1500, W = 0.5 }
     TIME_DEF           = nil,   -- true: ENGAGE commits only on static build power / labs / the commander, or mobile builders at a lab (see BPNear)
 }
 M.CFG = CFG
@@ -608,7 +611,7 @@ for _, f in ipairs({
     "group #%d focus fire: %d of %d core unit(s) on %d enemies in reach",
 }) do FOLD[f] = true end
 
-M.NIL_OPTIONS = { "GROUP_SCOUT", "JOIN_SAFE", "WAVE_OVER_MAX", "TIME_DEF", "MAX_WAIT_JOIN_R", "LAUNCH_MAX_WAIT_MIN_AV", "FLANK_DIVE", "LAUNCH_MAX_WAIT_S", "FOCUS_AIR", "RETREAT_AWAY", "EVADE_ALLY", "STATIC_W", "FOCUS_FIRE", "SLOW_MEMORY", "HURT_STAY_DEEP", "EARLY_LAUNCH", "LAUNCH_RATIO_EARLY", "LAUNCH_PROD_S", "SIDE_R", "LEG_LEAD", "FIGHTER_IDLE_FRAC", "SCREEN_SKIP" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
+M.NIL_OPTIONS = { "PUSH_AVOID", "GROUP_SCOUT", "JOIN_SAFE", "WAVE_OVER_MAX", "TIME_DEF", "MAX_WAIT_JOIN_R", "LAUNCH_MAX_WAIT_MIN_AV", "FLANK_DIVE", "LAUNCH_MAX_WAIT_S", "FOCUS_AIR", "RETREAT_AWAY", "EVADE_ALLY", "STATIC_W", "FOCUS_FIRE", "SLOW_MEMORY", "HURT_STAY_DEEP", "EARLY_LAUNCH", "LAUNCH_RATIO_EARLY", "LAUNCH_PROD_S", "SIDE_R", "LEG_LEAD", "FIGHTER_IDLE_FRAC", "SCREEN_SKIP" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
 function M.Init(o)
     if M.prof and M.profFn and M.ProfWrap then M.ProfWrap() end      -- (profiling with "fn" only: the "ca/fn/..." timers)
     MM, UQ, EI, ARMY = o.MM, o.UQ, o.EI, o.ARMY
@@ -1142,6 +1145,21 @@ local function Heapify(h)
     end
 end
 -- the target on the group's side farthest from the enemy's labs (they reinforce from there), weighted by value
+-- PUSH_AVOID: the factor for a target at (x, z) -- W when a heavy_push squad or its target is within R, else 1
+function M.PushAvoid(frame, x, z)    -- (a module field, not a local: the main chunk is at Lua 5.1's 200-local limit)
+    local P = CFG.PUSH_AVOID
+    if not P then return 1 end
+    local mb = WG and WG.MetalBot
+    local pp = mb and mb.push
+    if not (pp and pp.pts and frame - (pp.ptsF or -1e9) <= 300) then return 1 end
+    if pp.nearCmd then return 1 end        -- (heavy_push CMD_NEAR_R: the push is at the commander -- the raids go in and kill it)
+    local r2 = (P.R or 1500) ^ 2
+    for _, p in ipairs(pp.pts) do
+        if (p.x - x) ^ 2 + (p.z - z) ^ 2 <= r2 then return P.W or 0.5 end
+    end
+    return 1
+end
+
 local function FlankTarget(frame, g, groupValue)
     local F = CFG.FLANK_DIVE
     local T = CFG.TIME_DEF
@@ -1164,6 +1182,7 @@ local function FlankTarget(frame, g, groupValue)
         if not cd then break end
         local t, s = cd.t, cd.s
         if bsAny and s <= bsAny and bs and s <= bs then break end
+        s = s * M.PushAvoid(frame, t.x, t.z)                              -- (PUSH_AVOID: <= 1, so the heap's upper bound still holds)
         if nEval >= maxEval and bsAny then break end                     -- (the MAX_EVAL most valuable are enough)
         if not (bsAny and s <= bsAny and (not cd.side or (bs and s <= bs))) then
             nEval = nEval + 1
@@ -1211,6 +1230,7 @@ local function PickTarget(frame, g, groupValue)
       if not focus or Dist(t.x, t.z, focus.x, focus.z) <= (focus.r or 1200) then      -- goal focus: only targets in its area
         local score = DamageValue(t) / (1 + Dist(g.cx, g.cz, t.x, t.z) / scale)
         if t.mobile then score = score * CFG.MOBILE_FACTOR end
+        if not g.slow then score = score * M.PushAvoid(frame, t.x, t.z) end     -- PUSH_AVOID
         if g.avoid and g.avoid[t.uid] and frame < g.avoid[t.uid] then score = score * 0.02 end      -- SURVIVE: a target the group just evaded from
         if divert and not g.slow then                                  -- PROXY_DIVERT: raid the far side from the proxy spot
             score = score * math.max(0.2, math.min(2.0, Dist(t.x, t.z, divert.x, divert.z) / CFG.PROXY_DIVERT_R))

@@ -113,6 +113,8 @@ function M.Init(o)
     for k, v in pairs(o.cfg or {}) do M.CFG[k] = v end
     state, wreckBusy, friendBusy, stats, lastLog = {}, {}, {}, { switches = 0 }, -1e9
     demand = { want = 0, reclaim = 0, repair = 0, bots = 0 }
+    healPrev, healedSeen = {}, {}
+    healed = { hp = 0, metal = 0, pushHp = 0, pushMetal = 0, units = 0 }
     wrecks, wreckByID, patients, patientFor, patientBot = {}, {}, {}, {}, {}
     M.groupsFn, M.stageFn = o.groups, o.stage
     M.ResetJobs()
@@ -238,6 +240,8 @@ end
 -- no known enemy unit within ENEMY_CLEAR of (x, z)
 local function Clear(x, z) return GridNear(enemyGrid, x, z, Cfg("ENEMY_CLEAR")) == nil end
 M.Clear = function(x, z) return Clear(x, z) end
+-- (2026-11-30, heavy_push REZ: its bots may work closer to the enemy -- 250, user) no known ground-hitting enemy within r of (x, z), this pass's grid
+M.ClearR = function(x, z, r) return GridNear(enemyGrid, x, z, r) == nil end
 
 -- may a rez bot work at (x, z)?  our half, or near our army -- and clear of the enemy
 local function Allowed(x, z)
@@ -247,10 +251,13 @@ local function Allowed(x, z)
     return GridNear(armyGrid, x, z, Cfg("ARMY_REACH")) ~= nil
 end
 
+local allWrecks = {}       -- this pass: every wreck seen (RC.Wrecks), before the zone filter (heavy_push REZ reads it: no second feature walk)
+function M.AllWrecks() return allWrecks end
 local function BuildWrecks()
     wrecks, wreckByID = {}, {}
     local total = 0
-    for _, w in ipairs(RC.Wrecks and RC.Wrecks(Cfg("RECLAIM_MIN")) or {}) do
+    allWrecks = RC.Wrecks and RC.Wrecks(Cfg("RECLAIM_MIN")) or {}
+    for _, w in ipairs(allWrecks) do
         if Allowed(w.x, w.z) then
             wrecks[#wrecks + 1], wreckByID[w.fid] = w, w
             total = total + w.metal
@@ -259,7 +266,12 @@ local function BuildWrecks()
     return total
 end
 
+-- (2026-11-30, user: "some are trying to reclaim the wrecks that others are rezzing") wrecks another owner's bots are working (heavy_push REZ):
+-- the wreck job never picks, queues or keeps one -- a reclaim would eat the unit being resurrected
+local foreign = {}
+function M.SetForeign(set) foreign = set or {} end
 local function Room(fid)
+    if foreign[fid] then return false end
     local w = wreckByID[fid]
     if not w then return false end
     return (wreckBusy[fid] or 0) < math.max(1, math.ceil(w.metal / Cfg("SHARE_METAL")))
@@ -327,7 +339,7 @@ local WRECK = {
     end,
     valid = function(bot, st)
         local fid = st.target.fid
-        if not WreckAlive(fid) then return false end
+        if not WreckAlive(fid) or foreign[fid] then return false end
         local fx, fz = FeatureXZ(fid)
         if fx and not Clear(fx, fz) then return false end                   -- an enemy came within ENEMY_CLEAR of it
         return true
@@ -713,6 +725,48 @@ local function Decide(bot, frame)
     return nil
 end
 
+-- ── HEALED (2026-11-30, user: "Make a stat to track how much hp the rez bots have healed") ──────────────
+-- No engine callin reports repair, so each pass reads every rez bot's current order: a REPAIR on a finished unit within its build range (+60)
+-- marks that unit as being repaired.  A unit repaired in range on two passes in a row adds its hp gain between them.  Counted once per unit
+-- however many bots work it; a nano / con repairing the same unit, or the unit's own regeneration, is in the number too (small: regen is slow
+-- and our cons rarely repair at the front).  hp and metal-equivalent (hp / maxHp x metal cost), all rez bots and the heavy push's ("push" job).
+local healPrev = {}           -- [unit] = hp at the last pass while repaired in range
+local healed = { hp = 0, metal = 0, pushHp = 0, pushMetal = 0, units = 0 }
+local healedSeen = {}         -- [unit] = true once it has gained hp from us (healed.units = how many)
+local function HealTick(bots)
+    if not Spring.GetUnitCurrentCommand then return end
+    local mu = MaxUnits()
+    local cur = {}
+    for _, bot in ipairs(bots) do
+        local id, _, _, tgt = Spring.GetUnitCurrentCommand(bot.uid, 1)
+        if id == CMD_REPAIR and tgt and tgt < mu and Spring.GetUnitDefID(tgt) and not Spring.GetUnitIsBeingBuilt(tgt) then
+            local tx, _, tz = Spring.GetUnitPosition(tgt)
+            if tx and Dist2(bot.x, bot.z, tx, tz) <= (BuildRange(bot.uid) + 60) ^ 2 then
+                local st = state[bot.uid]
+                cur[tgt] = (cur[tgt] == "push" or (st and st.job == "push")) and "push" or "other"
+            end
+        end
+    end
+    local nextPrev = {}
+    for tgt, kind in pairs(cur) do
+        local hp, mx = Spring.GetUnitHealth(tgt)
+        if hp and mx and mx > 0 then
+            local prev = healPrev[tgt]
+            if prev and hp > prev then
+                local d = UnitDefs[Spring.GetUnitDefID(tgt) or -1]
+                local dh = hp - prev
+                local dm = dh / mx * ((d and d.metalCost) or 0)
+                healed.hp, healed.metal = healed.hp + dh, healed.metal + dm
+                if kind == "push" then healed.pushHp, healed.pushMetal = healed.pushHp + dh, healed.pushMetal + dm end
+                if not healedSeen[tgt] then healedSeen[tgt] = true; healed.units = healed.units + 1 end
+            end
+            nextPrev[tgt] = hp
+        end
+    end
+    healPrev = nextPrev
+end
+function M.Healed() return healed end
+
 -- missing hp of the army (in metal), for Demand()
 local function RepairNeed()
     if not UQ then return 0 end
@@ -782,6 +836,7 @@ function M.Update(frame, frontX, frontZ)
     end
     stats.bots, stats.jobs, stats.queued = #ids, counts, queued
 
+    HealTick(bots)
     local repair = RepairNeed()
     local want = math.ceil(reclaim / Cfg("RECLAIM_PER_BOT") + repair / Cfg("REPAIR_PER_BOT"))
     demand = { want = math.min(Cfg("DEMAND_MAX"), want), reclaim = reclaim, repair = repair, bots = #ids, frame = frame }
@@ -791,9 +846,10 @@ function M.Update(frame, frontX, frontZ)
         local parts = {}
         for name, n in pairs(counts) do parts[#parts + 1] = name .. "=" .. n end
         table.sort(parts)
-        Spring.Echo(string.format("[RB] %d:%02d rez bots=%d %s switches=%d onway=%d queued=%d want=%d reclaim=%.0f (%d wrecks) repair=%.0f groups=%d patients=%d",
+        Spring.Echo(string.format("[RB] %d:%02d rez bots=%d %s switches=%d onway=%d queued=%d want=%d reclaim=%.0f (%d wrecks) repair=%.0f groups=%d patients=%d healed=%.0fhp (%.0fm, %d units; push %.0fhp %.0fm)",
             math.floor(frame / 1800), math.floor(frame / 30) % 60, #ids, table.concat(parts, " "), stats.switches, stats.onway or 0, queued,
-            demand.want, reclaim, #wrecks, repair, #follow.groups, (function() local n = 0; for _ in pairs(patients) do n = n + 1 end; return n end)()))
+            demand.want, reclaim, #wrecks, repair, #follow.groups, (function() local n = 0; for _ in pairs(patients) do n = n + 1 end; return n end)(),
+            healed.hp, healed.metal, healed.units, healed.pushHp, healed.pushMetal))
     end
 end
 

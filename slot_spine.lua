@@ -494,6 +494,10 @@ end
 -- { [unitName] = true }: units other systems ask the labs for (lab_rules passes WG.LabOrders.Wanted() every tick); PlanLabs keeps a lab for each
 function M.SetRequired(names) if S then S.required = names end end
 
+-- (2026-11-30, heavy_push REZ LABS_PER; user: "you want the bot labs forward so they have to walk the shortest distance") another system asks for at
+-- least n labs of a type, placed in the free slots nearest (x, z): { [labName] = { n = N, x = X, z = Z } } or nil.  PlanLabs plans them (past the
+-- comp's count); GridFreeSlot picks the slot nearest that point instead of the spine's pull point.
+function M.SetLabMin(t) if S then S.labMin = t end end
 -- ── Sessions (placer states for blocks and slot jobs) ────────────────────────
 
 local function NewSession(kind, layout, ax, az, extra)
@@ -1760,6 +1764,8 @@ local function GridFreeSlot(name)
             local keepFree = false
             if tier == "t2" and gantryWanted then
                 for _, ci in ipairs({ s.gi, s.gi - 1 }) do
+    local lm = S.labMin and S.labMin[name]
+    if lm and lm.x then px, pz = lm.x, lm.z end                 -- (SetLabMin: this lab type goes nearest the point its asker gave)
                     local x = S.gslots["t3" .. ci .. ":" .. s.gj]
                     if x and x.state == "free" then keepFree = true end
                 end
@@ -2570,6 +2576,16 @@ local function PlanLabs()
     local forcedName = K.FIRST_VP_NAME
     local FL = GCfg() and GCfg().FIRST_LABS
     if type(FL) == "table" and #FL > 0 then
+    -- SetLabMin: another system's minimum of a lab type (heavy_push's forward bot labs for its rez bots)
+    for name, w in pairs(S.labMin or {}) do
+        local d = UnitDefNames[name]
+        if d and (w.n or 0) > 0 then
+            need[name] = math.max(need[name] or 0, w.n)
+            plan[name] = plan[name] or K.REQUIRED_SHARE
+            tab[name] = tab[name] or { name = name, defID = d.id, cost = d.metalCost or 0, units = {} }
+            reqOnly[name] = nil
+        end
+    end
         -- FIRST_LABS (package A): the spine's OWN slot labs (building or standing) in the order they were started; the adopted line labs do not count
         -- (counted when they STAND: a placed second plant let the required air lab in, which then stood first)
         local own = 0
@@ -2629,8 +2645,13 @@ local function PlanLabs()
     for _, name in ipairs(order) do
         local c = math.min(need[name], math.max(1, room - (#order - 1)))
         need[name] = c
+    local lmin = S.labMin or {}
         room = room - c
     end
+        -- (2026-11-30) SetLabMin: another system's minimum comes before the comp's labs, so the slot-room trim below cannot cut it (the push's bot
+        -- labs had REQUIRED_SHARE and were cut to 1-2 while the push asked for 4-6)
+        local la, lb = lmin[a] and (lmin[a].n or 0) > 0, lmin[b] and (lmin[b].n or 0) > 0
+        if la ~= lb then return la == true end
     if forcedVp then need[forcedName] = math.max(need[forcedName] or 0, forcedNeed) end    -- the slot-room cap above must not trim the forced plant
     -- BLOCK_LAB_NANOS: a block puts a lab in a slot for every BLOCK_LAB_NANOS of its nanos that stand (at most one per slot), whatever the plan counts already (the host's
     -- adopted plants fill the plan; without this the first slot lab came after two full blocks of nanos, mirror 2026-10-27)
@@ -2650,7 +2671,8 @@ local function PlanLabs()
         for _, slot in ipairs(S.slots) do if slot.state == "build" or slot.state == "lab" then cur = cur + 1 end end
         if want > cur then
             for _, name in ipairs(order) do
-                if HasConSource(name) then
+                -- (SetLabMin's labs sort first now; a block's extra lab is still the comp's, else it is built and eaten as surplus a second later)
+                if HasConSource(name) and not (lmin[name] and (lmin[name].n or 0) > 0) then
                     need[name] = math.max(need[name] or 0, (have[name] or 0) + (building[name] or 0) + (want - cur))
                     break
                 end

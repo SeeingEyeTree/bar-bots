@@ -2473,7 +2473,8 @@ function widget:Initialize()
     if K.HEAVY_PUSH and ARMY and EI and MM then
         NET.push = Load("heavy_push")
         if NET.push then
-            NET.push.Init{ ARMY = ARMY, EI = EI, MM = MM, teamID = myTeamID, cfg = type(K.HEAVY_PUSH) == "table" and K.HEAVY_PUSH or nil }
+            NET.push.Init{ ARMY = ARMY, EI = EI, MM = MM, teamID = myTeamID, RB = RB, RC = RC,     -- (RB / RC: heavy_push REZ, the squads' rez bots)
+                           cfg = type(K.HEAVY_PUSH) == "table" and K.HEAVY_PUSH or nil }
         end
     end
     -- FIGHTER_SCREEN (2026-11-26, CORE_T1G_AIR; nil = off, true or a table of bar_framework/fighter_screen.lua's M.CFG keys): every free fighter
@@ -2538,6 +2539,7 @@ function widget:UnitCreated(unitID, unitDefID, teamID, builderID)
     if NET.sw then NET.sw.NoteCreated(unitID, unitDefID, builderID) end   -- SCOUT_WING: so are the scout labs'
     if NET.ad and NET.ad.NoteCreated then NET.ad.NoteCreated(unitID, unitDefID, builderID) end   -- AREA_DEFENCE: and the proxy labs' (they stay at the proxy)
     if NET.anc then NET.anc.NoteCreated(unitID, unitDefID, builderID) end   -- ANCHORS: a guard's lab's anchor
+    if NET.push and NET.push.NoteCreated then NET.push.NoteCreated(unitID, unitDefID, builderID) end   -- HEAVY_PUSH REZ JOB_MAX: a unit its rez bots resurrected
     if K.PROXY_ARMY and builderID then                                  -- PROXY_ARMY: units of the proxy's labs (its rez bots stay there)
         local PB = WG and WG.ProxyBase
         if PB and PB.labs and PB.labs[builderID] then NET.proxyBorn[unitID] = true end
@@ -3489,6 +3491,8 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
         return
     end
 
+    -- HEAVY_PUSH AA (2026-11-30): a push squad short of its Lashers takes the new one before the ground-AA screen does
+    if NET.push and NET.push.TakeAA and NET.push.TakeAA(unitID, unitDefID) then return end
     -- unit_runtime: ground AA first -- the maneuver blobs and the slow group (Lashers) used to take it, and then it was never AA
     if GROUND_AA.NAMES[d.name] then
         local n, screen = 0, 0

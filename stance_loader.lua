@@ -56,7 +56,8 @@ function M.Prepare(raw, swap)
             for k, v in pairs(u0) do u[k] = v end
             u.n = swap[u0.n]
         end
-        local ud = UnitDefNames and UnitDefNames[u.n]
+        -- (2026-11-30, user: "Get rid of the thug share") UNIT_SWAP = { corthud = false }: the unit is dropped from every stance (its share goes to the rest)
+        local ud = not (swap and swap[u0.n] == false) and UnitDefNames and UnitDefNames[u.n]
         if ud and seenSwap[u.n] then
             seenSwap[u.n].share = seenSwap[u.n].share + (u.share or 0)      -- the substitute is already in the comp: add the shares
             sum = sum + (u.share or 0)

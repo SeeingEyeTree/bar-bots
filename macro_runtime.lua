@@ -162,7 +162,7 @@ M.DEFAULTS = {
 }
 
 -- Options whose default is nil on purpose (a key set to nil is "absent", so these are the only ones not in M.DEFAULTS).
-M.NIL_OPTIONS = { NEEDS = true, UNIT_SWAP = true, ARMY_SHARE_FIXED = true, ARMY_SHARE_MAX = true, ROW_MAX = true, SITE_K_LAST = true, ESTOR_KMAX = true, MACHINE = true, MANUAL_STANCES = true, CMDR_RETIRE_FRAME = true, INCOME_SWITCH = true, INCOME_SWITCH2 = true, BURST_SWITCH = true,
+M.NIL_OPTIONS = { NEEDS = true, GUARDS = true, UNIT_SWAP = true, ARMY_SHARE_FIXED = true, ARMY_SHARE_MAX = true, ROW_MAX = true, SITE_K_LAST = true, ESTOR_KMAX = true, MACHINE = true, MANUAL_STANCES = true, CMDR_RETIRE_FRAME = true, INCOME_SWITCH = true, INCOME_SWITCH2 = true, BURST_SWITCH = true,
                   CMDR_ASSIST_LAB = true, LINE_WIND_RULE = true, LINE_WIND_TAU = true }
 
 function M.Install(widget, WG, K)
@@ -219,6 +219,7 @@ local CG = nil    -- bar_framework/commander_guard.lua (LINE_CLICK_v2), nil if i
 local SPINE, SPINE_BPS = nil, {}     -- bar_framework/slot_spine.lua (STANCE_BOT: nano blocks + lab slots) and its blueprint
 local STRAT, GS = nil, nil           -- bar_framework/strategy.lua (stance + hooks) and game_state.lua; published as WG.Strategy
 local myTeamID, commanderID
+local GUARD_RUN = nil               -- GUARDS (2026-11-30): needs/guard_runner.lua -- the spine's anchors without the needs system
 local layout, distState, crew, trans
 local startPending = false
 local currentFrame = 0
@@ -1045,6 +1046,13 @@ function widget:Initialize()
             else
                 STRAT = nil
                 Spring.Echo("[STANCE] stance " .. tostring(CFG.STANCE) .. " did not load; the spine has no army")
+            -- GUARDS (2026-11-30, user: "spine labs make pounders when enemy units are moving to attack them, add that to CORE_v5"): needs/guard.lua's
+            -- anchors next to the stances (CORE_NEEDS has them inside the needs system); the unit side is unit_runtime ANCHORS.  nil = off.
+            if CFG.GUARDS and not NEEDS then
+                local okG, Gm = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/needs/guard_runner.lua")
+                if okG and Gm then GUARD_RUN = Gm; GUARD_RUN.Init(type(CFG.GUARDS) == "table" and CFG.GUARDS or nil)
+                else Spring.Echo("[GUARD] guard_runner.lua failed to load: " .. tostring(Gm)) end
+            end
             end
         else
             Spring.Echo("[STANCE] strategy modules failed to load: " .. tostring(ST) .. " " .. tostring(G) .. " " .. tostring(H))
@@ -1325,6 +1333,7 @@ function widget:GameFrame(frame)
             LogStatus(frame, res)
             Spring.Echo("[LT] " .. Clock(frame) .. " " .. LT.Status(trans))
         end)
+            if GUARD_RUN then GUARD_RUN.Tick(frame, STRAT.slotSpine) end   -- GUARDS: the spine's anchors
     end
     if not distState.done then S("build_order", BP_PLACER.Update, distState, frame, res) end
 end

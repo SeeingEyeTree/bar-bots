@@ -1068,10 +1068,10 @@ local function PushRoom(mb, frame)
     local far, nr = P.FAR or 0.75, P.NEAR or 0.4
     local q = math.max(0, math.min(1, (far - frac) / math.max(0.01, far - nr)))
     local share = (P.SHARE_MIN or 0.06) + ((P.SHARE_MAX or 0.25) - (P.SHARE_MIN or 0.06)) * q
-    local have = 0
+    local have, haveN, unitCost = 0, 0, 0
     for _, uid in ipairs(Spring.GetTeamUnitsByDefs(myTeamID, pushDefs) or {}) do
         local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
-        if d then have = have + (d.metalCost or 0) end
+        if d then have, haveN, unitCost = have + (d.metalCost or 0), haveN + 1, math.max(unitCost, d.metalCost or 0) end
     end
     local army = (mb and (mb.armyValue or mb.armyGround)) or 0
     -- NEAR_K: rank the labs that can build a push unit by their distance to where it is used (the enemy's start)
@@ -1091,7 +1091,14 @@ local function PushRoom(mb, frame)
     table.sort(ranked, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.id < b.id end)
     C.pushRank = {}
     for k, e in ipairs(ranked) do C.pushRank[e.id] = k - 1 end
-    return share * army - have, share
+    local room = share * army - have
+    -- MAX_UNITS (2026-11-30, user: "it is also building too many pounders for the heavy push.  Give it a max of 30.  It can still build anchors that
+    -- would join the push"): no push order once this many push units stand (anchors and the stance's walls are other wants)
+    if P.MAX_UNITS then
+        local cost = unitCost > 0 and unitCost or ((UnitDefs[pushDefs[1] or -1] or {}).metalCost or 200)
+        room = math.min(room, (P.MAX_UNITS - haveN) * cost)
+    end
+    return room, share
 end
 local function SinkLabs()          -- the finished sink labs, in id order
     local out = {}
@@ -1235,7 +1242,9 @@ function SQUAD.RezRoom(mb, frame, metalIncome, have)
         local byIncome = math.floor(metalIncome / math.max(1, SQUAD.REZ_INCOME_PER_BOT))
         want = math.max(floor, math.min(d.want, byIncome))
     end
-    return math.min(REZ_MAX, want) - have + ((mb and mb.support and mb.support.rez and mb.support.rez.want) or 0)
+    -- (2026-11-30, heavy_push REZ: the push squads' rez want on top of the pool's, like the support elements' -- `have` counts their adopted bots)
+    local pushWant = (mb and mb.push and mb.push.rezWant) or 0
+    return math.min(REZ_MAX, want) - have + ((mb and mb.support and mb.support.rez and mb.support.rez.want) or 0) + pushWant
 end
 -- the line's decoy labs (line_decoy.lua: T2 bot labs on the line, 8 decoys assist each), alive, in id order
 local function LineLabs()
@@ -2287,6 +2296,11 @@ function widget:GameFrame(frame)
     end
     for labID, labDefID in pairs(labs) do
         SQUAD.Safe("service", function() LB.Service(lb, Describe(labID, labDefID, frame), frame) end)     -- one lab's failing pick does not stop the others
+        -- (2026-11-30) heavy_push REZ LABS_PER: forward bot labs for the push's rez bots (WG.MetalBot.push.labWant, fresh within 10 s)
+        if C.SP.SetLabMin then
+            local p = WG and WG.MetalBot and WG.MetalBot.push
+            C.SP.SetLabMin((p and p.labWant and frame - (p.labF or -1e9) <= 300) and p.labWant or nil)
+        end
     end
     SQUAD.Safe("broker", LB.Update, lb, frame)
 end
