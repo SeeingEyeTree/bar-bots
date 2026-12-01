@@ -265,12 +265,6 @@ LT.CFG = {
     -- is reserved, the winds reclaimed, and the lab built with nanos on the slots beside it.  It is not the macro's air
     -- lab (no air-con hold), so the lab controller keeps it on Shurikens / fighters.
     SECOND_AIR_LAB    = false,
-    -- RADAR_POSTS (user, 2026-10-16): a radar tower beside each blob of the maneuver plan (WG.MetalBot.blobs, maneuver_defence.lua),
-    --   built by a free air con.  Inert under any other plan (no blobs published).  A blob with no radar within RADAR_COVER gets one,
-    --   RADAR_BACK elmos behind its post; at most RADAR_AT_ONCE cons at a time, RADAR_MAX radars in all; a started site is not retried
-    --   for RADAR_RETRY frames.
-    RADAR_POSTS = true, RADAR_NAMES = { "corrad" }, RADAR_FRAME = 4 * 60 * 30, RADAR_COVER = 900, RADAR_BACK = 200,
-    RADAR_AT_ONCE = 1, RADAR_MAX = 10, RADAR_RETRY = 1800,
     LAB2_FRAME        = 7 * 60 * 30,   -- not before this
     LAB2_LATEST       = 10 * 60 * 30,  -- ...and from here even if the line still has open slots
     LAB2_NANOS        = 4,             -- nano slots beside the lab
@@ -496,11 +490,11 @@ local X = { LT = LT, CB = CB, BC = BC, CH = CH, Clock = Clock, Key = Key, jobs =
 -- a module reading an export that no earlier module made is an install-order mistake: fail at load, not 20 minutes into a game
 setmetatable(X, { __index = function(_, k) error("line_transition: X." .. tostring(k) .. " read before a module exported it (install order)", 2) end })
 for _, name in ipairs({ "con_orders", "grid_recovery", "grid_core", "grid_interrupts", "grid_helpers", "grid_retrofit",
-                        "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "spam_lab", "scout_lab", "lane_air_lab", "radar_ring", "line_decoy", "radar_posts", "spine_cons",
+                        "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "spam_lab", "scout_lab", "lane_air_lab", "radar_ring", "line_decoy", "spine_cons",
                         "nano_cols/nanos", "nano_cols/ferry", "nano_cols/plan", "nano_cols/fronts", "nano_cols/crews", "nano_cols/recovery" }) do
     VFS.Include(INC .. name .. ".lua").Install(X)
 end
-local JOB_ORDER = { "silo", "consolidate", "retrofit", "lab2", "linenano", "nanocrew", "grid", "fusionhelp", "gridhelp", "radar", "spine", "spinet3",
+local JOB_ORDER = { "silo", "consolidate", "retrofit", "lab2", "linenano", "nanocrew", "grid", "fusionhelp", "gridhelp", "spine", "spinet3",
                     "ncnano", "ncbuild", "ncretro", "nchelp", "ncradar" }   -- registration order (the nc* jobs register only with NANO_COLS; ncradar only with NC_RADAR)
 -- NANO_COLS replaces the mex grids: their jobs are not registered
 local NC_REPLACES = { consolidate = true, retrofit = true, nanocrew = true, grid = true, fusionhelp = true, gridhelp = true }

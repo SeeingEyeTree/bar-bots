@@ -22,7 +22,7 @@
 --     ecoTargets, blobs              the best 5 eco structures and the enemy ground blobs (only when o.EI is given)
 --     spine,                         spine.Status() when the caller passes o.Spine
 --     airAlarm, raid, airLosses,     WG.MetalBot fields passed through (nil until published): bombers heading for the base,
---     airRaid, pushMode,            enemy bombers in our half {n, value, rush, ...}; the defend plan's army mode (fsm signals)
+--     airRaid,                      enemy bombers in our half {n, value, rush, ...} (fsm signals)
 --     hunt, scoutWant,               the labs' raid record, own air units shot down, game-won bomber hunt, and the scout /
 --     ringRadarWant, callScouts      ring-radar / called-Hawk counts the labs keep;  home / foe = {x, z}, foeDist
 --   }
@@ -97,7 +97,7 @@ function M.Collect(frame, o)
     s.fighters = mb.fighters    -- lab_rules: { want, have, frame } fighter value (strategy's bomber_ramp: fighters before bombers)
     s.airPrep = mb.airPrep      -- nano_cols NC_AIR_PREP: { bp, target, spend_frac, e_cover, frame } (the air_* signals)
     s.raidHardF = mb.raidHardF  -- raid_response: the last frame a raid near the eco was more than the answer (HARD_*: 20 s of 20% of income)
-    s.airRaid, s.pushMode = mb.airRaid, mb.pushMode     -- bombers in our half (unit_runtime AIRDEF); army mode defend | push | raid
+    s.airRaid = mb.airRaid     -- bombers in our half (unit_runtime AIRDEF)
     s.armyEffValue, s.armyIdleFrac, s.armyWasted = mb.armyEffValue, mb.armyIdleFrac, mb.armyWasted   -- idle_value (unit_runtime NET.iv)
     if s.armyAir then
         s.airSuperior = s.armyAir > 0 and s.armyAir >= 1.5 * s.enemyAir and (s.airKills or 0) >= (s.airLost or 0)

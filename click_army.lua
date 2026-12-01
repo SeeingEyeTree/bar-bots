@@ -39,7 +39,6 @@ local M = {}
 local unseenFn, holdHomeFn          -- Init hooks (UNSEEN_FIRST, holdHome)
 local launchGateFn                  -- Init hook launchGate(frame, nStaged): true holds the next raid group's launch (unit_runtime: AA support), reinforcements still go
 local airP = { active = false, near = 0, lastF = -1e9, checkF = -1e9 }   -- AIR_PRESSURE state, see M.AirPressure
-local onlySet                       -- SetOnly: when set, only these units are commanded (the small raid squad that raids while the army holds)
 local BC = VFS.Include("LuaUI/Widgets/bar_framework/bot_config.lua")   -- Apply(): merge overrides + one [CFG] log row
 
 local CFG = {
@@ -378,9 +377,6 @@ local CFG = {
     -- taken; the proxy group is made of new units -- PROXY_NEW_SHARE of the free units (the rest reinforce the raids as before), launched once they
     -- are worth PROXY_NEW_MIN_AV, topped up to PROXY_NEW_AV (or what ProxyMore asks for when the proxy's threats are not covered).
     PROXY_FROM_NEW = false, PROXY_NEW_MIN_AV = 1500, PROXY_NEW_AV = 3000, PROXY_NEW_SHARE = 0.5,
-    -- PROXY_DIVERT (off by default): while a proxy is asked for, raid groups' targets are weighted by their distance from the proxy spot -- x0.2 next to
-    -- it, x1 at PROXY_DIVERT_R, up to x2 -- so the raids pull the enemy to the other side of its base
-    PROXY_DIVERT = false, PROXY_DIVERT_R = 4000,
     UNSEEN_FIRST       = false,   -- blind groups (the enemy not located: the mirror guess) head for the nearest never-seen enemy-half sector (Init o.unseen) instead of the mirror lane point
     -- FOCUS_AIR (2026-11-23, user: "gators set target on shuriken -- they can do a decent job killing them"): with FOCUS_FIRE on, enemy air that
     -- hits the ground and has at most HP_MAX hp (Shurikens 83, Whirlwinds 680) is a focus target too, for the group's units that can hit air,
@@ -646,8 +642,6 @@ end
 function M.Mode() return mode end
 
 -- A table { [uid] = true }: click_army commands only these units (RAID_SQUAD: five gators keep raiding while the army defends).  nil = every free unit.
-function M.SetOnly(t) onlySet = t end
-
 -- SURVIVE on / off (plan.survive of the current stance): swaps the values of CFG.SURVIVE_SET in and out, once per change.
 local surviveBase
 function M.SetSurvive(on)
@@ -1007,8 +1001,6 @@ local function CommanderTarget(frame, groupValue, keeping)
              bp = c and c.bp or 0, commander = true, guard = guard }
 end
 
--- PROXY_DIVERT: the proxy spot raid groups pull away from ({ x, z } or nil; set by M.Retask / ProxyGo, cleared by ReleaseProxy)
-local divert = nil
 
 -- Best target for group g.  A target near another group's target is discounted so the groups
 -- spread over the base instead of piling onto the same nano.
@@ -1232,9 +1224,6 @@ local function PickTarget(frame, g, groupValue)
         if t.mobile then score = score * CFG.MOBILE_FACTOR end
         if not g.slow then score = score * M.PushAvoid(frame, t.x, t.z) end     -- PUSH_AVOID
         if g.avoid and g.avoid[t.uid] and frame < g.avoid[t.uid] then score = score * 0.02 end      -- SURVIVE: a target the group just evaded from
-        if divert and not g.slow then                                  -- PROXY_DIVERT: raid the far side from the proxy spot
-            score = score * math.max(0.2, math.min(2.0, Dist(t.x, t.z, divert.x, divert.z) / CFG.PROXY_DIVERT_R))
-        end
         local def = EI.ThreatAt(frame, t.x, t.z, "ground")
         if mem and def <= defMax * groupValue and (not bestScore or score > bestScore) then
             for _, m in ipairs(mem) do
@@ -1393,7 +1382,7 @@ local function Members()
     local HT = HUMAN_TAKEOVER                                            -- (the person's units are not ours to group; nil = no takeover)
     local htOwned = HT and HT.owned or {}
     for uid, defID in pairs(combat) do
-        if Alive(uid) and not htOwned[uid] and not guards[uid] and not muster[uid] and not scouts[uid] and (not onlySet or onlySet[uid])
+        if Alive(uid) and not htOwned[uid] and not guards[uid] and not muster[uid] and not scouts[uid]
            and not responding[uid] and (CFG.DIRECT or not squad[uid]) then
             local role = ARMY.RoleOf(uid)
             -- DIRECT: a hurt squad (role RETREAT, squad[uid]) stays in the list so the squad_retreat behaviour can release it
@@ -3147,8 +3136,6 @@ end
 -- PROXY: a proxy group walks to its spot, clears it, then holds a line in front of it (MOVE only).  The line stands proxyLine out (the unit side sets it
 -- 300 past the static's front edge: user 2026-11-08, "have the normal units that are pulled in fight a little bit further up ... the grid has trouble
 -- expanding since the normal units don't push up with the wall"), and what it clears is round the spot and round the line
-local proxyLine
-function M.SetProxyLine(d) proxyLine = d end
 local function UpdateHold(frame, g, list)
     local n = #list
     if n == 0 then
@@ -3174,7 +3161,7 @@ local function UpdateHold(frame, g, list)
     end
     -- what is on the spot: enemy ground units seen recently, enemy buildings remembered
     local tgts = {}
-    local out0 = math.max(CFG.PROXY_LINE_OUT, proxyLine or 0)
+    local out0 = CFG.PROXY_LINE_OUT
     local lx, lz = h.x + (h.ax or 1) * out0, h.z + (h.az or 0) * out0
     for _, rec in pairs(EI.Records()) do
         local c = rec.c
@@ -3207,17 +3194,6 @@ local function UpdateHold(frame, g, list)
         local off = (col - (inRow - 1) / 2) * CFG.PROXY_SPACING
         local out = out0 - row * CFG.PROXY_SPACING
         local x, z = MM.Clamp(h.x + ax * out + px * off, h.z + az * out + pz * off, CFG.MARGIN)
-        -- (off the proxy's building spots, WG.ProxyBase.keepOut: pushed out of each circle -- eco_sim 2026-11-09, the line stood on the labs blueprint's
-        -- bot lab spot and the lab was never built there; user: "keep the area for buildings clear")
-        local PB = WG and WG.ProxyBase
-        for _, c in ipairs(PB and PB.keepOut or {}) do
-            local dx, dz = x - c.x, z - c.z
-            local d = math.sqrt(dx * dx + dz * dz)
-            if d < c.r + 40 then
-                if d < 1 then dx, dz, d = ax, az, 1 end
-                x, z = c.x + dx / d * (c.r + 40), c.z + dz / d * (c.r + 40)
-            end
-        end
         Claim(frame, u.uid, CMD_MOVE, x, z)
     end
 end
@@ -3271,20 +3247,10 @@ end
 local proxyReq
 function M.Retask(frame, n, x, z, ax, az, why)
     proxyReq = { n = n or 2, x = x, z = z, ax = ax or 1, az = az or 0, f = frame, why = why or "proxy" }
-    if CFG.PROXY_DIVERT then divert = { x = x, z = z } end
     for _, g in ipairs(groups) do
         if g.state == "proxy" then g.hold, g.arrivedF, g.clearSince = proxyReq, nil, nil end
     end
     Log(frame, "PROXY: %d group(s) wanted at %d,%d (%s)", proxyReq.n, x, z, proxyReq.why)
-end
--- GO (user 2026-11-08, "keep the ground units ... further out ... synced up with when the trans come in"): the proxy groups waited at the stage; now they
--- move onto the spot (x, z) itself
-function M.ProxyGo(frame, x, z)
-    if not proxyReq then return end
-    proxyReq = { n = proxyReq.n, x = x, z = z, ax = proxyReq.ax, az = proxyReq.az, f = proxyReq.f, why = "go", wantAV = proxyReq.wantAV }
-    if CFG.PROXY_DIVERT then divert = { x = x, z = z } end
-    for _, g in ipairs(groups) do if g.state == "proxy" then g.hold, g.arrivedF, g.clearSince = proxyReq, nil, nil end end
-    Log(frame, "PROXY GO: the proxy groups move from the stage onto the spot %d,%d", x, z)
 end
 -- more for the proxy (user 2026-11-08: "keep pulling raid groups in as needed to defend ... it can pull units from the main base to help get it online even
 -- after it has landed"): up to n proxy groups and wantAV of value, taken / reinforced for a fresh PROXY_RETASK_S / PROXY_REINFORCE_S
@@ -3300,7 +3266,6 @@ end
 function M.ReleaseProxy(frame, why, keep)
     lastProxy = keep and proxyReq or nil
     proxyReq = nil
-    divert = nil
     for _, g in ipairs(groups) do
         if g.state == "proxy" then
             g.state, g.target, g.hold, g.arrivedF, g.clearSince = "attack", nil, nil, nil, nil

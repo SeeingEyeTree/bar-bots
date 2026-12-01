@@ -53,7 +53,7 @@ function M.Step(frame)
     M.lastF = frame
     local SP = WGt and WGt.Spine
     if not (SP and SP.Offshoots) then return end
-    if WGt.ProxyBase and WGt.ProxyBase.active then return end
+
     local offs = SP.Offshoots()
     if cur then
         local o

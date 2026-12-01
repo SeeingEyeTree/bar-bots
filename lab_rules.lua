@@ -109,7 +109,7 @@ local DECOY_LAB_DEPTH  = O("DECOY_LAB_DEPTH", 2)
 local SCOUTS_FIRST      = O("SCOUTS_FIRST", 0)         -- >0: the first N scouts are inserted at the HEAD of a lab's queue (ahead of the army): the ground scouts (corfav) go out first and look for the enemy
 local ARMY_QUEUE_MIN   = O("ARMY_QUEUE_MIN", 0)          -- army want keeps at least this many orders queued (0 = the old "refill when empty")
 local ARMY_TOPUP_GRACE  = O("ARMY_TOPUP_GRACE", 30)      -- frames between top-ups of the army want (the default grace is 120)
-local SQUAD = { ordered = 0, made = 0, moved = 0, lastOrder = 0,   -- raiders ordered / adopted, for the raid-squad want (unit_runtime RAID_SQUAD)
+local SQUAD = {   -- lab_rules' option and helper namespace (it held the raid-squad counters until 2026-11-30)
                 pk = { ordered = 0, made = 0, moved = 0, lastOrder = 0 },    -- .pk: picket air scouts, the same counts (unit_runtime PICKET)
                 sup = {},                                                     -- .sup[el]: the army groups' support elements, the same counts (unit_runtime SUPPORT)
                 SPAM_DEPTH = O("SPAM_LAB_DEPTH", 3),                          -- the spam lab (WG.SpamLab, line_transition/spam_lab.lua) keeps this many queued
@@ -1627,16 +1627,6 @@ RegisterWants = function()
              if ud and C.scoutsHave < AIR_SCOUTS_EARLY then return ud.id end
          end }
     -- the spine garrison (user 2026-10-27): the first Pounders go to the two flanks of the spine; ahead of the queue in any lab that can build one
-    add{ name = "raid-squad", prio = 123, mode = "ahead", why = "raid-squad", grace = 60,
-         applies = function(lab) return (C.squadRoom or 0) > 0 and not lab.isSink and not lab.isRezLab and LabCanBuild(lab.defID, ROLES.Get("raider_veh")) end,
-         pick = function()
-             local ud = UnitDefNames[ROLES.Get("raider_veh")]
-             if ud and (C.squadRoom or 0) > 0 then
-                 C.squadRoom = C.squadRoom - 1
-                 SQUAD.ordered, SQUAD.lastOrder = SQUAD.ordered + 1, C.frame or 0
-                 return ud.id
-             end
-         end }
     add{ name = "garrison", prio = 124, mode = "ahead", why = "garrison",
          applies = function(lab) return (C.garrisonRoom or 0) > 0 and not lab.isSink and not lab.isRezLab and LabCanBuild(lab.defID, ROLES.Get("pounder")) end,
          pick = function()
@@ -2232,18 +2222,6 @@ function widget:GameFrame(frame)
             if P.ordered < made then P.ordered = made end
             if P.ordered > made and frame - math.max(P.moved, P.lastOrder) > 1800 then P.ordered = made end
             C.picketRoom = want - (mb.picketHave or 0) - (P.ordered - made)
-        end
-    end
-    -- the raid squad (unit_runtime RAID_SQUAD, only while the army holds): raiders still missing = wanted - in the squad - ordered but not yet adopted
-    C.squadRoom = 0
-    do
-        local want = mb and mb.squadWant
-        if want and want > 0 then
-            local made = mb.squadMade or 0
-            if made ~= SQUAD.made then SQUAD.made, SQUAD.moved = made, frame end
-            if SQUAD.ordered < made then SQUAD.ordered = made end
-            if SQUAD.ordered > made and frame - math.max(SQUAD.moved, SQUAD.lastOrder) > 5400 then SQUAD.ordered = made end
-            C.squadRoom = want - (mb.squadHave or 0) - (SQUAD.ordered - made)
         end
     end
     -- the spine garrison: Pounders still missing = wanted - standing - ordered but not yet made.  Orders are counted against mb.garrisonMade (units ever made),

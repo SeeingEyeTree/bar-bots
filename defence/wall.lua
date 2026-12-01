@@ -21,7 +21,7 @@
 --
 --   local WL = VFS.Include("LuaUI/Widgets/bar_framework/defence/wall.lua").New{ cfg, ARMY, UQ, MM, LIFT, HOST, WG, teamID, army = <defence/army.lua instance>,
 --                                                                              hist = TH.Hist, giveBack = fn(uid, defID) }
---   wall.Offer(uid, defID, home) -> bool (home: an area id the unit belongs to -- the proxy's own Pounders / Tzars)   wall.Sync(frame, area, pressureGroups, tzarsOn)   wall.Walls(areaId)   wall.Candidates(t)
+--   wall.Offer(uid, defID) -> bool   wall.Sync(frame, area, pressureGroups, tzarsOn)   wall.Walls(areaId)   wall.Candidates(t)
 --   wall.Assign(w, t)   wall.Orders(frame, threatsById)   wall.OnDestroyed(uid)   wall.Owns(uid)   wall.Summary()
 
 local LOG_DEF = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("DEF")   -- [DEF] rows are debug, off by default (2026-11-25; bar_framework/log.lua: METALBOT_LOG=DEF / bot_testing --log DEF turns them on)
@@ -118,26 +118,24 @@ function M.New(o)
         return best
     end
 
-    -- (the walls of a "keep" area -- the proxy -- take only their own lab's Tzars (Offer's home): they neither ask the labs for Tzars nor take the main
-    -- base's.  Game 1, 2026-11-08: the proxy walls' want of 2 each made the main T2 labs build "wall Tzars"; with no home they joined the nearest
-    -- area's walls -- the main base's, which want none -- and 14 + 8 of them stood idle behind two walls from 13:00 to the end)
+    -- (the walls of a "keep" area do not count toward the Tzars the labs are asked for)
     local function Counted(w) return not (w.area and w.area.wall and w.area.wall.keep) end
     local function TzarWant(list) local n = 0; for _, w in ipairs(list or {}) do if Counted(w) then n = n + (w.wantT or 0) end end; return n end
-    local function TzarHave() local n = 0; for _, ow in pairs(owner) do if ow.kind == "t" and not ow.home then n = n + 1 end end; return n end
+    local function TzarHave() local n = 0; for _, ow in pairs(owner) do if ow.kind == "t" then n = n + 1 end end; return n end
     local allWalls = function() local out = {}; for _, l in pairs(walls) do for _, w in ipairs(l) do out[#out + 1] = w end end; return out end
 
     -- a finished Pounder: always the wall's (the stance makes them for it); a Tzar: while the walls want more
-    function W.Offer(uid, defID, home)
+    function W.Offer(uid, defID)
         local d = UnitDefs[defID]
         if not d then return false end
         if d.name == pounder then
-            if C.HANDOFF and not home and (W.haveP or 0) >= (W.wantP or 0) then return false end   -- (HANDOFF: the walls are full -- the push's)
-            owner[uid] = { kind = "p", defID = defID, home = home }
+            if C.HANDOFF and (W.haveP or 0) >= (W.wantP or 0) then return false end   -- (HANDOFF: the walls are full -- the push's)
+            owner[uid] = { kind = "p", defID = defID }
             W.haveP = (W.haveP or 0) + 1
             return true
         end
-        if d.name == tzar and (home or TzarHave() < TzarWant(allWalls())) then     -- (the proxy's own Tzars always: its T2 lab makes them for its walls)
-            owner[uid] = { kind = "t", defID = defID, home = home }
+        if d.name == tzar and TzarHave() < TzarWant(allWalls()) then
+            owner[uid] = { kind = "t", defID = defID }
             return true
         end
         return false
@@ -210,16 +208,6 @@ function M.New(o)
             for _, uid in ipairs(w.units) do if owner[uid] then owner[uid].w = nil end end
             for _, uid in ipairs(w.tzars) do if owner[uid] then owner[uid].w = nil end end
         end
-        for uid, ow in pairs(owner) do
-            if ow.home == id then
-                ow.home = nil
-                if ow.kind == "t" then                                  -- the area's own Tzars go to the raid groups (not to idle behind a main wall)
-                    owner[uid] = nil
-                    if ARMY.RoleOf(uid) == "DEF_WALL" then ARMY.Release(uid) end
-                    if o.giveBack then o.giveBack(uid, ow.defID) end
-                end
-            end
-        end
         walls[id] = nil
     end
 
@@ -235,11 +223,9 @@ function M.New(o)
         local floor = list.floorMax
         local wantWalls = math.min(C.GROUPS_MAX, floor + (pressureGroups or 0) * C.PRESS_WALLS)
         -- ... and there are always enough walls for every Pounder to stand in a group of N (no wall holds more: "split the pounders up into groups of 3")
-        -- (this area's Pounders only: those on its walls, and the free ones that would join it.  Game 2, 2026-11-08: the count of all of them, 32, gave the
-        -- proxy 12 walls, and its own Pounders stood one or none to a wall)
+        -- (this area's Pounders only: those on its walls, and the free ones that would join it)
         local function Mine(uid, ow)
             if ow.w then return ow.w.area == area end
-            if ow.home then return ow.home == area.id end
             if not nearestArea then return true end
             local x, _, z = Spring.GetUnitPosition(uid)
             return x == nil or nearestArea(x, z) == area.id
@@ -268,7 +254,7 @@ function M.New(o)
         if C.TZARS > 0 and tzarsOn then
             for i = 1, math.min((pressureGroups or 0) * C.PRESS_WALLS, #order) do order[i].wantT = C.TZARS end
         end
-        local keep = area.wall and area.wall.keep                    -- (the proxy: every wall takes its Tzars, nothing is reclaimed or handed back)
+        local keep = area.wall and area.wall.keep                    -- (a keep area: every wall takes its Tzars, nothing is reclaimed or handed back)
         if area.wall and (area.wall.tzars or 0) > 0 then for _, w in ipairs(order) do w.wantT = math.max(w.wantT, area.wall.tzars) end end
         -- the first wall (busiest direction first) still short of its want; nil when every wall is full
         local function FirstShort(kind)
@@ -281,9 +267,9 @@ function M.New(o)
         -- nearest (the unit is surplus there and is reclaimed once that wall has been idle IDLE_S)
         for uid, ow in pairs(owner) do
             if not Alive(uid) then W.OnDestroyed(uid)
-            elseif not ow.w and not reclaim[uid] and ((ow.home and ow.home == area.id) or (not ow.home and (not nearestArea or (function()
+            elseif not ow.w and not reclaim[uid] and (not nearestArea or (function()
                     local x, _, z = Spring.GetUnitPosition(uid)
-                    return x == nil or nearestArea(x, z) == area.id end)()))) then
+                    return x == nil or nearestArea(x, z) == area.id end)()) then
                 local best = FirstShort(ow.kind)
                 if not best then
                     local x, _, z = Spring.GetUnitPosition(uid)

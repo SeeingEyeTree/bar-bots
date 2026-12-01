@@ -38,11 +38,6 @@ local M = {}
 
 M.CFG = {
     R_MAX        = 4000,  -- the main area: buildings this close to the spawn
-    PROXY_R      = 1200,  -- the proxy area (WG.ProxyBase): buildings this close to its spot (the spot itself counts from the moment it is chosen)
-    PROXY_SIDE_R = 1800,  -- threats this close to the proxy count for it (not the main area's 3000: the enemy base is ~4000 away)
-    PROXY_TZARS  = 2,     -- Tzars every proxy wall wants (the proxy's T2 lab makes them; they are never handed back)
-    PROXY_AIR_FRAC = 0.33, -- this share of the air squad (at least PROXY_AIR_MIN) belongs to the proxy while it stands (user: "some of the shurikens should
-    PROXY_AIR_MIN  = 4,    -- also get sent to the proxy base, since the main base can easily rebuild them")
     COVER_MULT   = 1.2,   -- defenders worth this x the threat
     KEEP_MULT    = 1.8,   -- above this x the need, defenders go back (army first, farthest first)
     WALL_WORTH   = 1.0,   -- the wall's value counts at this x its cost against a need
@@ -288,32 +283,6 @@ function M.New(o)
         if not (MM and MM.Ready and MM.Ready() and TM and ARMY) then return end
         PMark(nil)
         if #areas == 0 then AD.Declare{ id = "main", R_MAX = C.R_MAX } end
-        -- PROXY (macro side proxy_base.lua, user 2026-11-08): the forward base is one more area while it stands (its lab, nanos and con's buildings
-        -- within PROXY_R of its spot)
-        -- (2026-11-08 later: the spot is defended from the moment it is chosen -- the anchor is a member -- with its front facing the enemy's build
-        -- power from the spot, its own threat net, Tzars on every wall and nothing reclaimed)
-        local PB = WG and WG.ProxyBase
-        if PB and PB.x and not st.proxy then
-            st.proxy = AD.Declare{ id = "proxy", R_MAX = C.PROXY_R, anchorPoint = true, SIDE_R = C.PROXY_SIDE_R, wall = { keep = true, tzars = C.PROXY_TZARS },
-                anchor = function() local p = WG.ProxyBase; if p and p.x then return p.x, p.z end; return PB.x, PB.z end,
-                axis = function()
-                    local p, mb = WG.ProxyBase, WG.MetalBot
-                    local bp = mb and mb.enemyBP
-                    if not (p and p.x and bp and bp.x) then return nil end
-                    local dx, dz = bp.x - p.x, bp.z - p.z
-                    local d = math.sqrt(dx * dx + dz * dz)
-                    if d < 1 then return nil end
-                    return dx / d, dz / d
-                end }
-        elseif st.proxy and PB and PB.x and st.proxyKey ~= (PB.key or 0) then
-            st.proxy.Refresh(frame, true)                                   -- a new spot (the proxy was placed again)
-        elseif st.proxy and not (PB and PB.x) then
-            for i = #areas, 1, -1 do if areas[i] == st.proxy then table.remove(areas, i) end end
-            wall.DropArea(st.proxy.id)
-            LogDEF(string.format("[DEF] %s area proxy dropped (the proxy base is gone)", Clock(frame)))
-            st.proxy = nil
-        end
-        st.proxyKey = PB and PB.key or 0
         -- the forward spine and the nano columns (user 2026-11-23): their own areas, preferred in a tie with main
         local function Centroid(ids)
             local sx, sz, n = 0, 0, 0
@@ -508,27 +477,9 @@ function M.New(o)
         -- don't do value matching with them.  Air does not add to value it just goes in and stuns/kills everything.  The same amount of units go to
         -- defend, and air goes into stun"): every air unit goes to the threat closest to the eco that is within AIR_R of it (the one it is on keeps it
         -- until AIR_R + AIR_SLACK); none in range -> they orbit home.  No AA gate, no need, no gathering.
-        -- (per area, 2026-11-08 later: the proxy keeps PROXY_AIR_FRAC of the air squad; each area's air goes at its own closest threat)
+        -- (per area: each area's air goes at its own closest threat)
         local units = air.Units()
-        if st.proxy and PB and PB.labID then              -- (once its lab stands: game 1, 2026-11-08, Shurikens orbiting an empty spot 4k from the enemy died one by one)
-            local total, have, cands = 0, 0, {}
-            for uid, ow in pairs(units) do
-                total = total + 1
-                if ow.area == "proxy" then have = have + 1 elseif not ow.threat then cands[#cands + 1] = uid end
-            end
-            local want = math.min(total, math.max(C.PROXY_AIR_MIN, math.floor(C.PROXY_AIR_FRAC * total + 0.5)))
-            local px, pz = st.proxy.Centre()
-            table.sort(cands, function(a, b)
-                local ax, _, az = Spring.GetUnitPosition(a)
-                local bx, _, bz = Spring.GetUnitPosition(b)
-                return (ax and Dist(ax, az, px, pz) or 1e9) < (bx and Dist(bx, bz, px, pz) or 1e9) end)
-            local moved = 0
-            for _, uid in ipairs(cands) do
-                if have >= want then break end
-                air.SetArea(uid, "proxy"); have, moved = have + 1, moved + 1
-            end
-            if moved > 0 then LogDEF(string.format("[DEF] %s air: %d unit(s) to the proxy (%d of %d there)", Clock(frame), moved, have, total)) end
-        elseif st.far and st.ncArea then
+        if st.far and st.ncArea then
             -- FAR_AIR: a raid on the nano columns the ground cannot reach in time: FAR_AIR_FRAC of the air squad goes there
             local total, have, cands = 0, 0, {}
             for uid, ow in pairs(units) do
@@ -639,17 +590,12 @@ function M.New(o)
         end
 
         -- built cover (no production): what is on it + free units that still reach its post in time
-        -- (the main area's threats only: the proxy's are in def.proxy, so a fight at the proxy does not hold the main base's launches or eco bursts)
-        local margin, pMargin, pThreats, pValue = 99, 99, 0, 0
+        local margin = 99
         for _, t in ipairs(threats) do
             local spare = 0
             for i, u in ipairs(pool) do if not takenP[i] and Dist(u.x, u.z, t.px, t.pz) / u.sp <= t.tThreat then spare = spare + u.v end end
             t.built = t.have + spare
-            if st.proxy and t.area == st.proxy then
-                pMargin, pThreats, pValue = math.min(pMargin, t.built / math.max(1, t.need)), pThreats + 1, pValue + t.v
-            else
-                margin = math.min(margin, t.built / math.max(1, t.need))
-            end
+            margin = math.min(margin, t.built / math.max(1, t.need))
         end
 
         -- modes (from every ground defender on the threat) and orders
@@ -670,7 +616,7 @@ function M.New(o)
         for _, t in ipairs(threats) do
             allV = allV + t.v
             t.covered = t.have + (t.prodCover or 0) >= t.need
-            if t.covered then cov = cov + 1 elseif not (st.proxy and t.area == st.proxy) then unc, uncV = unc + 1, uncV + t.v end
+            if t.covered then cov = cov + 1 else unc, uncV = unc + 1, uncV + t.v end
             if t.mode == "fight" then
                 fight[#fight + 1] = { x = t.x, z = t.z, n = t.n, cost = t.v, threat = t.v, gnd = t.v, air = 0, channel = "ground",
                                       speed = t.speed, vx = t.vx, vz = t.vz, stillS = t.stillS }
@@ -763,11 +709,7 @@ function M.New(o)
                    approach = (function() local a = areas[1]; if not (a and a.Bins and a.N() > 0) then return nil end
                        local cx, cz = a.Centre(); return { cx = cx, cz = cz, bins = a.Bins() } end)(),
                    threats = #threats, borrowed = borrowed, handedBack = st.back, raided = st.raided, walls = wall.Summary(), air = air.Count(),
-                   checklist = CL.Rows(), homeAAWant = CL.HomeAAWant(),
-                   proxy = st.proxy and { margin = pMargin, threats = pThreats, value = pValue, wallShort = (function()
-                       local short = 0                              -- Pounders the proxy's walls still want (its T1 lab makes cons once this is 0)
-                       for _, w in ipairs(wall.Walls(st.proxy.id)) do short = short + math.max(0, (w.want or 0) - #w.units) end
-                       return short end)() } or nil }
+                   checklist = CL.Rows(), homeAAWant = CL.HomeAAWant() }
 
         -- the labs: the walls' Tzars, the base AA the checklist asks for
         local LO = WG and WG.LabOrders
@@ -832,12 +774,8 @@ function M.New(o)
         mb.defence = st.def
     end
     function AD.FightGroups() return st.fight end
-    -- units made by the proxy's labs belong to the proxy's walls (UnitCreated has the builder; UnitFinished, where Offer runs, does not)
-    local proxyBorn = {}
     local offBorn = {}       -- OFFSHOOTS: [uid] = offshoot id, a unit an offshoot lab started while that offshoot had a raid to answer
     function AD.NoteCreated(uid, defID, builderID)
-        local PB = WG and WG.ProxyBase
-        if PB and builderID and PB.labs and PB.labs[builderID] then proxyBorn[uid] = true end
         local k = builderID and st.offLab and st.offLab[builderID]
         if k and st.offThreat and st.offThreat[k] then offBorn[uid] = k end
     end
@@ -860,9 +798,7 @@ function M.New(o)
                 return false
             end
         end
-        local home = proxyBorn[uid] and st.proxy and "proxy" or nil
-        proxyBorn[uid] = nil
-        return wall.Offer(uid, defID, home) or air.Offer(uid, defID)
+        return wall.Offer(uid, defID) or air.Offer(uid, defID)
     end
     -- what each squad killed and lost (metal-eq), for the [DEF] score row and mb.defence.score
     local score = { wall = { k = 0, l = 0 }, air = { k = 0, l = 0 }, army = { k = 0, l = 0 } }

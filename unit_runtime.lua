@@ -18,67 +18,14 @@
 -- Everything inside Install is CORE's unit_controller.lua, edited only where marked "unit_runtime".
 --
 -- Stance plan fields read here (2026-10-25, AIR_TIMING):
---   army = "defend"   the ground army DEFENDS (maneuver_defence blobs intercept raids), PUSHES (click_army raid groups at enemy build
---                     power / eco, plus the slow group) while it clearly outweighs the scouted enemy ground army, and RAIDS the far side
---                     (low-risk targets, a garrison stays) when nobody has raided us for a while.  Out, it comes home only when it
---                     trades very badly or loses its critical mass; a raid on us is answered by reinforcements and home guards.  The rule:
---                     M.ArmyMode, options in plan.push = { ratio 1.3, min_value 3000, quiet_s 90, back_value 600, bad_lost 3000,
---                     bad_ratio 0.4, bad_ends 2, crit_frac 0.5, cooldown_s 60, hold_s 20, quiet_def 0.5, keep 0.25, slow 50 }.
---                     Long-range support (Sheldons, Lashers, Banishers) is maneuver_defence's SUPPORT_ROLE: behind the screen, never an
---                     interceptor, no kite.  army = "hold" means the same: click_army's old hold mode (the whole army parked in a ring
---                     at a stage point, launching nothing) is gone.
+--   army = "raid"     the only army plan: click_army's raid groups (plan.raid_groups, batch, prod_s, slow_group, survive, line).
 --   bomb_run = "rally" | "launch"   bomb_run.lua flies the bombers (T1_bombing_run's control: fighters FIGHT ahead, ~4 bombers per eco
 --                     point, home when spent).  "rally": hold them at the station and launch at LAUNCH_MIN; "launch": go now with
 --                     what stands, later waves at RELAUNCH_MIN.  No stance with bomb_run = bomb_run never runs (CORE).
 
 local M = {}
 
--- The plan army "defend"'s mode from the game state (pure, tests/test_army_mode.lua).  x = { own, enemy (ground values), quietS (seconds
--- since the last raid on us), raidV (ground value of the raid on us now), trade = click_army.TradeSummary, peak (our ground's highest value
--- since this push / raid began), coolS (seconds since the army last pulled back), prod (army production, metal/s) }; o = plan.push.
--- Returns mode, ratio, why.  trade is the GROUND ARMY's own trade (what our ground units killed and lost, unit_runtime GroundTrade).
---   "defend"  the blobs hold the base
---   "push"    our ground >= ratio x the scouted enemy's: click_army groups + the slow group
---   "raid"    quiet for quiet_s and our ground >= min_value: low-risk raids on the far side (weakly defended targets only), a
---             garrison stays home (user 2026-10-25: "move to the other side if there are not many raids and try low risk raids")
--- Out (push / raid) the army comes home ONLY when it trades very badly (lost >= bad_lost at a kill ratio < bad_ratio, or bad_ends groups
--- spent in a row) or has lost its critical mass (under crit_s seconds of army production -- user 2026-10-25: "an attack should at least be
--- as large as what can be made in 20 seconds" -- or under min_value).  A raid on us does not recall it:
--- raid_response answers with reinforcements, home guards and the garrison (user 2026-10-25: "a raid should just pull reinforcing units
--- and home guard").  After a pull-back no new push / raid for cooldown_s.
-function M.ArmyMode(cur, x, o)
-    o = o or {}
-    local up, minV = o.ratio or 1.3, o.min_value or 3000
-    local ratio = (x.enemy or 0) > 0 and (x.own or 0) / x.enemy or nil
-    local own = x.own or 0
-    local strong = own >= minV and ((ratio == nil and own >= 4 * minV) or (ratio ~= nil and ratio >= up))
-    -- av_rates (user 2026-10-27): the scouted ratio looked 1.57x while the enemy reinforced constantly.  Starting a push also needs the PROJECTED ratio
-    -- (both sides' army-value rates run ahead by horizon_s) to clear it (o.proj_ratio, default = ratio); without rates the raw ratio decides as before.
-    local projOK = x.projRatio == nil or x.projRatio >= (o.proj_ratio or up)
-    if not projOK then strong = false end
-    if cur == "push" or cur == "raid" then
-        local tr = x.trade
-        local bad = tr ~= nil and (((tr.lost or 0) >= (o.bad_lost or 3000) and (tr.ratio or 1) < (o.bad_ratio or 0.4))
-                                   or (tr.badEnds or 0) >= (o.bad_ends or 2))
-        if bad then return "defend", ratio, "trading badly" end
-        -- critical mass: at least crit_s seconds of army production (x.prod, metal/s) -- or, without a production rate, crit_frac of the peak
-        local crit = x.prod and x.prod > 0 and (o.crit_s or 20) * x.prod or nil
-        if own < minV or (crit and own < crit) or (not crit and x.peak and own < (o.crit_frac or 0.5) * x.peak) then
-            return "defend", ratio, "lost critical mass"
-        end
-        if cur == "raid" and strong then return "push", ratio, "ahead" end
-        return cur, ratio
-    end
-    if (x.coolS or 1e9) < (o.cooldown_s or 60) then return "defend", ratio, "cooling down" end
-    if strong then return "push", ratio, "ahead" end
-    if o.quiet ~= false and own >= minV and (x.raidV or 0) < (o.back_value or 600) and (x.quietS or 0) >= (o.quiet_s or 90)
-       and (x.projRatio == nil or x.projRatio >= (o.raid_proj_ratio or 1.0)) then
-        return "raid", ratio, "quiet"
-    end
-    return "defend", ratio
-end
-
-M.OPTIONS = { ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
+M.OPTIONS = { ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
 -- KIDNAP (user 2026-11-23, KIDNAP_BOT; nil = off, true or a table of bar_framework/kidnap.lua's M.CFG keys): the kidnapping tool, one saved-up
 -- strike at a time -- fighters, then Shurikens, then transports are built up; then every fighter, Shuriken and pool transport is reserved
 -- (army_broker Reserve), goes out together, stuns, fills the transports and comes home; the cargo is reclaimed at a jail just outside our base
@@ -278,8 +225,6 @@ NET.av  = { logF = -1e9 }
 NET.iv  = { lastF = -1e9, logF = -1e9 }   -- idle_value (user 2026-10-29): is the army doing anything?  see NET.iv.Update
 NET.pk  = { units = {}, made = 0, lastF = -1e9, logF = -1e9 }   -- PICKET: air scouts patrolling across the approach; see NET.pk.Update
 NET.gar = { units = {} }
-NET.sq  = { units = {}, carry = {} }      -- RAID_SQUAD: the small raid squad that keeps raiding (click_army SetOnly) while the army holds; see NET.sq.Update
-                                          -- carry[uid]: RAID_CARRY, a unit that was raiding when the stance turned to hold (see StanceHandover)
 -- ERROR CONTAINMENT (2026-11-12): BAR removes a widget whose callin raises, so one nil index in any subsystem used to end the unit controller for
 -- the rest of the game.  NET.Safe(tag, fn, ...) runs one subsystem's step under pcall: its error is logged ("[LUAERR] m:ss unit/<tag> (#n): ...",
 -- at most once per 10 s per tag; match_summary.py prints these rows) and the other subsystems still run this tick.  NET.WrapCallins (end of Install)
@@ -2101,7 +2046,7 @@ function widget:Initialize()
         ARMY.SetClock(rK)
         -- FAST_RAIDERS (user 2026-10-27): raiders (units in click_army groups, the raid squad) and raid defenders (responders) with an enemy near are commanded at 3 Hz
         if K.FAST_RAIDERS and ARMY.SetFastFn then
-            ARMY.SetFastFn(function(uid) return responding[uid] ~= nil or NET.sq.units[uid] == true or (CA ~= nil and CA.InGroup ~= nil and CA.InGroup(uid))
+            ARMY.SetFastFn(function(uid) return responding[uid] ~= nil or (CA ~= nil and CA.InGroup ~= nil and CA.InGroup(uid))
                                                 or (NET.ad ~= nil and NET.ad.Engaged(uid)) end)     -- AREA_DEFENCE: a wall / air unit on a threat
         end
     else Spring.Echo("[UnitCtrl] unit_clock not loaded: " .. tostring(rK)) end
@@ -2255,13 +2200,6 @@ function widget:Initialize()
     if AW then AW.Init{ MM = MM, UQ = UQ, EI = EI, ARMY = ARMY, combat = combatUnits, guards = homeGuards, bombers = bombers,
                         -- RAID_BOT: the idle wing waits at click_army's fighter post (behind the front, out of enemy AA)
                         station = CA and CA.FighterPost and function(f) return CA.FighterPost(f) end or nil,
-                        convoy = function() return WG and WG.ProxyConvoy end,     -- the proxy base's convoy (macro side sink_lift): the wing escorts it
-                        proxy = function() return WG and WG.ProxyBase end,         -- ... and keeps a guard of fighters at the proxy once it is down
-                        request = function(key, spec)                                -- (its losses replaced through the lab-order API)
-                            local LO = WG and WG.LabOrders
-                            if not LO then return end
-                            if spec then LO.Request(key, spec) elseif LO.Drop then LO.Drop(key) end
-                        end,
                         cfg = K.AIR_WING, label = "unit_runtime" } end
     -- unit_runtime: bomb_run for stances whose plan has bomb_run (claims at RAID priority, above endgame's BOMBER_WAIT parking)
     BR = EI and K.BOMB_RUN ~= false and Load("bomb_run")      -- (BOMB_RUN = false: no bombing runs at all -- CORE_v5_HUMAN, 2026-11-25, for frame time)
@@ -2535,33 +2473,6 @@ end
 -- and nothing ever reached the line.  Fighters split between home cover and the line,
 -- so the main army has air cover too (7.3).  Of the fast raider-type units a few stay
 -- home as the anti-raid reserve (7: "fast units held back to intercept raids").
--- ── Maneuver plan (stance plan `army = "maneuver"`, bar_framework/maneuver_defence.lua) ──
--- The stance picks the army module: raid / hold = click_army (above), maneuver = blobs on a perimeter that intercept the
--- groups the shadows keep in view and go back to their posts.  Off for every other stance.
--- unit_runtime (2026-10-25): plan army = "defend" (and "hold", whose parked ring is gone) defends with the blobs and pushes with
--- click_army's raid groups while our ground army outweighs the scouted enemy's by plan.push.ratio (see the header).
--- The OUT army's own trade (2026-10-26: the units in click_army groups and the committed ones -- not the blobs defending the base, whose
--- losses to raids recalled a push that was 3.2x the enemy), since the current push / raid began, within GROUND_TRADE_S seconds: what
--- those units killed (attacker id) and lost (2026-10-25: click_army's group trade read 300k killed for 156k lost while 380 Tigers lost 159k
--- and killed 57k, so the pull-back never fired).
-local GROUND_TRADE_S = 150
-local gtrade = {}            -- { f, killed, lost }
-local function IsGroundArmy(defID)
-    local d = defID and UnitDefs[defID]
-    return d ~= nil and not d.canFly and not d.isBuilder and (d.speed or 0) > 0 and d.weapons ~= nil and #d.weapons > 0
-end
-local function NoteGroundTrade(frame, killed, lost) gtrade[#gtrade + 1] = { f = frame, killed = killed, lost = lost } end
-local function GroundTrade(frame, since)
-    local k, l, keep = 0, 0, {}
-    for _, e in ipairs(gtrade) do
-        if frame - e.f <= GROUND_TRADE_S * 30 then
-            keep[#keep + 1] = e
-            if not since or e.f >= since then k, l = k + e.killed, l + e.lost end
-        end
-    end
-    gtrade = keep
-    return { killed = k, lost = l, ratio = l > 0 and k / l or (k > 0 and 99 or 1) }
-end
 -- army production, metal/s: metal income x the strategy's army share
 local function ArmyProduction()
     local _, _, _, inc = Spring.GetTeamResources(myTeamID, "metal")
@@ -2569,35 +2480,30 @@ local function ArmyProduction()
     return (tonumber(inc) or 0) * (tonumber(share) or 0)
 end
 
-local push                -- below
-local function DefendPlan(plan) return plan ~= nil and (plan.army == "defend" or plan.army == "hold") end
--- click_army's settings for the current army mode: the slow group, the raid-group cap and SIDE_R while pushing, production-sized launches
--- and batch reinforcements while out.  Called from UpdatePush (so a new mode has them on the tick it starts) and before CA.Update.
+-- click_army's settings from the raid plan: the slow group, the raid-group cap, production-sized launches and batch reinforcements.
+-- Called before CA.Update.
 local function ApplyCAPush(plan)
     if not (CA and CA.CFG) then return end
     -- A raid plan (army = "raid") opts in with its own fields (user 2026-10-28; all default off): plan.raid_groups = how many fast raid
     -- groups at once (CLICK_ARMY MAX_GROUPS), plan.slow_group = units slower than 50 (Pounders, Thugs) walk as one more, slow group,
     -- plan.batch = new units gather at the stage and join in batches worth plan.prod_s (default 15) seconds of army production.
     local raidPlan = plan ~= nil and plan.army == "raid"
-    local slowOn = DefendPlan(plan) and ((plan.push and plan.push.slow) or 50) or (raidPlan and plan.slow_group and (plan.slow_speed or 50)) or 0
+    local slowOn = (raidPlan and plan.slow_group and (plan.slow_speed or 50)) or 0
     if CA.SetSlowSpeed then CA.SetSlowSpeed(slowOn) end
-    push.caGroups = push.caGroups or CA.CFG.MAX_GROUPS
-    local pushing = DefendPlan(plan) and push.mode == "push"
-    CA.CFG.MAX_GROUPS = pushing and ((plan.push and plan.push.raid_groups) or 2) or (raidPlan and plan.raid_groups) or push.caGroups
+    NET.caGroups = NET.caGroups or CA.CFG.MAX_GROUPS               -- the config's own cap, for plans without raid_groups
+    CA.CFG.MAX_GROUPS = (raidPlan and plan.raid_groups) or NET.caGroups
     -- SUPPORT arty (2026-11-01): while the arty element is on, at least its `groups` raid groups (the stance's own count may be lower)
     local minG = NET.ag and NET.ag.MinGroups and NET.ag.MinGroups() or 0
     if minG > 0 then CA.CFG.MAX_GROUPS = math.max(CA.CFG.MAX_GROUPS or 0, minG) end
-    CA.CFG.SIDE_R = pushing and ((plan.push and plan.push.side_r) or 2500) or nil
-    -- out (push / raid): a group launches with at least prod_s seconds of army production, and reinforcements gather and go in batches of
+    CA.CFG.SIDE_R = nil
+    -- plan.batch: a group launches with at least prod_s seconds of army production, and reinforcements gather and go in batches of
     -- that size (user 2026-10-25: "it never waited to group up ... most alive units were reinforcing")
-    local out = DefendPlan(plan) and push.mode ~= "defend"
     local batchRaid = raidPlan and plan.batch
-    CA.CFG.LAUNCH_PROD_S = out and ((plan.push and plan.push.prod_s) or 20) or (batchRaid and (plan.prod_s or 15)) or nil
-    CA.CFG.BATCH_REINFORCE = out or batchRaid or false
-    if CA.SetProduction then CA.SetProduction((raidPlan and batchRaid) and ArmyProduction() or push.prod or 0) end
+    CA.CFG.LAUNCH_PROD_S = (batchRaid and (plan.prod_s or 15)) or nil
+    CA.CFG.BATCH_REINFORCE = batchRaid or false
+    if CA.SetProduction then CA.SetProduction(batchRaid and ArmyProduction() or 0) end
 end
 
-push = { on = false, mode = "defend", since = nil, ratio = nil, lastRaidF = 0, logF = -1e9, caDef = nil, peak = nil, backF = -1e9 }
 -- av_rates: sampled once a second whatever the plan; published as mb.avOwnRate / avEnemyRate / avProjRatio (the fsm signals own_av_rate, enemy_av_rate, proj_ratio)
 function NET.av.Update(frame)
     local AVR, avT = NET.av.mod, NET.av.t
@@ -2713,7 +2619,7 @@ function NET.pk.Update(frame)
     end
 end
 
-local function UpdatePush(frame)
+local function UpdateArmyState(frame)
     local t0, m0
     if NET.prof then t0, m0 = NET.ProfBegin() end       -- (sub-step tags "push/...", profiling only)
     NET.av.Update(frame)
@@ -2725,55 +2631,8 @@ local function UpdatePush(frame)
     if NET.sw then NET.sw.Step(frame) end      -- SCOUT_WING
     if t0 then NET.ProfEnd("push/scout_wing", t0, m0) end
     local plan = WG and WG.Strategy and WG.Strategy.Plan and WG.Strategy:Plan()
-    if CA and CA.SetSurvive then CA.SetSurvive((plan and plan.survive) or (K.RAID_SQUAD ~= nil and plan ~= nil and plan.army ~= "raid")) end        -- the stance's plan.survive (raid_start): click_army steers away and dives only into holes
+    if CA and CA.SetSurvive then CA.SetSurvive(plan and plan.survive) end        -- the stance's plan.survive: hurt units leave a group
     if CA and CA.SetLine then CA.SetLine(plan and plan.line) end      -- the stance's plan.line (t3_demons): Demon groups march as a line abreast
-    if not DefendPlan(plan) then push.on, push.mode, push.since = false, "defend", nil; return end
-    local o = plan.push or {}
-    local holdF = (o.hold_s or 20) * 30
-    local own = (WG.MetalBot and WG.MetalBot.armyGround) or 0
-    local enemy = EI and EI.GroundValue and EI.GroundValue(frame) or 0
-    -- a ground raid on us now (raid_response's record, fresh), or an intruder inside the blobs' ring
-    local raid = WG.MetalBot and WG.MetalBot.raid
-    local raidV = (raid and frame - (raid.frame or -1e9) <= 60) and (raid.ground or 0) or 0
-    if raidV >= (o.back_value or 600) then push.lastRaidF = frame end
-    local quietS = (frame - push.lastRaidF) / 30
-    if push.mode ~= "defend" then push.peak = math.max(push.peak or 0, own) else push.peak = nil end
-    if push.mode ~= "defend" and not push.startF then push.startF = frame end
-    if push.mode == "defend" then push.startF = nil end
-    local trade = GroundTrade(frame, push.startF)
-    local caT = CA and CA.TradeSummary and CA.TradeSummary(frame) or nil
-    trade.badEnds = caT and caT.badEnds or 0
-    local prod = ArmyProduction()
-    push.prod = prod
-    local want, ratio, why = M.ArmyMode(push.mode, { own = own, enemy = enemy, quietS = quietS, raidV = raidV, trade = trade,
-                                                     peak = push.peak, coolS = (frame - push.backF) / 30, prod = prod,
-                                                     projRatio = WG.MetalBot and WG.MetalBot.avProjRatio }, o)
-    push.ratio = ratio
-    if frame - push.logF >= 1800 then
-        push.logF = frame
-        Spring.Echo(string.format("[UnitCtrl] %d:%02d army plan %s: own ground %.0f vs enemy %.0f (ratio %s), quiet %ds, raid on us %.0f",
-            math.floor(frame / 1800), math.floor(frame / 30) % 60, push.mode:upper(), own, enemy, ratio and string.format("%.2f", ratio) or "?",
-            math.floor(quietS), raidV))
-    end
-    if want == push.mode then push.since = nil; return end
-    push.since = push.since or frame
-    -- coming home on a bad trade / lost mass: at once (the army is losing); going out: held hold_s
-    local need = (want == "defend") and 30 or holdF
-    if frame - push.since >= need then
-        local from = push.mode
-        push.mode, push.on, push.since = want, want ~= "defend", nil
-        if want == "defend" then push.backF = frame; push.startF = nil else push.startF = push.startF or frame end
-        Spring.Echo(string.format("[UnitCtrl] %d:%02d army plan %s -> %s (%s): own ground %.0f (peak %.0f) vs enemy %.0f (ratio %s), trade %s, quiet %ds, raid on us %.0f",
-            math.floor(frame / 1800), math.floor(frame / 30) % 60, from:upper(), want:upper(), why or "-", own, push.peak or own, enemy,
-            ratio and string.format("%.2f", ratio) or "?",
-            trade and string.format("%.0f/%.0f", trade.killed or 0, trade.lost or 0) or "-", math.floor(quietS), raidV))
-    end
-    -- raid mode picks only weakly defended targets (click_army TARGET_DEF_MAX x quiet_def)
-    if CA and CA.CFG then
-        push.caDef = push.caDef or CA.CFG.TARGET_DEF_MAX
-        CA.CFG.TARGET_DEF_MAX = (push.mode == "raid") and push.caDef * (o.quiet_def or 0.5) or push.caDef
-    end
-    ApplyCAPush(plan)                       -- the new mode's click_army settings from its first tick
 end
 
 
@@ -2831,7 +2690,7 @@ local lastStance = nil
 -- cap_mode.lua says WG.CapMode.on --
 --   ATTACK: click_army launches at CAP_LAUNCH_AV with up to CAP_GROUPS groups, no hold-home / AA launch gate, no home garrison or home fighters;
 --   CULL: until the free slots reach the cap mode's want (Dragons, the proxy), fighters, Wasps, Shurikens and T1 army are self-destructed (CAP_CULL a
---   tick, those in their countdown counted as freed); the proxy's own units (within CAP_PROXY_R of it) are left alone -- they hold it.
+--   tick, those in their countdown counted as freed); 
 NET.cap = { pending = {}, saved = nil, culled = 0 }
 function NET.CapStep(frame)
     local cm = WG and WG.CapMode
@@ -2867,8 +2726,6 @@ function NET.CapStep(frame)
     end
     local need = (cm.want or 0) - (cm.free or 0) - inFlight
     if need <= 0 then return end
-    local PB = WG and WG.ProxyBase
-    local pr2 = (PB and PB.x) and 1500 * 1500 or nil
     local names = {}
     for _, role in ipairs({ "stunner", "raider" }) do local d = UnitDefNames[ROLES.Get(role) or ""]; if d then names[d.id] = true end end
     local cands = {}
@@ -2881,10 +2738,6 @@ function NET.CapStep(frame)
             if d.canFly and UQ.is_dedicated_aa(defID) then rank = 1                                 -- fighters
             elseif names[defID] then rank = 2                                                       -- Wasps, Shurikens
             elseif not d.canFly and UQ.has_weapons(defID) and (tonumber((d.customParams or {}).techlevel) or 1) <= 1 then rank = 3   -- T1 army
-            end
-            if rank and pr2 then
-                local x, _, z = Spring.GetUnitPosition(uid)
-                if x and (x - PB.x) ^ 2 + (z - PB.z) ^ 2 <= pr2 then rank = nil end               -- (the proxy's own: they hold it)
             end
             if rank then cands[#cands + 1] = { uid = uid, rank = rank, v = (d.metalCost or 0) } end
         end
@@ -2905,7 +2758,6 @@ end
 
 local function StanceHandover(frame)
     local name = WG and WG.Strategy and WG.Strategy.Name and WG.Strategy:Name()
-    if name and push.on then name = name .. "+" .. push.mode end    -- unit_runtime: defend <-> push / raid counts as a stance change
     if not name or name == lastStance then return end
     lastStance = name
     if WG and WG.MetalBot then WG.MetalBot.blobs = nil end
@@ -3082,17 +2934,10 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDef
         if teamID == myTeamID then NET.ad.OnDestroyed(unitID, unitDefID)
         elseif attackerTeam == myTeamID and attackerID then NET.ad.NoteKill(attackerID, unitDefID) end
     end
-    -- unit_runtime: the ground army's own trade (GroundTrade)
     do
         local f = Spring.GetGameFrame()
         local d = UnitDefs[unitDefID]
         local v = d and ((d.metalCost or 0) + (d.energyCost or 0) / 70) or 0
-        local function Out(uid) return uid ~= nil and (COMMIT.units[uid] ~= nil or (CA ~= nil and CA.InGroup ~= nil and CA.InGroup(uid))) end
-        if teamID == myTeamID then
-            if IsGroundArmy(unitDefID) and attackerTeam and attackerTeam ~= myTeamID and Out(unitID) then NoteGroundTrade(f, 0, v) end
-        elseif attackerTeam == myTeamID and IsGroundArmy(attackerDefID) and Out(attackerID) then
-            NoteGroundTrade(f, v, 0)
-        end
         -- av_rates: every armed enemy unit we kill (the enemy's reinforcement rate = change in the scouted value + what we killed)
         if NET.av.t and teamID ~= myTeamID and attackerTeam == myTeamID and d and not d.isBuilder and (d.weapons and #d.weapons > 0) and (d.speed or 0) > 0 then
             NET.av.mod.NoteKill(NET.av.t, f, v)
@@ -3291,7 +3136,6 @@ function widget:GameFrame(frame)
             S("threat_echo", EchoThreat, frame)
             if TL then S("threat_log", TL.Frame, frame) end
             S("publish", PublishState, frame)
-            if WG and WG.MetalBot then WG.MetalBot.pushMode = push.mode end     -- fsm signal push_mode
         end
     end
     if EI and frame % MECH.INTEL_PERIOD == 0 then S("enemy_intel", EI.Scan, frame) end
@@ -3356,23 +3200,14 @@ function widget:GameFrame(frame)
             brAir = BR.Mode() ~= "rally" or (bombPlan ~= nil and BR.CFG.RALLY_FIGHTERS)
         end
         if AW and not brAir and not (EG and EG.Hunting()) then S("air_wing", AW.Update, frame) end    -- before CA: its fighters are claimed first
-        S("push", UpdatePush, frame)
+        S("push", UpdateArmyState, frame)
         S("stance_handover", StanceHandover, frame)
         S("committed", UpdateCommitted, frame)
         S("cap", NET.CapStep, frame)
         if CA then
-            if K.RAID_SQUAD and CA.SetOnly then CA.SetOnly(nil) end
-            -- unit_runtime: always raid here.  plan army = "hold" used to park the whole army at the stage point (click_army
-            -- hold mode); now "hold" / "defend" run the maneuver blobs and reach this branch only while pushing.
-            -- A "defend" push runs click_army's slow group (plan.push.slow, default 50: Mammoths / Pounders screen, Sheldons
-            -- behind them, trading with the enemy army) next to the fast groups that hunt build power.
+            -- the stance's raid plan drives click_army (ApplyCAPush)
             local plan = WG and WG.Strategy and WG.Strategy.Plan and WG.Strategy:Plan()
-            -- a "defend" PUSH = the main push (the slow group: Mammoths, Sheldons, Banishers ... below plan.push.slow) and
-            -- plan.push.raid_groups fast groups (default 2) that go for the sides (SIDE_R) while the main push draws the enemy army
             S("click_army", function()
-                if CA.SetSlowSpeed then
-                    CA.SetSlowSpeed(DefendPlan(plan) and ((plan.push and plan.push.slow) or 50) or 0)
-                end
                 ApplyCAPush(plan)
                 CA.SetMode("raid", frame)
                 CA.Update(frame)

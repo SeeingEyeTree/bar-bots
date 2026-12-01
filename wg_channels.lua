@@ -28,7 +28,7 @@ M.SCHEMA = {
         foeDist = "number", threats = "table", raid = "table", airLosses = "number", intel = "table",
         scoutWant = "number", ringRadarWant = "number", callScouts = "number",
         armyCount = "number", armyValue = "number", armyGround = "number", armyAir = "number", squadHave = "number", squadWant = "number", squadMade = "number", garrisonHave = "number", garrisonWant = "number", garrisonMade = "number", avOwnRate = "number", avEnemyRate = "number", avProjRatio = "number",
-        trade = "table", airKills = "number", airLost = "number", hunt = "boolean", airAlarm = "table", airRaid = "table", raidAir = "table", supportHold = "table", pushMode = "string", blobs = "table",
+        trade = "table", airKills = "number", airLost = "number", hunt = "boolean", airAlarm = "table", airRaid = "table", raidAir = "table", supportHold = "table", blobs = "table",
         anchors = "table",
         pushTrade = "table",   -- death_ledger.Trade("PUSH", 180): { killed, lost } over the last 3 min (needs/portfolio.lua: heavy's results)     -- defence/anchor.lua (ANCHORS): { [guard key] = anchors alive } (needs/guard.lua's `have`)
         rez = "table",         -- rez_broker.Demand(): { want, reclaim, repair, bots, frame } rez bots the work wants (lab_rules' rez floor)
@@ -47,8 +47,6 @@ M.SCHEMA = {
     DecoyLabs   = { kind = "table" },                               -- { [labID] = {id, x, z, ready, decoys, decoyMax, line = true[, sink = true]} } decoy T2 bot labs: the line's (line_decoy.lua) or the sink's (metal_sink.lua SINK_DECOY_LABS)
     SinkPlan    = { kind = "table", fields = { rate = "number", perLab = "number", jobs = "number", decoyLabs = "boolean", capReserve = "number" } },   -- metal_sink.lua: one decoy's metal/s on the sink unit, decoys per sink lab, sink labs in flight, the sink owns the decoy labs, unit-cap slots kept for the sink unit
     SinkLiftTids = { kind = "table" },                              -- { transportID, ... } the metal sink's air lift (sink_lift.lua); air_lift.lua leaves them alone
-    ProxyBase   = { kind = "table", open = true },                  -- proxy_base.lua: the forward base { x, z, key, labID, state, go, labs, want, static, lrpc ... }
-    ProxyConvoy = { kind = "table", open = true },                  -- sink_lift.lua: the proxy's nano convoy in flight { state, x, z, tx, tz, n } (air_wing escorts it)
     DragonLab   = { kind = "table", fields = { id = "number", x = "number", z = "number", ready = "boolean", decoys = "table", decoyMax = "number", unit = "string", spot = "number" } },
     DragonLabs  = { kind = "table" },                               -- { [labID] = DragonLab-shaped }
     LabBroker   = { kind = "table", fields = { LB = "any", lb = "any" } },

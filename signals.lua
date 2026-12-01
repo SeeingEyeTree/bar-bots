@@ -151,8 +151,6 @@ M.list = {
       function(s) return s.defence and s.defence.covered end },
     { "def_cover_s",     "number", "seconds def_covered has held", "s", function(s) return s.defence and s.defence.coverS end },
     { "hunt",            "bool",   "the game is won; bombers hunt the commander", "", function(s) return s.hunt end },
-    -- army mode (unit_runtime ArmyMode, published as mb.pushMode)
-    { "push_mode",       "string", "army mode of a defend plan: defend | push | raid", "", function(s) return s.pushMode end },
     -- goal_system ACT (2026-11-23, CORE_T1G): the goal's posture and whether its bomb wave / mass army is ready.  nil without GOALS.ACT.
     { "goal_posture",    "string", "the goal system's posture: raid | fortify | bomb | mass", "", function(s) return s.goal and s.goal.posture end },
     { "goal_ready",      "bool",   "the posture's wave / army is ready (bomb: bombers >= need; mass: the mission launched)", "",
