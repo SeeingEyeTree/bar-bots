@@ -19,7 +19,7 @@ does not bring them back.
   runs_speed/<base> runs_speed/<tag>`. It replays a real game in BAR with your code: cost per game-minute, MB allocated, frames over
   16/33/50 ms, and order digests (were the decisions the same?). The demo is named in the script's docstring.
 - **eco_sim does not measure this cost.** It runs LuaJIT with no enemy, every engine call there is a table read, and every
-  enemy-scaled path is idle. Use it for order checks (`python order_check.py check`), not timing.
+  enemy-scaled path is idle. Use it for order checks (two `eco_sim.py run`s with `ECOSIM_ORDER_DUMP=<file>`, diffed), not timing.
 - **The profiler:** `[UPROF]` rows list every `NET.Safe` tag with seconds, call count and worst call. `METALBOT_LUAPROF=1` turns it
   on (eco_sim, and `bot_testing.py` games); `speed_bench` turns it on itself.
   - A new subsystem gets its own tag (`S("my_thing", fn, frame)` in `unit_runtime`'s GameFrame).
@@ -123,7 +123,8 @@ A feature that is O(n²) in units is a bug at 3,000 units, even if it is fine in
 ## 7. Refactoring without changing decisions
 
 - **The checks:**
-  - `python order_check.py check` (eco_sim, every order of 4-7 games). This is the strict test.
+  - The eco_sim order dump: run the live bots before and after with `ECOSIM_ORDER_DUMP=<file>` (the sim then uses a fixed `pairs`
+    order) and diff the files. This is the strict test. (`order_check.py`, which wrapped it, was removed 2026-11-30.)
   - `speed_bench.py --digest` on the real replay: evidence, not proof. Its digests drift between identical runs from about minute
     14, and any change in how much the Lua allocates can move them. Some code iterates `pairs()` over tables keyed by tables, and
     that order follows memory addresses. A run that matches a baseline run up to a minute decided identically up to it; a later

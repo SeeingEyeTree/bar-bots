@@ -20,7 +20,7 @@
 
 local M = {}
 
-M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "SPINE_CON_PRIO", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SPINE_DECOYS", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "BLOCK_AIR_STANCE", "RAMP_AIR_LABS", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "REZ_ORDERS", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
+M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "SPINE_CON_PRIO", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SPINE_DECOYS", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "BLOCK_AIR_STANCE", "RAMP_AIR_LABS", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "REZ_ORDERS", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "AIR_CONS_FIRST", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
 
 -- COMPLEMENT (nil = off; 2026-11-25, CORE_v5, user: "find a spot where you can work in tigers without losing too much tempo.  The lab and nanos
 -- that need to be built are the cost.  If it can be paid start adding in a few tigers ... not a full swap, a complement to the t1 units"):
@@ -235,6 +235,9 @@ local SHURI_MAX = O("SHURI_MAX", 25)
 -- true: the standing Shuriken floor (ShuriWant) may go ahead of the air lab's owed cons all game, not only while a raid is on.  A bot
 -- without a unit controller (CORE_HUMAN) never sees a raid (WG.MetalBot is nil), so the air-con hold kept the Shurikens out (2026-10-25 game).
 local SHURI_LIFT_ALWAYS = O("SHURI_LIFT_ALWAYS", false)
+-- AIR_CONS_FIRST (2026-11-30, user: "give the air cons prio over shurikens"): the T1 air lab's owed air cons are never pushed back -- no raid or
+-- Shuriken floor lifts the hold (the hold only lasts while cons are owed; macro TileLabHold).  false = the old lifts.
+local AIR_CONS_FIRST = O("AIR_CONS_FIRST", false)
 -- Air defence (user 2026-10-25, from a CORE game that saw a bomber at ~11:30 and a 30-bomber wave on its way at ~13:30 and built
 -- no AA).  The unit controller publishes mb.airRaid (enemy bombers in our half of the map).
 --   AA floor   once any bomber has been seen, keep AA_FLOOR_BASE + AA_FLOOR_PER_BOMBER x (most bombers seen at once) ground AA
@@ -586,7 +589,7 @@ local function PickUnit(options, metalCur)
 end
 
 -- ── Spine labs ────────────────────────────────────────────────────────────────
--- A lab inside a spine cell is run by the spine (WG.Spine, bar_framework/spine.lua).
+-- A lab inside a spine cell is run by the spine (WG.Spine, bar_framework/slot_spine.lua).
 --   * T2/T3 spine labs (Mammoth / Tiger / Demon): not run by the scout/floor/surplus logic
 --     below.  They make cons first and then their army unit continuously, because how much
 --     is SPENT on units is decided by how many spine nanos are working, not by whether metal
@@ -1408,13 +1411,6 @@ local function Describe(labID, labDefID, frame)
         lab.isSpamLab, lab.only = true, "spam-lab"
         return lab
     end
-    -- PROXY (proxy_base.lua, user 2026-11-08: "It can ignore the stance, its job is to build the best things to stay alive"): a proxy base's lab makes what
-    -- the proxy's crew asks for (WG.ProxyBase.want) and nothing else ("proxy-lab" owns it)
-    local pb = WG and WG.ProxyBase
-    if pb and pb.labs and pb.labs[labID] then
-        lab.isProxyLab, lab.only = true, "proxy-lab"
-        return lab
-    end
     -- SCOUT WING: a scout lab makes the wing's scouts and nothing else ("scout-lab" owns it)
     local sclKind = SQUAD.ScoutLabKind(labID)
     if sclKind then
@@ -1430,7 +1426,7 @@ local function Describe(labID, labDefID, frame)
     -- Round 3 (user 2026-10-14): the air-con hold also gave way to nothing but raids all game (0 floor Shurikens before
     -- 11:00); the standing Shuriken force (RAID.SHURI_STANDING) may go ahead of the owed cons too.
     local shuriLift = false
-    if airConsFirst and (RAID.airLab or SHURI_LIFT_ALWAYS) and not isSpine and UnitDefs[labDefID] and UnitDefs[labDefID].name == ROLES.Get("lab_t1_air") then
+    if airConsFirst and not AIR_CONS_FIRST and (RAID.airLab or SHURI_LIFT_ALWAYS) and not isSpine and UnitDefs[labDefID] and UnitDefs[labDefID].name == ROLES.Get("lab_t1_air") then
         airConsFirst, liftedHold = false, true
         shuriLift = C.shuriRoom > 0 and (SHURI_LIFT_ALWAYS or Have("shuri", frame) < RAID.SHURI_STANDING)
     end
@@ -1848,16 +1844,6 @@ RegisterWants = function()
              local short = w and ((lab.scoutKind == "air") and w.airShort or w.groundShort) or 0
              if short <= 0 then return nil end
              return CheapestScout(GetBuildCache(lab.defID).scouts)
-         end }
-    -- PROXY: a proxy lab keeps 2 of what the proxy's crew wants queued (Pounders / cons from the T1 lab, Tzars / T2 cons from the T2 lab).  Not charged
-    -- to the army budget: the proxy has first call on metal (user 2026-11-08)
-    add{ name = "proxy-lab", prio = 200, mode = "topup", why = "proxy", note = false, depth = function() return 2 end,
-         applies = function(lab) return lab.isProxyLab end,
-         pick = function(lab)
-             local pb = WG and WG.ProxyBase
-             local name = pb and pb.want and pb.want[lab.id]
-             local d = name and DefIDOf(name)
-             if d and CanBuildSet(lab.defID)[d] then return d end
          end }
     -- PUSH: a heavy push unit (Pounder / Thug) ahead of the queue in a lab that builds one, while the push is short of its share (PushRoom above)
     add{ name = "push", prio = 72, mode = "ahead", why = "push",
@@ -2293,14 +2279,14 @@ function widget:GameFrame(frame)
             if SQUAD.spineAir then want[ROLES.Get("fighter_t1")] = true end
         end
         C.SP.SetRequired(want)
-    end
-    for labID, labDefID in pairs(labs) do
-        SQUAD.Safe("service", function() LB.Service(lb, Describe(labID, labDefID, frame), frame) end)     -- one lab's failing pick does not stop the others
         -- (2026-11-30) heavy_push REZ LABS_PER: forward bot labs for the push's rez bots (WG.MetalBot.push.labWant, fresh within 10 s)
         if C.SP.SetLabMin then
             local p = WG and WG.MetalBot and WG.MetalBot.push
             C.SP.SetLabMin((p and p.labWant and frame - (p.labF or -1e9) <= 300) and p.labWant or nil)
         end
+    end
+    for labID, labDefID in pairs(labs) do
+        SQUAD.Safe("service", function() LB.Service(lb, Describe(labID, labDefID, frame), frame) end)     -- one lab's failing pick does not stop the others
     end
     SQUAD.Safe("broker", LB.Update, lb, frame)
 end

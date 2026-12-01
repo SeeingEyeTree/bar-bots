@@ -34,7 +34,7 @@ local LEDGER = VFS.Include("LuaUI/Widgets/bar_framework/eco_ledger.lua")   -- sp
 local UQ = VFS.Include("LuaUI/Widgets/bar_framework/unit_query.lua")   -- the per-frame unit snapshot (C5)
 local RegisterJobs                                                       -- defined below the jobs it registers
 
-LT.NIL_OPTIONS = { "NC_ESTOR", "NC_LINE_CONSOLIDATE", "GRID_FOCUS", "AIR_LAB_INCOME", "NANO_CREW_PAUSE_SHARE", "SHARE_GOV_ALPHA_FLOOR", "SHARE_GOV_ALPHA_CAP", "SHARE_GOV_MIN_ALPHA", "NANO_FIRST", "ANTINUKE_GRIDS", "BANK_LOW", "CAPSTONE_MAX", "CAP_SLACK_FRAC", "CONSOLIDATE_MAX", "CON_HOLD", "EARLY_CAPSTONES", "EARLY_CAPSTONE_NANOS", "FAST_OPEN_CAP", "HELP_ANY", "HELP_MAX", "HELP_NANOS", "NANO_CREW_NANOS", "PLANNER_CFG", "PLANNER_NEW_CELLS", "PLANNER_ONLY", "RECLAIM_BUDGET_FRAC", "RECLAIM_EVERY", "RETROFIT_FLOAT_BATCH", "RETROFIT_FLOAT_FRAC", "SPEND_SLOW", "STACK_HALF", "TIGHT_FLOAT_FRAC", "TIGHT_FLOAT_FRAMES", "TIGHT_FLOAT_START", "WIND_LATTICE", "EP_RATIO", "EP_BANK_SECONDS", "NC_BUILD_AFTER_NANOS", "NC_WIND_UNTIL_FUSION", "NC_T2_LAB_TARGET_S", "LANE_AIR_LAB_LABS" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
+LT.NIL_OPTIONS = { "NC_ESTOR", "NC_LINE_CONSOLIDATE", "GRID_FOCUS", "AIR_LAB_INCOME", "NANO_CREW_PAUSE_SHARE", "SHARE_GOV_ALPHA_FLOOR", "SHARE_GOV_ALPHA_CAP", "SHARE_GOV_MIN_ALPHA", "NANO_FIRST", "ANTINUKE_GRIDS", "BANK_LOW", "CAPSTONE_MAX", "CAP_SLACK_FRAC", "CONSOLIDATE_MAX", "CON_HOLD", "EARLY_CAPSTONES", "EARLY_CAPSTONE_NANOS", "FAST_OPEN_CAP", "HELP_ANY", "HELP_MAX", "HELP_NANOS", "NANO_CREW_NANOS", "RECLAIM_BUDGET_FRAC", "RECLAIM_EVERY", "RETROFIT_FLOAT_BATCH", "RETROFIT_FLOAT_FRAC", "SPEND_SLOW", "STACK_HALF", "TIGHT_FLOAT_FRAC", "TIGHT_FLOAT_FRAMES", "TIGHT_FLOAT_START", "WIND_LATTICE", "EP_RATIO", "EP_BANK_SECONDS", "NC_BUILD_AFTER_NANOS", "NC_WIND_UNTIL_FUSION", "NC_T2_LAB_TARGET_S", "LANE_AIR_LAB_LABS", "VP_ASSIST_PRIO" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
 LT.CFG = {
     GAP            = 48,          -- elmos between the line's outer edge and the first grid
     NANO_FIRST     = nil,         -- n: every grid's first jobs are n nanos, chained (a nano a finished nano reaches first); nil = the blueprint's order
@@ -65,6 +65,7 @@ LT.CFG = {
     GRID_BANK_FAST = 3000,        -- ...or the bank at which it does so (no 15 s gap)...
     GRID_FAST_ENERGY = 0.05,      -- ...provided the energy bank is at least this share of storage
     GRID_HANDOFF   = 0.30,
+    AIR_CON_CAP = false,          -- { n, from, per_income, max }: T1 air cons alive + ordered stay under n (+1 per per_income m/s over from), con_orders AirConCapFull
     AIR_CON_RESERVE = 2,          -- T1 air cons kept ready beyond what the jobs want (con_broker reserve; the labs make up the shortfall)
     HELPER_CAP      = nil,        -- most air cons that may sit on the two helper jobs (grid helpers + fusion helpers) at once; nil = every open slot
                                   -- (3 per grid: 40-120 helpers by 15 min, and the labs kept ordering cons to fill them).  Free cons beyond it stay in
@@ -141,7 +142,6 @@ LT.CFG = {
     ENERGY_BUILDING = nil,        -- what a wind block becomes under energy push / consolidation (default corfus; corafus = 3000 E in the same 96x96)
     EARLY_CAPSTONES = nil, EARLY_CAPSTONE_NANOS = 4,   -- the first N grids build their T2 lab once this many nanos stand
     RETROFIT_FLOAT_CONS = false, RETROFIT_FLOAT_FRAC = 0.2, RETROFIT_FLOAT_BATCH = 2,   -- idle T2 labs make cons while metal floats and grids wait
-    GRID_PLANNER = false, PLANNER_CFG = nil,   -- bar_framework/eco_planner.lua: simulate the next 90 s to pick mex / wind / nano
     GRID_STALL_RULE = false,      -- grid builders: metal stalling -> mex, energy stalling -> wind, neither -> nano (blueprint_placer.StallRuleInterrupts)
     -- NANO_CREW (user, 2026-10-12): once NANO_CREW_AFTER grids are open, the next NANO_CREW_SIZE air cons are a crew that builds NANOS in
     --   grids with fewer than NANO_CREW_NANOS finished nanos: each idle member goes to the grid nearest it and takes NANO_CREW_NANOS of that
@@ -220,15 +220,11 @@ LT.CFG = {
     VP2 = false, VP2_AFTER_S = 10, VP2_MIN_FRAME = 4 * 60 * 30 + 30 * 30, VP2_WAIT_MAX_S = 90, SPINE_DELAY_S = 20,
     RAID_FOCUS = false, RAID_FOCUS_VALUE = 500, RAID_FOCUS_HOLD_S = 15,
     VP_NANO_ASSIST = false,
+    VP_ASSIST_FREE_FOR_FRAMES = false,   -- (kept off in CORE_NEEDS: VP_ASSIST_PRIO does it better)
+    VP_ASSIST_PRIO = nil,         -- 2026-11-30: the nano-broker priority of the assist's hold (nil = PRIO.VP 0.25, above nearly everything); 2.2 = below the
+                                  -- spine's frame help (HANDOFF 2) and the block's CHAIN / FOCUS, so a frame in reach takes the nano and it comes back after   -- 2026-11-30: a nano held on the vehicle lab is let go while one of our building frames is in its reach
     -- NANOS_FIRST (user 2026-10-27): the lab's nanos are built BEFORE the lab (the con places them, then the lab) so they stand free and the lab is built fast and the line keeps scaling; false = the lab, then its nanos.
     VP_NANOS_FIRST = false, AIR_LAB_NANOS_FIRST = false, NANOS_FIRST_LEAD = 20 * 30,   -- LEAD: frames added to the lab's start time for the nanos
-    SECOND_SPINE   = false,        -- true: line cons that finish their row start a second slot_spine instance elsewhere on the enemy side (line_transition/spine2.lua)
-    SPINE2_CONS    = 2,            -- ... how many finished line cons it takes
-    SPINE2_MIN_FRAME = 9000,       -- ... not before this frame (5:00)
-    SPINE2_SIDE    = "away",       -- ... "away": behind the line, away from the enemy (enemy raiders killed its cons on the enemy-facing strip, mirror 2026-10-27); falls back to the enemy side if there is no room.  "enemy": beside the first spine
-    SPINE2_OFFSET  = 2400,         -- ... enemy side: its base sits this far along the line from the first spine's (tried on both sides, the one nearer the map centre wins); away side: the offsets tried are 0, 1/3, 2/3 and 1 of this, either way
-    SPINE2_FRAC    = 0.4,          -- ... its share of the income it plans with while both stand (the first gets 1 - this); the one that stands alone gets all of it, the other keeps this much to rebuild
-    SPINE2_CFG     = { MAX_BLOCKS = 4 },   -- slot_spine overrides of the second spine (it also drops the first spine's air labs from LAB_CANDIDATES: it has no air cons)
     AIR_LAB_FLOAT = false,         -- true: after EARLIEST_FRAME the air lab also goes down on a metal float (besides the bank + income test); LATEST_FRAME is the backstop
     AIR_LAB_INCOME = nil,          -- m/s: after EARLIEST_FRAME the air lab also goes down once metal income reaches this, whatever the bank holds
     AIR_LAB_FLOAT_FRAC = 0.25,     -- the bank counts as floating at this share of the metal storage ...
@@ -500,7 +496,7 @@ local X = { LT = LT, CB = CB, BC = BC, CH = CH, Clock = Clock, Key = Key, jobs =
 -- a module reading an export that no earlier module made is an install-order mistake: fail at load, not 20 minutes into a game
 setmetatable(X, { __index = function(_, k) error("line_transition: X." .. tostring(k) .. " read before a module exported it (install order)", 2) end })
 for _, name in ipairs({ "con_orders", "grid_recovery", "grid_core", "grid_interrupts", "grid_helpers", "grid_retrofit",
-                        "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "spam_lab", "scout_lab", "lane_air_lab", "radar_ring", "line_decoy", "radar_posts", "spine_cons", "spine2",
+                        "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "spam_lab", "scout_lab", "lane_air_lab", "radar_ring", "line_decoy", "radar_posts", "spine_cons",
                         "nano_cols/nanos", "nano_cols/ferry", "nano_cols/plan", "nano_cols/fronts", "nano_cols/crews", "nano_cols/recovery" }) do
     VFS.Include(INC .. name .. ".lua").Install(X)
 end
@@ -982,7 +978,7 @@ end
 -- What the spine borrows (see SPINE_BRIEF.md): constructors from the air-con pool, a way to reserve grid cells, the
 -- unit-cap test, and a lab.  Its stack of 480-cell blueprints lies on the grid lattice (anchored on the first grid
 -- cell), is reserved when the air lab finishes (before any grid cell is seeded), and cell 1 opens when the vehicle
--- lab stands.  Everything unit-related lives in bar_framework/spine.lua.
+-- lab stands.  Everything unit-related lives in bar_framework/slot_spine.lua.
 
 -- Metal value of our finished ground army (armed, mobile, non-air, non-builder).  Gates the T2 labs.
 local function SpineGroundArmyValue(T)
@@ -1088,7 +1084,7 @@ local function OnNanoCols(T, x, z, pad, bounded)
     return c >= -(pad or 0) and c <= L.width + (pad or 0)
 end
 
--- The host environment of a slot_spine instance (the first spine, and the second one: line_transition/spine2.lua).
+-- The host environment of the slot_spine instance.
 local function SpineEnv(T, g)
     return {
         BP_PLACER = T.BP, NANO = T.BP.NANO, blueprints = T.spineBPs,
@@ -1228,7 +1224,7 @@ StartSpine = function(T, frame)
     local SM = T.spineMod
     if SM.SpendCapacity then LEDGER.Register(T.WG, "spine", { capacity = function() return (SM.SpendCapacity()) end,      -- what its nanos can spend
                                                          energyPerMetal = SM.EnergyPerMetal and function() return SM.EnergyPerMetal() end or nil }) end   -- ... and its comp's E per metal
-    if SM.PoolTake then            -- (the older spine.lua of LINE_CLICK_v16 / LINE_BOMB has no pool API)
+    if SM.PoolTake then
         CB.AddPool(T.CB, "spine-ground", {
             take  = function(owner, req) return SM.PoolTake(owner, req) end,
             give  = function(uid, owner) SM.PoolGive(uid, owner) end,
@@ -1490,6 +1486,20 @@ local function UpdateVpAssist(T, frame)
     for _, nid in ipairs(T.BP.NanosInRange(x, z) or {}) do NANO.Assist(NANO.PRIO.VP, nid, id) end
 end
 
+-- One of our building frames (not a unit in a lab) under construction within a nano's build reach?  (VP_ASSIST_FREE_FOR_FRAMES)
+local function FrameInReach(T, nid, labID)
+    local nx, _, nz = Spring.GetUnitPosition(nid)
+    local nd = UnitDefs[Spring.GetUnitDefID(nid) or -1]
+    if not (nx and nd) then return false end
+    for _, uid in ipairs(Spring.GetUnitsInCylinder(nx, nz, (nd.buildDistance or 400) + 40, T.teamID) or {}) do
+        if uid ~= labID and Spring.GetUnitIsBeingBuilt(uid) then
+            local ud = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+            if ud and ud.isBuilding then return true end
+        end
+    end
+    return false
+end
+
 -- VP_NANO_ASSIST: the finished vehicle lab keeps its nanos while the strategy wants a big army early (every second)
 local function UpdateVpNanoAssist(T, frame)
     if not (T.CFG.VP_NANO_ASSIST and frame % 30 == 0) then return end
@@ -1511,7 +1521,11 @@ local function UpdateVpNanoAssist(T, frame)
     end
     if on then
         for _, nid in ipairs(T.BP.NanosInRange(x, z) or {}) do
-            if NANO.Guard(NANO.PRIO.VP, nid, id) then held[nid] = id end   -- Guard, not Assist: an assist on a finished lab expires every tick
+            -- 2026-11-30 (user, real game: "when you lock the 2 nanos right next to the starting lab it prevents them from helping build the first
+            -- nanos in the spine"): a nano with one of our building frames going up in its reach builds that first, then comes back to the lab
+            if T.CFG.VP_ASSIST_FREE_FOR_FRAMES and FrameInReach(T, nid, id) then
+                if held[nid] then NANO.Release(nid); held[nid] = nil end
+            elseif NANO.Guard(T.CFG.VP_ASSIST_PRIO or NANO.PRIO.VP, nid, id) then held[nid] = id end   -- Guard, not Assist: an assist on a finished lab expires every tick
         end
     else
         for nid, lab in pairs(held) do                                -- release what this lab held (the nanos go back to their eco jobs)
@@ -1642,24 +1656,17 @@ function LT.Update(T, frame, res)
     UpdateVpNanoAssist(Vp2(T), frame)
     UpdateSpineOpen(T, frame)
     UpdateRaidFocus(T, frame)
-    if T.spineOn then
-        local r1, r2 = X.Spine2Split(T, res)
-        T.spineMod.Update(frame, r1)
-        if r2 then T.spine2Mod.Update(frame, r2) end
-    end
-    X.UpdateSpine2(T, frame)
+    if T.spineOn then T.spineMod.Update(frame, res) end
 end
 
--- a line con finished its lane: the second spine may take it (spine2.lua), or it builds an air lab past the lane's end (lane_air_lab.lua)
+-- a line con finished its lane: it may build an air lab past the lane's end (lane_air_lab.lua)
 function LT.OnLaneDone(T, laneID, conID)
-    X.Spine2LaneDone(T, laneID, conID)
     X.LaneAirLabDone(T, laneID, conID)
 end
 
 function LT.OnUnitCreated(T, unitID, defID, builderID)
     X.RadarRingCreated(T, unitID, defID, builderID)
     if T.spineOn then T.spineMod.OnUnitCreated(unitID, defID, builderID) end
-    if T.spine2On then T.spine2Mod.OnUnitCreated(unitID, defID, builderID) end
 end
 
 function LT.OnUnitFinished(T, unitID, defID, x, z)
@@ -1698,7 +1705,6 @@ function LT.OnUnitFinished(T, unitID, defID, x, z)
         end
     end
     if T.spineOn then T.spineMod.OnUnitFinished(unitID, defID, x, z) end
-    if T.spine2On then T.spine2Mod.OnUnitFinished(unitID, defID, x, z) end
     if T.nc then X.NcUnitFinished(T, unitID, defID, x, z) end
     CB.EachSession(T.CB, function(st) T.BP.OnUnitFinished(st, unitID, defID, x, z) end)
     LineDecoyFinished(T, unitID, defID, x, z)
@@ -1735,12 +1741,10 @@ function LT.OnUnitFromFactory(T, unitID, defID, factID)
     if IsGroundCon(gd) then
         local owner
         if gd.canResurrect then owner = "rez"
-        elseif factID and ((factID == T.vpID) or (factID == T.vp2ID) or (T.spineOn and T.spineMod.IsLab and T.spineMod.IsLab(factID))) then owner = "spine"
-        elseif factID and T.spine2On and T.spine2Mod.IsLab(factID) then owner = "spine2" end
+        elseif factID and ((factID == T.vpID) or (factID == T.vp2ID) or (T.spineOn and T.spineMod.IsLab and T.spineMod.IsLab(factID))) then owner = "spine" end
         LT.AdoptCon(T, unitID, owner)
     end
     if T.spineOn then T.spineMod.OnUnitFromFactory(unitID, defID, factID) end
-    if T.spine2On then T.spine2Mod.OnUnitFromFactory(unitID, defID, factID) end
 end
 
 function LT.OnUnitDestroyed(T, unitID, attackerID)
@@ -1759,7 +1763,6 @@ function LT.OnUnitDestroyed(T, unitID, attackerID)
     X.SpamLabDestroyed(T, unitID)
     X.ScoutLabDestroyed(T, unitID)
     if T.spineOn then T.spineMod.OnUnitDestroyed(unitID, attackerID) end
-    if T.spine2On then T.spine2Mod.OnUnitDestroyed(unitID, attackerID) end
     if T.nc then X.NcUnitDestroyed(T, unitID) end
 end
 

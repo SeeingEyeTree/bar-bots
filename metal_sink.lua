@@ -428,7 +428,6 @@ function M.Sites()
     for _, J in ipairs(SK.jobs) do
         out[#out + 1] = { key = J.spot, x = J.x, z = J.z, facing = J.facing, kind = J.kind or "sink", frameID = J.id, decoys = 0, lab = KindLabDef(J.kind or "sink") }
     end
-    for _, x in ipairs((E.extraSites and E.extraSites()) or {}) do out[#out + 1] = x end      -- proxy_base.lua's site (key 1000+), for the lift
     table.sort(out, function(a, b) return a.key < b.key end)
     return out
 end

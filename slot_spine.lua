@@ -28,7 +28,7 @@
 
 local SP
 do
-    local ok, r = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/spine.lua")    -- geometry helpers only
+    local ok, r = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/spine_geom.lua")    -- the orientation helpers
     SP = ok and r or nil
 end
 
@@ -94,6 +94,7 @@ M.CFG = {
     -- from its site is flown (env.Lift); an air con is ordered only for a lab an air con can place (a T2 bot lab's lane job ordered one); a lab is
     -- planned when ANY con or lab of ours can serve it (HasConSource).  [CP] rows: the route and the wait.  false = as before.
     CON_PLAN      = false,
+    NEAR_CONS     = false, -- 2026-11-30: a block's nanos take the free con nearest the block (not any), flown in past CP_LIFT_DIST
     CP_LIFT_DIST  = 1500, -- CORE_NEEDS 2026-11-26: make before break -- while a planned lab is missing, no lab that builds the comp is surplus (PlanLabs)
     RECLAIM_UNNEEDED = false, -- DRAGON_ECO: a lab the plan no longer has at all (slot or adopted) is reclaimed after RECLAIM_DELAY even when
                               -- no slot is wanted, once a lab that builds the comp stands (false: only when its slot is wanted)
@@ -493,11 +494,11 @@ function M.EnergyPerMetal()
 end
 -- { [unitName] = true }: units other systems ask the labs for (lab_rules passes WG.LabOrders.Wanted() every tick); PlanLabs keeps a lab for each
 function M.SetRequired(names) if S then S.required = names end end
-
 -- (2026-11-30, heavy_push REZ LABS_PER; user: "you want the bot labs forward so they have to walk the shortest distance") another system asks for at
 -- least n labs of a type, placed in the free slots nearest (x, z): { [labName] = { n = N, x = X, z = Z } } or nil.  PlanLabs plans them (past the
 -- comp's count); GridFreeSlot picks the slot nearest that point instead of the spine's pull point.
 function M.SetLabMin(t) if S then S.labMin = t end end
+
 -- ── Sessions (placer states for blocks and slot jobs) ────────────────────────
 
 local function NewSession(kind, layout, ax, az, extra)
@@ -677,7 +678,9 @@ function M.MissingConWanted(labID, labDefID)
         end
         if nobody then
             for _, od in ipairs(BT.ConsMadeBy(ld)) do
-                if BT.CanBuild(od.id, wanted) and not S.conPending[od.id] then return true end
+                -- the cheapest con that can place it; if one is on its way, wait for it (2026-11-30: falling through to the next type
+                -- ordered amphibious Muskrats whenever a corcv was pending)
+                if BT.CanBuild(od.id, wanted) then return not S.conPending[od.id] end
             end
         end
     end
@@ -867,8 +870,13 @@ local function ServiceBuilders(ses)
         local nano = UnitDefNames.cornanotc
         while nano and #st.builders < Cfg().BUILDERS_PER_JOB do
             local offAir = ses.lat ~= nil and ses.lat.off and OffAirCon()
-            local uid = (offAir and env.TakeCon(nano.id, true)) or TakeOwnCon(nano.id) or (not env.GroundOnly and env.TakeCon(nano.id, true)) or nil
+            -- NEAR_CONS (2026-11-30, user: "cons in the spine don't seem to understand that they should try and build near them" -- a free con anywhere
+            -- walked across the map to an offshoot block): the free con nearest the block, flown in if it is far (CPServed's CP_LIFT_DIST rule)
+            local near = Cfg().NEAR_CONS
+            local uid = (offAir and env.TakeCon(nano.id, true)) or TakeOwnCon(nano.id, near and ses.ax or nil, near and ses.az or nil)
+                        or (not env.GroundOnly and env.TakeCon(nano.id, true)) or nil
             if not uid or not env.BP_PLACER.AddBuilder(st, uid) then break end
+            if near then CPServed(ses, uid, ses.ax, ses.az, nano.id) end
         end
     end
 end
@@ -1756,6 +1764,8 @@ local function GridFreeSlot(name)
         for _, s in ipairs(S.slots) do if s.kind == "t3" and s.state == "build" then return nil end end
     end
     local px, pz = PullPoint()
+    local lm = S.labMin and S.labMin[name]
+    if lm and lm.x then px, pz = lm.x, lm.z end                 -- (SetLabMin: this lab type goes nearest the point its asker gave)
     local list = {}
     for _, s in ipairs(S.slots) do
         if s.kind == tier and s.state == "free" and not s.off and not s.merged and not s.fill and not (s.reservedF and S.frame - s.reservedF < 5400) and not (s.badUntil and S.frame < s.badUntil) then
@@ -1764,8 +1774,6 @@ local function GridFreeSlot(name)
             local keepFree = false
             if tier == "t2" and gantryWanted then
                 for _, ci in ipairs({ s.gi, s.gi - 1 }) do
-    local lm = S.labMin and S.labMin[name]
-    if lm and lm.x then px, pz = lm.x, lm.z end                 -- (SetLabMin: this lab type goes nearest the point its asker gave)
                     local x = S.gslots["t3" .. ci .. ":" .. s.gj]
                     if x and x.state == "free" then keepFree = true end
                 end
@@ -2568,14 +2576,6 @@ local function PlanLabs()
     local spend = S.income * math.min(math.max(S.share, S.nanoFloor, ahead), K.NANO_SHARE_CAP or 1) * (S.freeRun and K.FLOAT_MULT or 1)
     do local SGr = GCfg() and GCfg().SHORT_GROW; if SGr and SGr.AHEAD and S.frame >= (SGr.FROM or 0) and not S.freeRun then spend = spend * SGr.AHEAD end end
     local need = M.Counts(S.units, plan, tab, spend)
-    -- REQUIRED_MAX (nil = no cap; 2026-11-25, CORE_v5_MAMMOTH): a lab planned only for a request is at most this many (the Mammoth's 65k build
-    -- time made the REQUIRED_SHARE's spend ask for a second 2600-metal T2 bot lab for 6 Mammoths)
-    if K.REQUIRED_MAX then for name in pairs(reqOnly) do if need[name] then need[name] = math.min(need[name], K.REQUIRED_MAX) end end end
-    -- FIRST_VP: until that many labs stand (or are building), the missing ones are vehicle plants, whatever the comp says
-    local forcedVp, forcedNeed = false, 0
-    local forcedName = K.FIRST_VP_NAME
-    local FL = GCfg() and GCfg().FIRST_LABS
-    if type(FL) == "table" and #FL > 0 then
     -- SetLabMin: another system's minimum of a lab type (heavy_push's forward bot labs for its rez bots)
     for name, w in pairs(S.labMin or {}) do
         local d = UnitDefNames[name]
@@ -2586,6 +2586,14 @@ local function PlanLabs()
             reqOnly[name] = nil
         end
     end
+    -- REQUIRED_MAX (nil = no cap; 2026-11-25, CORE_v5_MAMMOTH): a lab planned only for a request is at most this many (the Mammoth's 65k build
+    -- time made the REQUIRED_SHARE's spend ask for a second 2600-metal T2 bot lab for 6 Mammoths)
+    if K.REQUIRED_MAX then for name in pairs(reqOnly) do if need[name] then need[name] = math.min(need[name], K.REQUIRED_MAX) end end end
+    -- FIRST_VP: until that many labs stand (or are building), the missing ones are vehicle plants, whatever the comp says
+    local forcedVp, forcedNeed = false, 0
+    local forcedName = K.FIRST_VP_NAME
+    local FL = GCfg() and GCfg().FIRST_LABS
+    if type(FL) == "table" and #FL > 0 then
         -- FIRST_LABS (package A): the spine's OWN slot labs (building or standing) in the order they were started; the adopted line labs do not count
         -- (counted when they STAND: a placed second plant let the required air lab in, which then stood first)
         local own = 0
@@ -2637,21 +2645,21 @@ local function PlanLabs()
     local order = {}
     for name in pairs(need) do order[#order + 1] = name end
     local fv = forcedVp and forcedName or nil
+    local lmin = S.labMin or {}
     table.sort(order, function(a, b)
         if fv and a ~= b and (a == fv or b == fv) then return a == fv end     -- FIRST_VP: the forced plant is placed first
+        -- (2026-11-30) SetLabMin: another system's minimum comes before the comp's labs, so the slot-room trim below cannot cut it (the push's bot
+        -- labs had REQUIRED_SHARE and were cut to 1-2 while the push asked for 4-6)
+        local la, lb = lmin[a] and (lmin[a].n or 0) > 0, lmin[b] and (lmin[b].n or 0) > 0
+        if la ~= lb then return la == true end
         if plan[a] ~= plan[b] then return plan[a] > plan[b] end return a < b
     end)
     local room = #S.slots
     for _, name in ipairs(order) do
         local c = math.min(need[name], math.max(1, room - (#order - 1)))
         need[name] = c
-    local lmin = S.labMin or {}
         room = room - c
     end
-        -- (2026-11-30) SetLabMin: another system's minimum comes before the comp's labs, so the slot-room trim below cannot cut it (the push's bot
-        -- labs had REQUIRED_SHARE and were cut to 1-2 while the push asked for 4-6)
-        local la, lb = lmin[a] and (lmin[a].n or 0) > 0, lmin[b] and (lmin[b].n or 0) > 0
-        if la ~= lb then return la == true end
     if forcedVp then need[forcedName] = math.max(need[forcedName] or 0, forcedNeed) end    -- the slot-room cap above must not trim the forced plant
     -- BLOCK_LAB_NANOS: a block puts a lab in a slot for every BLOCK_LAB_NANOS of its nanos that stand (at most one per slot), whatever the plan counts already (the host's
     -- adopted plants fill the plan; without this the first slot lab came after two full blocks of nanos, mirror 2026-10-27)
@@ -4115,7 +4123,8 @@ function M.NextOrder(labID, labDefID)
         for _, od in ipairs(BT.ConsMadeBy(ld)) do
             if ConCapReached() and not nobody then break end
             if not nobody and EarlyConCap() and AliveGroundCons() + math.max(0, S.conOrders - S.conOut) >= Cfg().EARLY_CONS then break end
-            if BT.CanBuild(od.id, wanted) and not S.conPending[od.id] then
+            if BT.CanBuild(od.id, wanted) then
+                if S.conPending[od.id] then break end        -- the cheapest able con is on its way: never fall through to a dearer type (Muskrats)
                 S.conPending[od.id] = S.frame
                 return od.id
             end

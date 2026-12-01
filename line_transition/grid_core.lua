@@ -4,8 +4,8 @@
 -- what other modules need is exported on X (the shared internals table).
 -- Options read (LT.CFG): ANTINUKE_GRIDS CAPSTONE_MAX COLLECT_ALWAYS COLLECT_DONE_ONLY EARLY_CAPSTONES EARLY_CAPSTONE_NANOS
 --   FAST_OPEN_CAP GAP GRIDS_OPENING GRIDS_OPENING_MAX GRID_BALANCE GRID_BANK GRID_BANK_FAST GRID_BANK_GAP GRID_CAP_FRAC
---   GRID_COMPACT GRID_FAST_ENERGY GRID_FAST_INCOME GRID_HANDOFF GRID_INTR_MIN_NANOS GRID_PLANNER GRID_RECOVER
---   GRID_STALL_RULE GRID_UNITS IDLE_CON_SWEEP LINE_GATE PLANNER_CFG PLANNER_NEW_CELLS PLANNER_ONLY RETROFIT_EARLY
+--   GRID_COMPACT GRID_FAST_ENERGY GRID_FAST_INCOME GRID_HANDOFF GRID_INTR_MIN_NANOS GRID_RECOVER
+--   GRID_STALL_RULE GRID_UNITS IDLE_CON_SWEEP LINE_GATE RETROFIT_EARLY
 --   RETROFIT_MIN_NANOS SILO_GRIDS
 
 local M = {}
@@ -92,35 +92,7 @@ function M.Install(X)
                 end
                 T.gridRotation[k] = g.rotation
                 local intr = T.BP.GRID_INTERRUPTS
-                if T.CFG.GRID_PLANNER then
-                    if not T.planner then
-                        local okP, PL = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/eco_planner.lua")
-                        if okP and PL then
-                            T.plannerMod = PL
-                            T.planner = PL.New(T.teamID, T.CFG.PLANNER_CFG)
-                            -- Items still to place in the open grids (+ an allowance for the cells that will open): the planner
-                            -- cannot build more mexes than there are spots for.
-                            T.planner.supplyFn = function()
-                                local n = { metal = 0, energy = 0, nano = 0 }
-                                for _, gs in ipairs(T.gridStates) do
-                                    if not gs.done then
-                                        for _, it in ipairs(gs.queue) do
-                                            if not it.built and n[it.cls] then n[it.cls] = n[it.cls] + 1 end
-                                        end
-                                    end
-                                end
-                                local open = (T.CFG.PLANNER_NEW_CELLS or 3) + #T.gridCands + #T.pendingGrids
-                                n.metal, n.energy, n.nano = n.metal + 6 * open, n.energy + 30 * open, n.nano + 12 * open
-                                return n
-                            end
-                        else
-                            Spring.Echo("[LT] GRID_PLANNER: eco_planner failed to load: " .. tostring(PL)); T.CFG.GRID_PLANNER = false
-                        end
-                    end
-                    intr = {}
-                    if not T.CFG.PLANNER_ONLY then for _, it in ipairs(T.BP.GRID_INTERRUPTS) do intr[#intr + 1] = it end end
-                    if T.planner then for _, it in ipairs(T.plannerMod.Interrupts(T.planner)) do intr[#intr + 1] = it end end
-                elseif T.CFG.GRID_STALL_RULE then
+                if T.CFG.GRID_STALL_RULE then
                     intr = T.BP.StallRuleInterrupts()
                 elseif T.CFG.GRID_BALANCE then
                     -- GRID_BALANCE: below the stall interrupts, build what is under the most pressure (mex / wind), and a

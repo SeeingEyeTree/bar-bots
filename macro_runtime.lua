@@ -96,6 +96,8 @@ M.DEFAULTS = {
     CON_GAP_SPAN        = false,     -- needs-opener: { from = n1, to = n2, s = seconds }: cons #n1..#n2 wait at least s after the previous one came out
                                      -- (on top of CON_GAP; a config-settable form of a per-con gap, eco_sim --set macro.CON_GAP_SPAN={...})
     CON_HOLD_VP_FROM    = 4,
+    CON_ARMY_GATE       = false,     -- { after = K, per_con = metal, till = frame, pre_lab = bool }: con #n > K waits for army value >= per_con x (n - K)
+                                     -- once an army lab stands (pre_lab: from the start too -- the held metal goes to the vehicle lab)
     CON_HOLD_VP_MAX     = 60 * 30,
     ROW_START_FRAME     = 0,         -- SCALE_ROWS: no con beyond the first 3 before this frame (the opening's metal goes to the army; user 2026-10-27, the 5:30 raid)
     ROW_UNIT_FRAC       = 0.5,       -- SCALE_ROWS: no new con once the team has this share of the unit cap
@@ -146,10 +148,6 @@ M.DEFAULTS = {
     -- SINK_SPEND_FRAC of what the spine can spend, sink labs go up in front of the spine and make SINK_UNIT forever, helped by decoy commanders
     -- (the lab controller needs SINK = true too).  Any SINK_* key of metal_sink.lua's M.CFG may be set here (SINK_UNIT, SINK_MAX, SINK_FRONT ...).
     SINK                = false,
-    -- PROXY (user 2026-11-08; false = off, a table = bar_framework/proxy_base.lua's options): when the raids trade badly, a forward base 4k from the enemy's
-    -- build power near a map edge -- an air con builds a vehicle plant, the sink's lift flies 4 nanos in, area_defence holds it.  Needs SINK (its con
-    -- broker and lift).
-    PROXY               = false,
     -- CAP_MODE (user 2026-11-08; false = off, a table = bar_framework/cap_mode.lua's options): at the unit cap, T1 eco is reclaimed (self-destructed where
     -- no nano reaches) so FREE slots stay open for Dragons and the proxy; WG.CapMode tells the unit side (cull + attack) and the labs (the whitelist).
     CAP_MODE            = false,
@@ -217,9 +215,9 @@ local HD = nil     -- bar_framework/home_defence.lua
 local DC = nil     -- bar_framework/defense_crew.lua (LINE_CLICK_v16), nil if it failed to load
 local CG = nil    -- bar_framework/commander_guard.lua (LINE_CLICK_v2), nil if it failed to load
 local SPINE, SPINE_BPS = nil, {}     -- bar_framework/slot_spine.lua (STANCE_BOT: nano blocks + lab slots) and its blueprint
+local GUARD_RUN = nil               -- GUARDS (2026-11-30): needs/guard_runner.lua -- the spine's anchors without the needs system
 local STRAT, GS = nil, nil           -- bar_framework/strategy.lua (stance + hooks) and game_state.lua; published as WG.Strategy
 local myTeamID, commanderID
-local GUARD_RUN = nil               -- GUARDS (2026-11-30): needs/guard_runner.lua -- the spine's anchors without the needs system
 local layout, distState, crew, trans
 local startPending = false
 local currentFrame = 0
@@ -530,6 +528,22 @@ local function MaybeQueueNextCon(frame, res)
     if since < (CFG.CON_GAP[n] or 0) then return end
     local span = CFG.CON_GAP_SPAN
     if span and n >= (span.from or 1) and n <= (span.to or 1e9) and since < (span.s or 0) * 30 then return end
+    -- CON_ARMY_GATE (2026-11-30, user: "add some simple gates to how bot cons get made so it gets enough army value"; cons back to back gave
+    -- 33 cons by 5:44 and a thin army, which close spawns punish): con #n (n > after) waits until the army is worth per_con x (n - after),
+    -- but only while a lab that makes army stands (holding cons before that only banks metal) and before `till`.
+    local G = CFG.CON_ARMY_GATE
+    if G and n > (G.after or 0) and frame < (G.till or 1e12) and (G.pre_lab or (trans and trans.vpID and spGetUnitDefID(trans.vpID))) then
+        local mb = WG and WG.MetalBot
+        local av, needV = (mb and mb.armyValue) or 0, (G.per_con or 0) * (n - (G.after or 0))
+        local floating = G.float and res.metalStorage and res.metalStorage > 0 and res.metal / res.metalStorage >= G.float
+        if av < needV and not floating then          -- (G.float: a floating bank means the army cannot use the metal -- let the con through)
+            if TS.armyGateN ~= n then
+                TS.armyGateN = n
+                Spring.Echo(string.format("[LN] %s con #%d held: army %d < %d (CON_ARMY_GATE)", Clock(frame), n, av, needV))
+            end
+            return
+        end
+    end
     local reason
     local need = CFG.CON_INCOME[n]
     if need and res.metalIncome >= need then reason = "income"
@@ -1028,6 +1042,13 @@ function widget:Initialize()
                 STRAT:SetSource(NEEDS)
                 CH.Publish(WG, "Needs", NEEDS)
             end
+            -- GUARDS (2026-11-30, user: "spine labs make pounders when enemy units are moving to attack them, add that to CORE_v5"): needs/guard.lua's
+            -- anchors next to the stances (CORE_NEEDS has them inside the needs system); the unit side is unit_runtime ANCHORS.  nil = off.
+            if CFG.GUARDS and not NEEDS then
+                local okG, Gm = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/needs/guard_runner.lua")
+                if okG and Gm then GUARD_RUN = Gm; GUARD_RUN.Init(type(CFG.GUARDS) == "table" and CFG.GUARDS or nil)
+                else Spring.Echo("[GUARD] guard_runner.lua failed to load: " .. tostring(Gm)) end
+            end
             if STRAT:Stance() and CFG.SINK then
                 for _, st in pairs(STRAT.stances) do
                     for _, e in ipairs(CFG.SINK_EXTRAS or {}) do
@@ -1046,13 +1067,6 @@ function widget:Initialize()
             else
                 STRAT = nil
                 Spring.Echo("[STANCE] stance " .. tostring(CFG.STANCE) .. " did not load; the spine has no army")
-            -- GUARDS (2026-11-30, user: "spine labs make pounders when enemy units are moving to attack them, add that to CORE_v5"): needs/guard.lua's
-            -- anchors next to the stances (CORE_NEEDS has them inside the needs system); the unit side is unit_runtime ANCHORS.  nil = off.
-            if CFG.GUARDS and not NEEDS then
-                local okG, Gm = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/needs/guard_runner.lua")
-                if okG and Gm then GUARD_RUN = Gm; GUARD_RUN.Init(type(CFG.GUARDS) == "table" and CFG.GUARDS or nil)
-                else Spring.Echo("[GUARD] guard_runner.lua failed to load: " .. tostring(Gm)) end
-            end
             end
         else
             Spring.Echo("[STANCE] strategy modules failed to load: " .. tostring(ST) .. " " .. tostring(G) .. " " .. tostring(H))
@@ -1103,17 +1117,7 @@ function widget:Initialize()
                      teamID = myTeamID, Clock = Clock,
                      Capacity = function() local SP = (WG and WG.Spine) or SPINE; return SP and SP.SpendCapacity and (SP.SpendCapacity()) or nil end,   -- WG.Spine is the spine set once a second spine stands
                      BorrowCon = function(defID) return trans and trans.CB and (CB.TakeAny(trans.CB, "sinklab", { defID = defID, kind = "ground" })) or nil end,
-                     GiveBackCon = function(uid) if trans and trans.CB then CB.GiveBack(trans.CB, uid, "sinklab") end end,
-                     extraSites = function() return TS.PX and TS.PX.Sites() or {} end }      -- PROXY: the proxy base is one more site for the lift
-            if CFG.PROXY then
-                local okP, rP = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/proxy_base.lua")
-                if okP and rP then
-                    TS.PX = rP
-                    TS.PX.Init{ cfg = CFG.PROXY, CB = CB, trans = function() return trans end, teamID = myTeamID, Clock = Clock, WG = WG }
-                else
-                    Spring.Echo("[PROXY] ERROR loading proxy_base: " .. tostring(rP))
-                end
-            end
+                     GiveBackCon = function(uid) if trans and trans.CB then CB.GiveBack(trans.CB, uid, "sinklab") end end }
         else
             Spring.Echo("[SINK] ERROR loading metal_sink: " .. tostring(rL))
         end
@@ -1175,7 +1179,6 @@ function widget:UnitCreated(unitID, unitDefID, teamID, builderID)
     if distState then BP_PLACER.OnUnitCreated(distState, unitID, unitDefID, builderID) end
     if crew then LC.OnUnitCreated(crew, unitID, unitDefID, builderID) end
     if MS then MS.OnCreated(unitID, unitDefID, builderID, currentFrame) end
-    if TS.PX then TS.PX.OnCreated(unitID, unitDefID, builderID, currentFrame) end
     if TS.DI then TS.DI.OnCreated(unitID, unitDefID, builderID) end
     if trans then LT.OnUnitCreated(trans, unitID, unitDefID, builderID) end
     local d = UnitDefs[unitDefID]
@@ -1200,7 +1203,6 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
     end
     if teamID ~= myTeamID then return end
     if MS then MS.OnFinished(unitID, currentFrame) end
-    if TS.PX then TS.PX.OnFinished(unitID, currentFrame) end
     if TS.DI then TS.DI.OnFinished(unitID) end
     if IsCommander(unitDefID) and not commanderID then
         commanderID = unitID
@@ -1249,13 +1251,11 @@ end
 
 function widget:UnitFromFactory(unitID, unitDefID, teamID, factID)
     if teamID == myTeamID and trans then LT.OnUnitFromFactory(trans, unitID, unitDefID, factID) end
-    if teamID == myTeamID and TS.PX and TS.PX.OnFromFactory then TS.PX.OnFromFactory(unitID, unitDefID, factID, currentFrame) end   -- PROXY: the proxy labs' cons are its crew's
 end
 
 function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDefID)
     if teamID ~= myTeamID then return end
     if MS then MS.OnDestroyed(unitID, attackerID, attackerDefID, currentFrame) end
-    if TS.PX then TS.PX.OnDestroyed(unitID, currentFrame, attackerDefID) end
     if TS.DI then TS.DI.OnDestroyed(unitID, attackerID) end
     if distState then BP_PLACER.OnUnitDestroyed(distState, unitID) end
     if crew then LC.OnUnitDestroyed(crew, unitID) end
@@ -1315,6 +1315,7 @@ function widget:GameFrame(frame)
     if STRAT and frame % 30 == 0 then
         S("strategy", function()
             STRAT:Tick(frame, GS.Collect(frame, { team = myTeamID, Spine = SPINE, MB = WG and WG.MetalBot }))
+            if GUARD_RUN then GUARD_RUN.Tick(frame, STRAT.slotSpine) end   -- GUARDS: the spine's anchors
             -- the labs are rushing units out (an urgent raid on us, or a large air raid): the spine's nanos go to the labs at high priority
             if SPINE and SPINE.SetRush then
                 local mb = WG and WG.MetalBot
@@ -1324,7 +1325,6 @@ function widget:GameFrame(frame)
     end
     S("line_transition", LT.Update, trans, frame, res)
     if MS then S("sink", MS.Update, frame, res) end
-    if TS.PX then S("proxy", TS.PX.Update, frame) end
     if TS.CAP then S("cap_mode", TS.CAP.Update, frame) end
     if TS.DI then S("defence_interrupts", TS.DI.Update, frame, res) end
     if DC then S("defense_crew", DC.Update, frame, WG and WG.MetalBot) end
@@ -1333,7 +1333,6 @@ function widget:GameFrame(frame)
             LogStatus(frame, res)
             Spring.Echo("[LT] " .. Clock(frame) .. " " .. LT.Status(trans))
         end)
-            if GUARD_RUN then GUARD_RUN.Tick(frame, STRAT.slotSpine) end   -- GUARDS: the spine's anchors
     end
     if not distState.done then S("build_order", BP_PLACER.Update, distState, frame, res) end
 end

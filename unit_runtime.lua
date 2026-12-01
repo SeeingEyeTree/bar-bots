@@ -78,7 +78,7 @@ function M.ArmyMode(cur, x, o)
     return "defend", ratio
 end
 
-M.OPTIONS = { ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, PROXY_ARMY = true, LRPC = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
+M.OPTIONS = { ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, RAID_SQUAD = true, RAID_CARRY = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
 -- KIDNAP (user 2026-11-23, KIDNAP_BOT; nil = off, true or a table of bar_framework/kidnap.lua's M.CFG keys): the kidnapping tool, one saved-up
 -- strike at a time -- fighters, then Shurikens, then transports are built up; then every fighter, Shuriken and pool transport is reserved
 -- (army_broker Reserve), goes out together, stuns, fills the transports and comes home; the cargo is reclaimed at a jail just outside our base
@@ -89,13 +89,6 @@ M.OPTIONS = { ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_R
 -- Every 10 s it lists the enemy regions of interest (commander, labs, eco, reclaim fields worth >= 10 s of our income) with their
 -- defence, scores each against the tools in tools/*.lua (good_vs / bad_vs tags from tools/tags.lua), logs [GOAL] rows and publishes
 -- WG.MetalBot.goal.  It gives no orders and sets neither stance nor share.  knowledge/bots/goal_system_2026-11-22.md.
--- PROXY_ARMY (user 2026-11-08, the proxy base; nil = off): { GROUPS = 2, RELEASE_STATIC = n | nil, RELEASE_S = 120, MAX_GROUPS = 4, WANT_AV = 6000, COVER = 1.5,
--- MORE_S = 15, MORE_EVERY_S = 60 }.  When the macro side's proxy_base.lua publishes a spot (WG.ProxyBase),
--- GROUPS raid groups stop raiding and take it (click_army PROXY: clear it, then hold a line in front of it); mb.proxyArmy tells proxy_base when
--- they are there and the ground is clear (its convoy waits for that).  They raid again from where they stand when the proxy is gone, or (RELEASE_STATIC)
--- once that many T2 defences stand there and the proxy's threats have been covered (area_defence's proxy margin >= 1.5, or none) for RELEASE_S.
--- LRPC (user 2026-11-08, the proxy base's Basilisks; nil = off, a table = bar_framework/lrpc_fire.lua's cfg): every LRPC of ours shoots enemy buildings,
--- shields first, then build power, fusions / AFUS, labs; kill_confirm.lua tells when a target out of sight died (a wreck, its radar dot gone).
 -- SCOUT_WING (user 2026-10-30; nil = off): the scout wing, bar_framework/scout_wing.lua (its M.CFG keys): it owns every scout the scout labs
 -- make (line_transition SCOUT_LAB) -- air scouts orbit outside the enemy footprint, then ours, the rest sweep the map; ground scouts hold posts.
 -- SUPPORT (user 2026-10-30; nil = off): the army groups' support elements, bar_framework/army_groups.lua (the table's shape is in its header):
@@ -128,7 +121,7 @@ end
 -- RAID_BOT (2026-10-13, from a game review of STANCE_BOT vs a person): STANCE_BOT's unit controller plus
 --   * click_army raids early in small groups, commits to build power or escapes when surrounded, finds the hole in the
 --     enemy base, and follows the strategy's game plan (WG.Strategy:Plan().army: "raid" / "hold") -- see RAID_CA;
---   * no slow group (slow_front is not loaded): every armed unit is a combat unit and gets its stance's behaviours
+--   * no slow group: every armed unit is a combat unit and gets its stance's behaviours
 --     (Demons / Banishers range_kite, Sheldons kite); rez bots go to rez_crew;
 --   * raid response (bar_framework/raid_response.lua, preset RAID) releases responders above KEEP_MULT x the raid's value in their channel (air not counted
 --     against ground raids), and restores the stance behaviours of a released responder;
@@ -137,7 +130,7 @@ end
 -- home guard, retreat plumbing and the WG.MetalBot outputs are unchanged.  The contact line still exists
 -- (scout pickets and the "past the line" intruder test use it) but no longer commands the army: the
 -- ground blob, fighters and bombers are run by bar_framework/click_army.lua (stage -> dive on enemy
--- build power/eco -> fall back).  line_fight.lua (50-unit FIGHT push) and raid_group.lua are NOT loaded.
+-- build power/eco -> fall back).
 --
 -- unit_controller.lua  ─  Scout and combat unit manager for Beyond All Reason
 -- Scouts explore the map by sector. Combat units hold a deformable "contact line"
@@ -148,10 +141,6 @@ end
 --
 -- MECH_BOT additions, all from game_mechanics.md (sections in brackets):
 --   * enemy_intel: a long memory of what the enemy has, feeding everything below [6.2]
---   * recon_plan: once pickets are up, the fastest scout(s) keep re-scouting the enemy
---     base and production; a map-wide sweep in the endgame [6.2, 9]
---   * raid_group: a capped slice of fast units raids weakly defended enemy eco and never
---     retreats [7, 7.2]
 --   * Shurikens always stay home as defence (never raiders, never on the line) [7, 7.1]
 --   * fighters split between home cover and the line [7.3]
 --   * rez_crew: Graverobbers repair, resurrect and reclaim behind the army; wounded
@@ -233,20 +222,16 @@ local SP   = nil   -- bar_framework/scout_plan.lua
 local TL   = nil   -- bar_framework/threat_log.lua (optional: [TML] rows for threat_map_viz)
 local EI   = nil   -- bar_framework/enemy_intel.lua
 local SN   = nil   -- bar_framework/scout_net.lua (after FIND: group watch, sacrifice runs, perimeter, sweep; the scouting API)
-local RG   = nil   -- bar_framework/raid_group.lua
 local RC   = nil   -- bar_framework/rez_crew.lua
 local RB   = nil   -- bar_framework/rez_broker.lua (K.REZ_BROKER: the one owner of rez-bot orders; rez_crew keeps the finders)
 local EG   = nil   -- bar_framework/endgame.lua
-local LF   = nil   -- bar_framework/line_fight.lua: NOT loaded in LINE_CLICK (every use is guarded)
 local CA   = nil   -- bar_framework/click_army.lua (stage / dive / fall, hurt squads, bombers)
 local DC   = nil   -- bar_framework/defense_crew.lua (LINE_CLICK_v16: fires our nuke silos; the macro builds)
-local MDm, MD = nil, nil   -- bar_framework/maneuver_defence.lua and its state (the stance plan `army = "maneuver"`)
 local shadowUnits = {}     -- units whose stance behaviours include `shadow` (behaviors/shadow.lua): the host moves them
 local AW   = nil   -- bar_framework/air_wing.lua (LINE_CLICK_v16: fighters hunt enemy air cons, bombers + escort strike eco)
 local BR   = nil   -- bar_framework/bomb_run.lua (unit_runtime: a stance plan's bomb_run; never updated without one)
 local brUsed = false   -- a stance has asked for bomb_run at least once
 local HOST, CTX = nil, nil   -- STANCE_BOT: bar_framework/behavior_host.lua + behavior_ctx.lua (stance-assigned behaviours, e.g. kite)
-local SF   = nil   -- bar_framework/slow_front.lua (Lashers + Pounders + rez bots: fight over reclaim fields)
 
 -- MECH_BOT tunables, one table so they cost one main-chunk local.
 local MECH = {
@@ -264,9 +249,6 @@ local MECH = {
     FIND_RETRY_EXTRA   = 3,
     lingerSet          = {},    -- [unitID] = slot: scouts holding a post at the enemy base
     noneSince          = nil,   -- first frame of the current "no enemy record" stretch
-    ANTI_RAID_SHARE    = 0.25,  -- share of raider-type units kept home...
-    ANTI_RAID_MIN      = 2,     -- ...at least this many...
-    ANTI_RAID_MAX      = 6,     -- ...at most this many
     HOME_FIGHTER_SHARE = 0.5,   -- share of fighters kept as home cover...
     HOME_FIGHTER_MIN   = 4,     -- ...at least this many
     HOME_GROUND_SHARE  = 0.2,   -- share of ground units kept as the home garrison...
@@ -467,10 +449,7 @@ local lineThrustLo, lineThrustHi = 1, 0
 
 -- ── State ─────────────────────────────────────────────────────────────────────
 
--- The slow group is Lashers + Pounders (+ rez bots).  slow_front.lua plays it (FIGHT orders, fields of wrecks,
--- rez crew).  Set HUMAN_SLOW = true to leave those units to a player instead: no Lua order reaches them, and
--- human_control_logger.lua records the player's orders ([HCL] cmd rows with comp=cormist/corlevlr/cornecro).
-local HUMAN_SLOW = false
+-- The slow kinds (SLOW_KIND: Lashers, Pounders, Mammoths, Sheldons) are not registered with the army controllers; the stance's behaviours play them.
 -- LINE_CLICK_v13 (user): Mammoths (T2 screen) and Sheldons (T2 long-range support) belong to the slow group too; in
 -- the fast groups the Mammoths (speed 23) slowed everyone down.
 -- RAID_BOT: no slow group (user 2026-10-13: "an artifact ... not really part of the raiding idea"); those units are
@@ -1621,8 +1600,7 @@ local function UpdateRetreats(frame)
     local healTo = (K.HEAL_PULL and RB and K.HEAL_PULL.HEAL_TO) or (RETREAT_HP + RETREAT_CLEAR)   -- a pulled unit waits for the rez bot to heal it
     for unitID in pairs(combatUnits) do
         -- Raiders are committed and do not retreat (game_mechanics 7.2).
-        if spGetUnitDefID(unitID) and not (RG and RG.IsRaider(unitID))
-           and not (LF and LF.IsRaider(unitID))
+        if spGetUnitDefID(unitID)
            and not (CA and (CA.IsRaiding(unitID) or CA.IsSquadRetreating(unitID)))
            and not (BR and BR.CFG and BR.CFG.NO_RETURN and BR.InWave and BR.InWave(unitID)) then   -- (bomb_run NO_RETURN: a wave's bombers never pull out)
             local hp, maxHP = spGetUnitHealth(unitID)
@@ -1746,10 +1724,6 @@ end
 
 local function UpdateMechRoles(frame)
     local fx, fz = LineCentroid()
-    if RG then
-        local recruited = RG.Update(frame, combatUnits)
-        for uid in pairs(recruited or {}) do musterPool[uid] = nil end
-    end
     if RB then RB.Update(frame, fx, fz) elseif RC then RC.Update(frame, fx, fz) end
     UpdateRadarPlanes(frame, fx, fz)
 end
@@ -1870,7 +1844,6 @@ local function UpdateStunKill(frame)
         end
     end
     for uid, defID in pairs(combatUnits) do consider(uid, defID) end
-    if MD then for uid, u in pairs(MD.units) do consider(uid, u.defID) end end
     local used, nT = {}, 0
     for _, t in ipairs(targets) do
         if nT >= maxT then break end
@@ -2023,14 +1996,6 @@ local function PublishState(frame)
         local defID = spGetUnitDefID(uid)
         if defID then n = n + 1; armyV = armyV + Value(defID) end
     end
-    if MD then                                        -- maneuver plan: the blobs (and the shadows) are army spend too
-        for uid, u in pairs(MD.units) do
-            if spGetUnitDefID(uid) then n = n + 1; armyV = armyV + Value(u.defID) end
-        end
-        for uid, defID in pairs(shadowUnits) do
-            if spGetUnitDefID(uid) then n = n + 1; armyV = armyV + Value(defID) end
-        end
-    end
     mb.armyCount = n
     mb.rez = RB and RB.Demand() or nil                -- rez_broker: how many rez bots the reclaim / repair wants (lab_rules' rez floor)
     for uid, _ in pairs(GROUND_AA.units) do           -- RAID_BOT: ground AA is army spend too
@@ -2065,16 +2030,6 @@ local function PublishState(frame)
             if UQ and UQ.is_air(defID) then av = av + (UQ.metal_cost(defID) or 0)
             else gv = gv + ((UQ and UQ.metal_cost(defID)) or 0) end
         end
-    end
-    -- unit_runtime: the maneuver blobs' units (and shadows) are ground army too -- they are not in combatUnits, so in the plan army
-    -- "defend" armyGround was 0 and the push / raid decision compared nothing with the enemy (the army never moved out)
-    if MD then
-        for uid, u in pairs(MD.units) do
-            if spGetUnitDefID(uid) and not combatUnits[uid] then gv = gv + ((UQ and UQ.metal_cost(u.defID)) or 0) end
-        end
-    end
-    for uid, defID in pairs(shadowUnits) do
-        if spGetUnitDefID(uid) and not combatUnits[uid] then gv = gv + ((UQ and UQ.metal_cost(defID)) or 0) end
     end
     if NET.ad then
         for uid, defID in pairs(adUnits) do
@@ -2119,7 +2074,7 @@ local function EchoMech(frame)
         math.max(-1, math.floor((frame - sm.lastArmed) / 30)),
         sm.commanderFrame and string.format("%d,%d@%ds", sm.commanderX, sm.commanderZ,
             math.floor((frame - sm.commanderFrame) / 30)) or "-",
-        ScoutWant(frame), RG and RG.Stage() or "-", RG and RG.Count() or 0, anti,
+        ScoutWant(frame), "-", 0, anti,
         RC and RC.Count() or 0, radar, tostring(EG and EG.Hunting() or false)))
 end
 
@@ -2191,8 +2146,6 @@ function widget:Initialize()
         SN.Init{ MM = MM, UQ = UQ, EI = EI, allyID = myAllyID, cfg = K.SCOUT_NET }
         if WG then WG.ScoutNet = SN end
     end
-    -- LINE_CLICK: raid_group's capped raiders are replaced by click_army's dives (same job, one owner).
-    RG = nil
     RC = Load("rez_crew")
     if RC then RC.Init{ MM = MM, UQ = UQ, EI = EI, ARMY = ARMY,
                         teamID = myTeamID, allyID = myAllyID } end
@@ -2206,18 +2159,12 @@ function widget:Initialize()
     end
     RB = (RC and K.REZ_BROKER) and Load("rez_broker") or nil
     if RB then RB.Init{ RC = RC, MM = MM, ARMY = ARMY, EI = EI, UQ = UQ, combat = combatUnits,
-                        -- PROXY_ARMY: the proxy's own rez bots (its bot lab's) work only at the proxy while it stands
-                        home = K.PROXY_ARMY and function(uid)
-                            local PB = WG and WG.ProxyBase
-                            if NET.proxyBorn[uid] and PB and PB.x and PB.labID then return PB.x, PB.z, 1200 end
-                        end or nil,
                         -- user 2026-10-31: idle rez bots follow the attack group likely to trade soonest (click_army's groups), else the stage
                         groups = function() return CA and CA.Groups() or nil end,
                         stage = function() if CA then return CA.StagePoint() end end,
                         cfg = type(K.REZ_BROKER) == "table" and K.REZ_BROKER or nil } end
     EG = EI and Load("endgame")
     if EG then EG.Init{ EI = EI, MM = MM, UQ = UQ, ARMY = ARMY, TM = TM, teamID = myTeamID, cfg = K.ENDGAME } end
-    LF = nil
     CA = EI and Load("click_army")
     if CA then
         NET.caAway = K.RETREAT_AWAY and true or nil   -- RETREAT_AWAY: set into click_army's CFG after its Init (below, in the first GameFrame)
@@ -2302,7 +2249,6 @@ function widget:Initialize()
                             ground = function() return NET.ad end }
         end
     end
-    MDm = Load("maneuver_defence")      -- built on the first unit of a maneuver plan (EnsureMD), with the plan's settings
     DC = Load("defense_crew")
     if DC then DC.Init{ teamID = myTeamID } end
     AW = EI and Load("air_wing")
@@ -2321,7 +2267,6 @@ function widget:Initialize()
     BR = EI and K.BOMB_RUN ~= false and Load("bomb_run")      -- (BOMB_RUN = false: no bombing runs at all -- CORE_v5_HUMAN, 2026-11-25, for frame time)
     if BR then BR.Init{ MM = MM, UQ = UQ, EI = EI, ARMY = ARMY, bombers = bombers, combat = combatUnits, guards = homeGuards, scouts = scoutUnits,
                         cfg = K.BOMB_RUN, label = "unit_runtime" } end
-    SF = nil        -- RAID_BOT: no slow group
     -- STANCE_BOT: behaviours the stance assigns (stances/<name>.lua: behaviors / cfg per unit).  The kite replaces
     -- slow_front's fast-chargers-only back-off, so that is switched off here and slow_front keeps its hands off a
     -- unit the host is moving (SetHold).
@@ -2358,7 +2303,7 @@ function widget:Initialize()
             CTX.EnemyBase      = EnemyBase
             CTX.EnemyRecords   = function() return EI and EI.Records() or {} end
             CTX.EnemyCommander = function() if EI then return EI.Commander() end end
-            CTX.Intruders      = function() return MD and MD.clusters or {} end   -- the enemy groups the maneuver plan sees (none otherwise: the Dragons gather and wait)
+            CTX.Intruders      = function() return {} end   -- the enemy groups the maneuver plan sees (none otherwise: the Dragons gather and wait)
             CTX.Gather         = function()
                 local labs = WG and WG.SinkLabs
                 local lab = labs and next(labs) and select(2, next(labs))
@@ -2426,14 +2371,6 @@ function widget:Initialize()
                     elseif el == "spam" then combatUnits[uid] = defID; musterPool[uid] = Spring.GetGameFrame()   -- an ordinary army unit
                     end                                                                     -- Savior: defense_crew moves it again; jammer: idle
                 end }
-        end
-    end
-    if K.LRPC and EI then                                  -- LRPC: the Basilisks' targets and kill confirmation
-        local LFm, KCm = Load("lrpc_fire"), Load("kill_confirm")
-        if LFm and KCm then
-            NET.kc = KCm.New{ teamID = myTeamID }
-            NET.lf = LFm
-            LFm.Init{ cfg = type(K.LRPC) == "table" and K.LRPC or nil, EI = EI, UQ = UQ, KC = NET.kc, teamID = myTeamID }
         end
     end
     -- AREA_DEFENCE (user 2026-11-08; nil = off, a table = its cfg): one owner for defending the areas we have built (bar_framework/area_defence.lua):
@@ -2525,10 +2462,6 @@ function widget:Initialize()
                 cfg = type(K.SPY_BOMB) == "table" and K.SPY_BOMB or nil }
         end
     end
-    if SF then
-        SF.Init{ MM = MM, UQ = UQ, EI = EI, ARMY = ARMY, label = "RAID_BOT", cfg = HOST and { CHARGE_SPEED = 1e9 } or nil }
-        if HOST and SF.SetHold then SF.SetHold(function(uid, f) return HOST:IsHeld(uid, f) end) end
-    end
 end
 
 -- The commander is seen here rather than in UnitFinished: commanders are builders,
@@ -2540,10 +2473,6 @@ function widget:UnitCreated(unitID, unitDefID, teamID, builderID)
     if NET.ad and NET.ad.NoteCreated then NET.ad.NoteCreated(unitID, unitDefID, builderID) end   -- AREA_DEFENCE: and the proxy labs' (they stay at the proxy)
     if NET.anc then NET.anc.NoteCreated(unitID, unitDefID, builderID) end   -- ANCHORS: a guard's lab's anchor
     if NET.push and NET.push.NoteCreated then NET.push.NoteCreated(unitID, unitDefID, builderID) end   -- HEAVY_PUSH REZ JOB_MAX: a unit its rez bots resurrected
-    if K.PROXY_ARMY and builderID then                                  -- PROXY_ARMY: units of the proxy's labs (its rez bots stay there)
-        local PB = WG and WG.ProxyBase
-        if PB and PB.labs and PB.labs[builderID] then NET.proxyBorn[unitID] = true end
-    end
     if IsCommander(unitDefID) then commanderID = unitID end
     if IsCommander(unitDefID) and not baseX then
         local x, _, z = spGetUnitPosition(unitID)
@@ -2688,99 +2617,6 @@ function NET.av.Update(frame)
     end
 end
 
--- RAID_SQUAD (user 2026-10-27: "always have a small raid group even when defending, like 5 gators that steer away from the enemy and find exposed eco"): while the plan is a
--- maneuver / hold plan (the blobs are the army), up to N raider-type units are taken out of the blobs and given to click_army alone (CA.SetOnly) with SURVIVE on; they launch as a
--- group from the stage like in the raid opening and are refilled from the blobs as they die.  In a raid plan click_army has every unit and no squad is kept.
--- plan.raid_sections = { n, quiet_s, min_units, cooldown_s } (user 2026-10-28: "if a section of t1_hold is not being attacked, like 5 or so, it
--- should send out one of the nodes to be a raid group"): while the plan holds and nothing is inside the ring for quiet_s, a blob that has no live
--- enemy group within its watch reach and no responders gives its units (min_units or more) to click_army as one more raid group, up to n
--- sections out at once.  A released section is NEVER recalled -- not on an attack either (it cannot get back in time, reinforcements defend);
--- it ends when its units are dead.  Taken the same way as the raid squad (MDm.Remove, ARMY.Release, NET.sq.units).
-NET.sq.sec = {}            -- [uid] = section id of a released section's unit
-NET.sq.secN, NET.sq.secLast, NET.sq.insideF = 0, -1e9, -1e9
-function NET.sq.Sections(frame)
-    local plan = WG and WG.Strategy and WG.Strategy.Plan and WG.Strategy:Plan()
-    local RS = plan and plan.raid_sections
-    if not (RS and MD and MD.blobs) then return end
-    for _, cl in ipairs(MD.clusters or {}) do if cl.inside then NET.sq.insideF = frame end end
-    local alive = {}
-    for uid, id in pairs(NET.sq.sec) do alive[id] = true end
-    local out = 0
-    for _ in pairs(alive) do out = out + 1 end
-    if out >= (RS.n or 1) then return end
-    if (frame - NET.sq.insideF) < (RS.quiet_s or 5) * 30 then return end
-    if (frame - NET.sq.secLast) < (RS.cooldown_s or 60) * 30 then return end
-    local reach = ((MD.R or (MD.PK and MD.PK.R_MIN) or 900) + ((MD.K and MD.K.WATCH) or 600) + 300) ^ 2
-    local per = {}
-    for uid, u in pairs(MD.units) do
-        if u.blob and not u.back and not u.support and not (MD.responding and MD.responding[uid]) and spGetUnitDefID(uid) then
-            local l = per[u.blob]; if not l then l = {}; per[u.blob] = l end
-            l[#l + 1] = uid
-        end
-    end
-    local bestB, bestN
-    for bi, list in pairs(per) do
-        local b = MD.blobs[bi]
-        if b and #list >= (RS.min_units or 5) then
-            local quiet = true
-            for _, cl in ipairs(MD.clusters or {}) do
-                if (cl.x - b.x) ^ 2 + (cl.z - b.z) ^ 2 <= reach then quiet = false; break end
-            end
-            if quiet and (not bestN or #list > bestN) then bestB, bestN = bi, #list end
-        end
-    end
-    if not bestB then return end
-    NET.sq.secN = NET.sq.secN + 1
-    local id, list = NET.sq.secN, per[bestB]
-    table.sort(list)
-    for _, uid in ipairs(list) do
-        MDm.Remove(MD, uid)
-        if ARMY then ARMY.Release(uid) end
-        NET.sq.units[uid] = true
-        NET.sq.sec[uid] = id
-    end
-    NET.sq.secLast = frame
-    Spring.Echo(string.format("[SECTION] %d:%02d released blob %d (%d units) as raid group #%d -- quiet, not recalled", math.floor(frame / 1800), math.floor(frame / 30) % 60, bestB, #list, id))
-end
-
-function NET.sq.Update(frame)
-    local SQ = K.RAID_SQUAD
-    if not (SQ and CA and CA.SetOnly) then return end
-    if not (NET.sq.isManeuver and NET.sq.isManeuver()) or not MD then
-        CA.SetOnly(nil)
-        local mb0 = WG and WG.MetalBot
-        if mb0 then mb0.squadWant = 0 end
-        return
-    end      -- ManeuverPlan is defined further down: set below it
-    local n = 0
-    for uid in pairs(NET.sq.units) do
-        if spGetUnitDefID(uid) then
-            if not NET.sq.sec[uid] and not NET.sq.carry[uid] then n = n + 1 end   -- (a released section / carried raid is not part of the small squad's count)
-        else NET.sq.units[uid] = nil; NET.sq.sec[uid] = nil; NET.sq.carry[uid] = nil end
-    end
-    NET.sq.Sections(frame)
-    local want = SQ.N or 5
-    if n < want then
-        local raider = ROLES.Get("raider_veh")
-        local cands = {}
-        for uid, u in pairs(MD.units) do
-            local d = UnitDefs[u.defID]
-            if d and d.name == raider and spGetUnitDefID(uid) and not (MD.responding and MD.responding[uid]) then cands[#cands + 1] = uid end
-        end
-        table.sort(cands, function(a, b) return a > b end)
-        for _, uid in ipairs(cands) do
-            if n >= want then break end
-            MDm.Remove(MD, uid)
-            if ARMY then ARMY.Release(uid) end
-            NET.sq.units[uid] = true
-            NET.sq.made = (NET.sq.made or 0) + 1
-            n = n + 1
-        end
-    end
-    local mb = WG and WG.MetalBot
-    if mb then mb.squadHave, mb.squadWant, mb.squadMade = n, want, NET.sq.made or 0 end         -- the labs' 'raid-squad' want reads these
-    CA.SetOnly(NET.sq.units)
-end
 
 -- idle_value (user 2026-10-29): every 2 s, which of our mobile armed units are within 15 s of a comparable amount of enemy value (armed units,
 -- eco, build power we know of); idle units lose worth with an 80 s time constant.  Published as mb.armyEffValue / armyIdleFrac / armyWasted
@@ -2899,7 +2735,6 @@ local function UpdatePush(frame)
     -- a ground raid on us now (raid_response's record, fresh), or an intruder inside the blobs' ring
     local raid = WG.MetalBot and WG.MetalBot.raid
     local raidV = (raid and frame - (raid.frame or -1e9) <= 60) and (raid.ground or 0) or 0
-    if MD then for _, cl in ipairs(MD.clusters or {}) do if cl.inside then raidV = math.max(raidV, cl.v or 0) end end end
     if raidV >= (o.back_value or 600) then push.lastRaidF = frame end
     local quietS = (frame - push.lastRaidF) / 30
     if push.mode ~= "defend" then push.peak = math.max(push.peak or 0, own) else push.peak = nil end
@@ -2941,58 +2776,6 @@ local function UpdatePush(frame)
     ApplyCAPush(plan)                       -- the new mode's click_army settings from its first tick
 end
 
-local function ManeuverPlan()
-    local plan = WG and WG.Strategy and WG.Strategy.Plan and WG.Strategy:Plan()
-    if plan == nil then return false end
-    if DefendPlan(plan) then return not push.on end
-    return plan.army == "maneuver"
-end
-
-NET.sq.isManeuver = ManeuverPlan
-
-local function MDBaseCfg(plan)
-    -- unit_runtime: the plan army "defend" plays long-range support as support (maneuver_defence SUPPORT_ROLE) unless its stance says not
-    local cfg = {}
-    if DefendPlan(plan) then cfg.SUPPORT_ROLE, cfg.MAX_GROUP_SPEED = true, 150 end
-    -- HOME_DEFENCE (user 2026-10-26: the scouts were ignored by a minimum threat): every threat, however small, gets a unit
-    if K.HOME_DEFENCE then cfg.MIN_UNIT_V, cfg.MIN_THREAT, cfg.SCOUT_V, cfg.MIN_RESPONDERS = 1, 1, 0, 1 end
-    return cfg
-end
-
-local function EnsureMD()
-    if MD then return MD end
-    if not (MDm and ARMY and TM) then return nil end
-    local plan = WG.Strategy:Plan()
-    local cfg = MDBaseCfg(plan)
-    for k, v in pairs((plan and plan.maneuver) or {}) do cfg[k] = v end
-    MD = MDm.New{ ARMY = ARMY, teamID = myTeamID, mapX = Game.mapSizeX or 8192, mapZ = Game.mapSizeZ or 8192,
-                  enemyBase = EnemyBase, contacts = function() return TM.Contacts() end, cfg = cfg,
-                  blipValue = EI and EI.BlipValue or nil }
-    return MD
-end
-
--- Does this armed unit belong to the maneuver plan?  A unit whose stance behaviours include `shadow` stays with the behaviour host
--- (and is not in the blobs); any other armed ground unit becomes part of the blobs.
-local function ManeuverTake(unitID, unitDefID, d)
-    if not EnsureMD() then return false end
-    local names = WG.Strategy:BehaviorsFor(unitDefID)
-    for _, n in ipairs(names or {}) do
-        if n == "shadow" then
-            shadowUnits[unitID] = unitDefID
-            if HOST then WG.Strategy:Assign(HOST, unitID, unitDefID) end
-            return true
-        end
-    end
-    if d.weapons and #d.weapons > 0 and not d.canFly and not IsScoutDef(unitDefID) then
-        MDm.Add(MD, unitID, unitDefID)
-        -- unit_runtime: support in the blobs gets no kite -- the blobs place it behind the screen and at range; a kite step and the
-        -- blob's order fought over the unit (Sheldons were pulled back and forth)
-        local u = MD.units[unitID]
-        if HOST and not (u and u.support) then WG.Strategy:Assign(HOST, unitID, unitDefID) end
-        return true
-    end
-    return false
-end
 
 -- A stance change that involves the maneuver plan (into it, out of it, or between two maneuver stances) RELEASES the army: every
 -- ground combat unit, blob unit and shadow is forgotten by every controller and registered again exactly as a new unit would be
@@ -3042,54 +2825,7 @@ local function UpdateCommitted(frame)
     end
 end
 
-local lastStance, lastManeuver = nil, false
-NET.proxyArmy = { key = nil }      -- (NET fields, not locals: Install is at Lua's 200-local limit)
-NET.proxyBorn = NET.proxyBorn or {}
--- BEHEMOTHS (user 2026-11-08: the proxy's T3 lab "just builds Behemoth (corjugg) that move commands towards the enemy base"; each as it is made): a
--- Behemoth from a proxy lab MOVEs toward the enemy's build power (role JUGG, RAID priority: click_army and area_defence leave it alone)
-function NET.UpdateJuggs(frame)
-    local jd = UnitDefNames and UnitDefNames[ROLES.Get("heavy_t3") or ""]
-    if not (jd and ARMY) then return end
-    local mb = WG and WG.MetalBot
-    local bp = mb and mb.enemyBP
-    local tx, tz
-    if bp and bp.x then tx, tz = bp.x, bp.z elseif MM and MM.Ready and MM.Ready() then tx, tz = MM.Foe() end
-    if not tx then return end
-    local n = 0
-    for uid in pairs(NET.proxyBorn) do
-        local defID = Spring.GetUnitDefID(uid)
-        if not defID then NET.proxyBorn[uid] = nil
-        elseif defID == jd.id and not Spring.GetUnitIsBeingBuilt(uid) then
-            NET.juggSeen = NET.juggSeen or {}
-            if not NET.juggSeen[uid] then NET.juggSeen[uid] = true; Spring.Echo(string.format("[JUGG] %d:%02d Behemoth %d moves on the enemy's build power at %d,%d", math.floor(frame / 1800), math.floor(frame / 30) % 60, uid, tx, tz)) end
-            ARMY.Claim(ARMY.PRIO.RAID, uid, { role = "JUGG", cmd = 10, x = tx, z = tz }, frame)
-            n = n + 1
-        end
-    end
-    if n > 0 and frame % 1800 == 0 then Spring.Echo(string.format("[JUGG] %d:%02d %d Behemoth(s) moving on %d,%d", math.floor(frame / 1800), math.floor(frame / 30) % 60, n, tx, tz)) end
-    -- the proxy T2 lab's flak trucks (macro side crew.lua: made while the proxy loses cons / buildings to air) hold a ring round the proxy
-    local fd = UnitDefNames[ROLES.Get("aa_flak_truck") or ""]
-    local PB = WG and WG.ProxyBase
-    if fd and PB and PB.x then
-        local i = 0
-        for uid in pairs(NET.proxyBorn) do
-            if Spring.GetUnitDefID(uid) == fd.id and not Spring.GetUnitIsBeingBuilt(uid) then
-                i = i + 1
-                local a = i * 2.4
-                local px, pz = PB.x + math.cos(a) * 350, PB.z + math.sin(a) * 350
-                for k = 1, 12 do                                     -- (off the labs blueprint's spots: WG.ProxyBase.keepOut)
-                    local inside = false
-                    for _, c in ipairs(PB.keepOut or {}) do if (c.x - px) ^ 2 + (c.z - pz) ^ 2 < c.r * c.r then inside = true; break end end
-                    if not inside then break end
-                    a = a + 0.52
-                    px, pz = PB.x + math.cos(a) * (350 + 30 * k), PB.z + math.sin(a) * (350 + 30 * k)
-                end
-                ARMY.Claim(ARMY.PRIO.RAID, uid, { role = "PROXY_AA", cmd = 10, x = px, z = pz }, frame)
-            end
-        end
-    end
-end
-
+local lastStance = nil
 -- CAP (user 2026-11-08: "Have it self d figs, wasps, t1 mexs, any t1 units and just be super aggressive with units that exist.  At unit cap it is just
 -- about throwing as much metal as possible at the enemy as quickly as possible ... just send everything not needed for defense"): while the macro side's
 -- cap_mode.lua says WG.CapMode.on --
@@ -3167,252 +2903,12 @@ function NET.CapStep(frame)
     end
 end
 
--- LRPC SCOUTS (user 2026-11-08: "the lrpcs did not know what to shoot.  Have a wave of 10 t2 air scouts every 90 seconds or so just so they can update
--- what is actually there"): while the proxy has guns (WG.ProxyBase.lrpc / calamity; the macro side keeps the Condors stocked), every Condor flies out
--- together every 90 s, spread on a ring round the enemy's build power (role LRPC_SCOUT, RAID priority), and waits at the proxy between waves.
-NET.lsc = { st = {}, waveF = -1e9 }
-function NET.LrpcScouts(frame)
-    local PB = WG and WG.ProxyBase
-    -- the proxy air lab's scouts (user 2026-11-08: "a t2 air lab that makes a scout every 30 seconds to get vision"): each orbits the enemy's build power
-    -- on a 1200 ring, moving on round it (RAID priority, role LRPC_SCOUT) until it dies
-    do
-        local sd = UnitDefNames[ROLES.Get("scout_air") or ""]
-        local mbs = WG and WG.MetalBot
-        local bps = mbs and mbs.enemyBP
-        -- (user 2026-11-08: "You want the scouts to try and get vision in range of the lrpcs, and check where they are firing": each scout flies to one
-        -- of the spots the guns are firing at (lrpc_fire TargetPoints), the next one every 20 s; with nothing being fired at, the ring)
-        local pts = NET.lf and NET.lf.TargetPoints and NET.lf.TargetPoints() or {}
-        if sd and bps and bps.x and ARMY then
-            local i = 0
-            for uid in pairs(NET.proxyBorn) do
-                if Spring.GetUnitDefID(uid) == sd.id and not Spring.GetUnitIsBeingBuilt(uid) then
-                    i = i + 1
-                    local x, z
-                    if #pts > 0 then
-                        local p = pts[(uid + math.floor(frame / 600)) % #pts + 1]
-                        x, z = p.x, p.z
-                    else
-                        local a = (uid % 17) * 0.37 + frame / 30 * 0.05
-                        x, z = bps.x + math.cos(a) * 1200, bps.z + math.sin(a) * 1200
-                    end
-                    ARMY.Claim(ARMY.PRIO.RAID, uid, { role = "LRPC_SCOUT", cmd = 10, x = x, z = z }, frame)
-                end
-            end
-        end
-    end
-    if not (PB and PB.x and ((PB.lrpc or 0) + (PB.calamity or 0)) > 0) then return end
-    local d = UnitDefNames[ROLES.Get("radar_plane") or ""]
-    local mb = WG and WG.MetalBot
-    local bp = mb and mb.enemyBP
-    if not (d and bp and bp.x and ARMY) then return end
-    local L = NET.lsc
-    local mine = {}
-    for _, uid in ipairs(Spring.GetTeamUnits(myTeamID) or {}) do
-        if Spring.GetUnitDefID(uid) == d.id and not Spring.GetUnitIsBeingBuilt(uid) then mine[#mine + 1] = uid end
-    end
-    for uid in pairs(L.st) do if not Spring.GetUnitDefID(uid) then L.st[uid] = nil end end
-    if not L.firstF and #mine > 0 then L.firstF, L.waveF = frame, frame - 90 * 30 end        -- (the first wave: 5 up, or 3 minutes after the first)
-    if (#mine >= 5 and frame - L.waveF >= 90 * 30) or (#mine > 0 and frame - L.waveF >= 180 * 30) then      -- (a wave, not one at a time)
-        L.waveF = frame
-        table.sort(mine)
-        for i, uid in ipairs(mine) do
-            local a = i * 2 * math.pi / #mine
-            L.st[uid] = { x = bp.x + math.cos(a) * 1200, z = bp.z + math.sin(a) * 1200 }
-        end
-        Spring.Echo(string.format("[LRPC] %d:%02d scout wave: %d Condor(s) over the enemy's build power at %d,%d", math.floor(frame / 1800), math.floor(frame / 30) % 60, #mine, bp.x, bp.z))
-    end
-    for _, uid in ipairs(mine) do
-        local st = L.st[uid]
-        local x, _, z = Spring.GetUnitPosition(uid)
-        if st and x and (x - st.x) ^ 2 + (z - st.z) ^ 2 < 350 * 350 then L.st[uid], st = nil, nil end      -- (over its point: back to the proxy)
-        if st then ARMY.Claim(ARMY.PRIO.RAID, uid, { role = "LRPC_SCOUT", cmd = 10, x = st.x, z = st.z }, frame)
-        else ARMY.Claim(ARMY.PRIO.RAID, uid, { role = "LRPC_SCOUT", cmd = 10, x = PB.x, z = PB.z }, frame) end
-    end
-end
-
-function NET.UpdateProxyArmy(frame)
-    local proxyArmy = NET.proxyArmy
-    local P = K.PROXY_ARMY
-    if not (P and CA and CA.Retask) then return end
-    NET.UpdateJuggs(frame)
-    local PB = WG and WG.ProxyBase
-    local mb = WG and WG.MetalBot
-    if PB and PB.x then
-        local key = PB.key or 0
-        if proxyArmy.key ~= key then
-            proxyArmy.key = key
-            local ax, az = 1, 0
-            local bp = mb and mb.enemyBP
-            if bp and bp.x then
-                local dx, dz = bp.x - PB.x, bp.z - PB.z
-                local d = math.sqrt(dx * dx + dz * dz)
-                if d > 1 then ax, az = dx / d, dz / d end
-            end
-            -- (to the STAGE first, if the macro side has one: they wait out of sight until GO, then move onto the spot -- CA.ProxyGo below)
-            local tx, tz = PB.x, PB.z
-            if PB.stage and not PB.go then tx, tz = PB.stage.x, PB.stage.z end
-            CA.Retask(frame, (type(P) == "table" and P.GROUPS) or 2, tx, tz, ax, az, "proxy base, " .. tostring(PB.state) .. (PB.stage and not PB.go and " (to the stage)" or ""))
-            proxyArmy.go = PB.go or not PB.stage
-        end
-        if PB.go and not proxyArmy.go then
-            proxyArmy.go = true
-            if CA.ProxyGo then CA.ProxyGo(frame, PB.x, PB.z) end
-        end
-        if CA.SetProxyLine then CA.SetProxyLine(math.min((PB.front or 0) + 300, 2200)) end   -- the proxy groups' line: 300 past the static's front edge (2200 at most)
-        -- clear: a proxy group is at the spot (the first one there is enough: eco_sim 2026-11-08, the second walked 113 s) and no proxy group there
-        -- has seen an enemy at it for clearS seconds
-        local gs = CA.ProxyGroups()
-        local clearS, arrived, n, v = nil, false, 0, 0
-        for _, g in ipairs(gs) do
-            n, v = n + g.n, v + g.value
-            if g.arrivedF then
-                arrived = true
-                local s = g.clearSince and (frame - g.clearSince) / 30 or 0
-                clearS = clearS and math.min(clearS, s) or s
-            end
-        end
-        if mb then mb.proxyArmy = { key = key, groups = #gs, n = n, value = v, arrived = arrived, clearS = arrived and (clearS or 0) or 0, frame = frame } end
-        -- the base holds on its own: its T2 static stands and its threats have been covered for RELEASE_S -> the groups raid again
-        local rs = type(P) == "table" and P.RELEASE_STATIC
-        if rs and #gs > 0 then
-            local pd = mb and mb.defence and mb.defence.proxy
-            local ok = (PB.static or 0) >= rs and (not pd or (pd.threats or 0) == 0 or (pd.margin or 0) >= 1.5)
-            if ok then proxyArmy.okF = proxyArmy.okF or frame else proxyArmy.okF = nil end
-            if proxyArmy.okF and frame - proxyArmy.okF >= ((P.RELEASE_S or 120) * 30) then
-                CA.ReleaseProxy(frame, string.format("the proxy holds on its own: %d T2 defences, covered %ds", PB.static or 0, math.floor((frame - proxyArmy.okF) / 30)), true)
-                proxyArmy.okF, proxyArmy.released = nil, key
-            end
-        end
-        -- MORE (user 2026-11-08: "keep pulling raid groups in as needed to defend ... it can pull units from the main base to help get it online even after it
-        -- has landed"): the proxy's threats not covered (area_defence's proxy margin < 1) for MORE_S -> one more raid group (up to MAX_GROUPS) and new
-        -- units until the proxy groups are worth COVER x the threat (at least WANT_AV); again every MORE_EVERY_S while it lasts
-        local pd = mb and mb.defence and mb.defence.proxy
-        local short = pd and (pd.threats or 0) > 0 and (pd.margin or 99) < 1
-        if short then proxyArmy.shortF = proxyArmy.shortF or frame else proxyArmy.shortF = nil end
-        local T = type(P) == "table" and P or {}
-        if proxyArmy.shortF and frame - proxyArmy.shortF >= (T.MORE_S or 15) * 30 and frame - (proxyArmy.moreF or -1e9) >= (T.MORE_EVERY_S or 60) * 30 then
-            proxyArmy.moreF = frame
-            local want = math.max(T.WANT_AV or 6000, (T.COVER or 1.5) * (pd.value or 0))
-            CA.ProxyMore(frame, math.min(T.MAX_GROUPS or 4, #gs + 1), want,
-                string.format("the proxy's threats (%.0f) are not covered: margin %.2f for %ds", pd.value or 0, pd.margin or 0, math.floor((frame - proxyArmy.shortF) / 30)))
-        end
-    elseif proxyArmy.key then
-        proxyArmy.key = nil
-        CA.ReleaseProxy(frame, "the proxy base is gone")
-        if mb then mb.proxyArmy = nil end
-    end
-end
-
 local function StanceHandover(frame)
     local name = WG and WG.Strategy and WG.Strategy.Name and WG.Strategy:Name()
-    if name and push.on then name = name .. "+" .. push.mode end    -- unit_runtime: defend <-> push / raid hands the army over like a stance change
+    if name and push.on then name = name .. "+" .. push.mode end    -- unit_runtime: defend <-> push / raid counts as a stance change
     if not name or name == lastStance then return end
-    local prev, was, now = lastStance, lastManeuver, ManeuverPlan()
-    lastStance, lastManeuver = name, now
-    if MD and MDm.Reconfigure then                    -- the new stance's own maneuver settings (ring distance ...)
-        local plan = WG.Strategy:Plan()
-        MDm.Reconfigure(MD, MDBaseCfg(plan), plan and plan.maneuver)
-    end
-    if not now and WG and WG.MetalBot then WG.MetalBot.blobs = nil end
-    if prev == nil or not (was or now) then return end
-    local list = {}
-    for uid, defID in pairs(combatUnits) do
-        local d = UnitDefs[defID]
-        if d and not d.canFly then list[uid] = defID end
-    end
-    if MD then for uid, u in pairs(MD.units) do list[uid] = u.defID end end
-    for uid, defID in pairs(shadowUnits) do list[uid] = defID end
-    -- RAID_SQUAD: raiders already out in click_army groups stay out (up to N): they are not handed to the blobs, so a stance change does not pull a raid group home
-    if K.RAID_SQUAD and now and CA and CA.InGroup then
-        local raider, kept = ROLES.Get("raider_veh"), 0
-        for uid in pairs(NET.sq.units) do if spGetUnitDefID(uid) then kept = kept + 1 end end
-        for uid, defID in pairs(list) do
-            if kept >= (K.RAID_SQUAD.N or 5) then break end
-            local d = UnitDefs[defID]
-            if d and d.name == raider and spGetUnitDefID(uid) and CA.InGroup(uid) then
-                NET.sq.units[uid] = true; list[uid] = nil; kept = kept + 1
-            end
-        end
-    end
-    -- RAID_CARRY (user 2026-10-29, the BM_akumar6 game: every push was pulled home halfway across the map by a stance flip to hold and killed
-    -- nothing; "never fully recall a raid, it is more how real people play"): a stance change into the maneuver plan leaves EVERY unit of an
-    -- attacking click_army group with click_army (the RAID_SQUAD path, any unit type, no limit).  The group plays on -- its own retreat /
-    -- escape / spent rules still apply -- and its units stay raiders until they die, like a released raid section.  Needs RAID_SQUAD.
-    if K.RAID_CARRY and K.RAID_SQUAD and now and CA and CA.IsRaiding then
-        local nCarry = 0
-        for uid in pairs(list) do
-            if spGetUnitDefID(uid) and CA.IsRaiding(uid) then
-                NET.sq.units[uid], NET.sq.carry[uid] = true, true
-                list[uid] = nil
-                nCarry = nCarry + 1
-            end
-        end
-        if nCarry > 0 then
-            Spring.Echo(string.format("[UnitCtrl] %d:%02d stance %s -> %s: %d raiding units keep going (RAID_CARRY)",
-                math.floor(frame / 1800), math.floor(frame / 30) % 60, tostring(prev), name, nCarry))
-        end
-    end
-    -- unit_runtime: a "raid" leaves a garrison (plan.push.keep, the slowest units) in the blobs; it is not handed to click_army
-    local garrison = {}
-    if push.mode == "raid" and MD then
-        local plan = WG.Strategy:Plan()
-        local keep = (plan and plan.push and plan.push.keep) or 0.25
-        local ids = {}
-        for uid, defID in pairs(list) do if spGetUnitDefID(uid) then ids[#ids + 1] = { uid = uid, sp = (UnitDefs[defID] or {}).speed or 0 } end end
-        table.sort(ids, function(a, b) if a.sp ~= b.sp then return a.sp < b.sp end return a.uid < b.uid end)
-        for i = 1, math.floor(#ids * keep) do garrison[ids[i].uid] = true end
-    end
-    -- user 2026-10-26: a raid at the base always keeps its responders.  Blob units sent out against an intruder group are not handed to
-    -- click_army when the army goes out (push / raid, or a push stance): they stay blob units and finish the job (the game log: a push
-    -- started 45 s after a pull-back and took the units that were defending).
-    local nResp = 0
-    if MD then
-        for uid, r in pairs(MD.responding) do
-            if r.state == "out" and MD.units[uid] and not garrison[uid] and spGetUnitDefID(uid) then garrison[uid] = true; nResp = nResp + 1 end
-        end
-    end
-    -- a pull-back (out -> the maneuver blobs): units attacking the base stay committed (COMMIT above)
-    local nCommit = 0
-    if now and not was and DefendPlan(WG.Strategy:Plan()) then
-        for uid, defID in pairs(list) do
-            local c = spGetUnitDefID(uid) and CommittedNow(uid)
-            if c then
-                c.defID = defID
-                COMMIT.units[uid] = c
-                list[uid] = nil
-                combatUnits[uid], musterPool[uid] = nil, nil
-                ARMY.Claim(ARMY.PRIO.RAID, uid, { role = "COMMITTED", cmd = CMD_FIGHT, x = c.tx, z = c.tz }, frame)
-                nCommit = nCommit + 1
-            end
-        end
-        if nCommit > 0 then
-            Spring.Echo(string.format("[UnitCtrl] %d:%02d pull-back: %d units attacking the base keep going (committed)",
-                math.floor(frame / 1800), math.floor(frame / 30) % 60, nCommit))
-        end
-    end
-    local n = 0
-    for uid, defID in pairs(list) do
-        if garrison[uid] and MD.units[uid] then
-            if ARMY then ARMY.Release(uid) end                    -- stays a blob unit; MD claims it again
-        elseif garrison[uid] then
-            combatUnits[uid] = nil
-            if ARMY then ARMY.Release(uid) end
-            MDm.Add(MD, uid, defID)
-        elseif spGetUnitDefID(uid) then
-            n = n + 1
-            combatUnits[uid], homeGuards[uid], musterPool[uid], antiRaid[uid], shadowUnits[uid] = nil, nil, nil, nil, nil
-            scoutUnits[uid], responding[uid] = nil, nil
-            if MD then MDm.Remove(MD, uid) end
-            if RESP then RESP.Forget(uid) end
-            if HOST then HOST:Remove(uid) end
-            if ARMY then ARMY.Release(uid) end
-            if NET.sq.carry[uid] then NET.sq.units[uid], NET.sq.carry[uid] = nil, nil end   -- a carried raider no longer raiding: back to the plan
-            widget:UnitFinished(uid, defID, myTeamID)
-        end
-    end
-    Spring.Echo(string.format("[UnitCtrl] %d:%02d stance %s -> %s: %d units released to the %s plan%s", math.floor(frame / 1800),
-        math.floor(frame / 30) % 60, prev, name, n, now and "maneuver" or "click_army",
-        nResp > 0 and string.format(" (%d stay to answer a raid)", nResp) or ""))
+    lastStance = name
+    if WG and WG.MetalBot then WG.MetalBot.blobs = nil end
 end
 
 local function StaysHome(unitDefID)
@@ -3432,30 +2928,20 @@ local function StaysHome(unitDefID)
     end
     -- Shurikens are home defence: never raiders, never sent to the line.
     local ud = UnitDefs[unitDefID]
-    if RG and ud and RG.NEVER_RAID[ud.name] then return true, true end
-    -- RAID_BOT: Shurikens are a standing home force that answers raids (raid_group, which held this rule, is not loaded)
+    -- RAID_BOT: Shurikens are a standing home force that answers raids
     if ud and ud.name == "corbw" then return true, true end
-    if RG and RG.IsRaiderDef(unitDefID) then
-        local home, all = count(RG.IsRaiderDef)
-        local want = math.min(MECH.ANTI_RAID_MAX,
-            math.max(MECH.ANTI_RAID_MIN, math.ceil(all * MECH.ANTI_RAID_SHARE)))
-        return home < want, true
-    end
     return false
 end
 
 function widget:UnitFinished(unitID, unitDefID, teamID)
     if teamID ~= myTeamID then return end
-    if NET.lf then NET.lf.OnFinished(unitID, unitDefID) end             -- LRPC: a Basilisk joins the gun line
     local d = UnitDefs[unitDefID]
     if not d or d.isFactory then return end
     if NET.spy and NET.spy.Take(unitID, unitDefID) then return end     -- SPY_BOMB: a spy bot is a "builder" too (it builds nothing), so before the builder early-out
     -- Rez bots are builders, so this has to come before the builder early-out.
     if d.isBuilder then
-        -- Rez bots belong to the slow group (slow_front.lua), not to rez_crew; with HUMAN_SLOW nothing orders them.
         if RC and RC.IsRezDef(unitDefID) then
-            if SF and not HUMAN_SLOW then SF.Add(unitID, "rez")
-            else RC.Add(unitID) end         -- RAID_BOT: no slow group, rez_crew trails the army
+            RC.Add(unitID)         -- rez_crew (and rez_broker) trail the army
             return
         end
         return
@@ -3538,12 +3024,9 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
         end
     end
 
-    if ManeuverPlan() and ManeuverTake(unitID, unitDefID, d) then return end
-
     -- Lashers and Pounders are never registered with the army/guard/retreat/respond/muster controllers:
-    -- they are the slow group, played by slow_front.lua (or by a player when HUMAN_SLOW).
+    -- the stance's behaviours (Strategy:Assign) play them.
     if SLOW_KIND[d.name] then
-        if SF and not HUMAN_SLOW then SF.Add(unitID, SLOW_KIND[d.name]) end
         if HOST and WG and WG.Strategy then WG.Strategy:Assign(HOST, unitID, unitDefID) end
         return
     end
@@ -3569,7 +3052,6 @@ end
 
 function widget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer,
                             weaponDefID, projectileID, attackerID, attackerDefID)
-    if LF and unitTeam ~= myTeamID then LF.OnEnemyDamaged(attackerID, unitDefID) end
     if SN and unitTeam == myTeamID and attackerID and (scoutUnits[unitID] or NET.radars[unitID]) then
         local ux, _, uz = spGetUnitPosition(unitID)
         if ux then SN.OnHurt(unitID, ux, uz, Spring.GetGameFrame()) end
@@ -3595,9 +3077,6 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDef
         local x, _, z = Spring.GetUnitPosition(unitID)
         local d = UnitDefs[unitDefID]
         if x and d then NET.sr.NoteDeath(x, z, (d.metalCost or 0) + (d.energyCost or 0) / 70, d.canFly, Spring.GetGameFrame()) end
-    end
-    if NET.lf then                                                     -- LRPC: a gun lost / a target seen dying
-        if teamID == myTeamID then NET.lf.OnDestroyed(unitID) elseif NET.kc then NET.kc.OnDestroyed(unitID) end
     end
     if NET.ad then                                                     -- AREA_DEFENCE: its losses, and what its units killed
         if teamID == myTeamID then NET.ad.OnDestroyed(unitID, unitDefID)
@@ -3648,7 +3127,6 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDef
     NET.radars[unitID]    = nil
     combatUnits[unitID]   = nil
     shadowUnits[unitID]   = nil
-    if MD then MDm.Remove(MD, unitID) end
     SINK_EXTRAS[unitID]   = nil
     scoutUnits[unitID]    = nil
     musterPool[unitID]    = nil
@@ -3663,11 +3141,8 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDef
     if RESP then RESP.Forget(unitID) end
     if unitID == commanderID then commanderID = nil end
     if SP then SP.Forget(unitID) end
-    if RG then RG.OnDestroyed(unitID) end
     if RC then RC.Remove(unitID) end
-    if SF then SF.Remove(unitID) end
     if HOST then HOST:Remove(unitID) end
-    if LF then LF.OnDestroyed(unitID) end
     linePulled[unitID] = nil
     if CA then
         local ux, _, uz = spGetUnitPosition(unitID)
@@ -3776,15 +3251,6 @@ function NET.DefenceStep(frame)       -- (a NET field: Install is at the 200-loc
     end
 end
 
--- LRPC's kill confirmation (kill_confirm.lua): wrecks (features are always visible), radar dots leaving, our own shells' impacts (BAR's VisibleExplosion)
-if K.LRPC then
-    function widget:FeatureCreated(featureID, allyTeam) if NET.kc then NET.kc.OnFeatureCreated(featureID) end end
-    function widget:UnitLeftRadar(unitID, unitTeam) if NET.kc then NET.kc.OnLeftRadar(unitID, Spring.GetGameFrame()) end end
-    function widget:VisibleExplosion(px, py, pz, weaponID, ownerID)
-        if NET.kc and ownerID and Spring.GetUnitTeam(ownerID) == myTeamID then NET.kc.OnExplosion(px, pz, ownerID, true) end
-    end
-end
-
 -- HUMAN TAKEOVER (bar_framework/human_takeover.lua; HUMAN_TAKEOVER is a global only in the takeover's include env): the person's units leave the
 -- bot's registries (army, muster, home guard, anti-raid, responders) and come back when handed back.  2026-11-25, user: "the unit controller lag
 -- grew to be unplayable" -- owned units never join a raid group, so they sat in the free / muster pools for good and every planner scanned, sorted
@@ -3816,7 +3282,6 @@ function widget:GameFrame(frame)
     if frame % 15 == 0 then S("human_takeover_park", NET.HtPark, frame) end
     if NET.caAway and CA and CA.CFG then CA.CFG.RETREAT_AWAY = NET.AwayPoint; NET.caAway = nil end
     if frame % 30 == 0 then S("geometry", EchoGeometry) end
-    if NET.lf then S("lrpc", NET.lf.Update, frame) end                            -- LRPC
     if NET.dl and frame % 30 == 0 then S("death_ledger", NET.dl.Update, frame) end   -- DEATH LEDGER
 
     if TM then
@@ -3894,29 +3359,8 @@ function widget:GameFrame(frame)
         S("push", UpdatePush, frame)
         S("stance_handover", StanceHandover, frame)
         S("committed", UpdateCommitted, frame)
-        S("proxy_army", NET.UpdateProxyArmy, frame)
         S("cap", NET.CapStep, frame)
-        if K.PROXY_ARMY then S("lrpc_scouts", NET.LrpcScouts, frame) end
-        if ManeuverPlan() then
-            -- maneuver plan: the blobs, not click_army, are the ground army
-            if MD then
-                local t0M, m0M
-                if NET.prof then t0M, m0M = NET.ProfBegin() end
-                local okM, errM = pcall(MDm.Update, MD, frame)
-                if t0M then NET.ProfEnd("maneuver", t0M, m0M) end
-                if not okM then Spring.Echo("[MD] error: " .. tostring(errM)) end
-                local mb = WG and WG.MetalBot
-                if mb then                                -- the blob posts, for line_transition's radar posts
-                    local bl = {}
-                    for _, b in ipairs(MD.blobs or {}) do bl[#bl + 1] = { x = b.x, z = b.z, n = b.n } end
-                    mb.blobs = bl
-                end
-            end
-            if K.RAID_SQUAD and CA then            -- the raid squad: click_army commands only these units
-                S("raid_squad", NET.sq.Update, frame)
-                S("click_army", function() CA.SetMode("raid", frame); CA.Update(frame) end)
-            end
-        elseif CA then
+        if CA then
             if K.RAID_SQUAD and CA.SetOnly then CA.SetOnly(nil) end
             -- unit_runtime: always raid here.  plan army = "hold" used to park the whole army at the stage point (click_army
             -- hold mode); now "hold" / "defend" run the maneuver blobs and reach this branch only while pushing.
@@ -3933,13 +3377,6 @@ function widget:GameFrame(frame)
                 CA.SetMode("raid", frame)
                 CA.Update(frame)
             end)
-            if MD and (push.mode == "raid" or next(MD.units)) then   -- the garrison / the raid's responders keep their posts while the rest is out
-                local t0M, m0M
-                if NET.prof then t0M, m0M = NET.ProfBegin() end
-                local okM, errM = pcall(MDm.Update, MD, frame)
-                if t0M then NET.ProfEnd("maneuver", t0M, m0M) end
-                if not okM then Spring.Echo("[MD] error: " .. tostring(errM)) end
-            end
         end
         -- SUPPORT: the group records follow click_army's groups as they stand after this tick, then the elements give their orders
         if NET.ag then S("army_groups", function() NET.ag.Sync(frame); NET.ag.Update(frame) end) end
@@ -3948,7 +3385,6 @@ function widget:GameFrame(frame)
         if NET.push then S("heavy_push", NET.push.Update, frame) end
         if NET.fscreen then S("fighter_screen", NET.fscreen.Update, frame) end   -- FIGHTER_SCREEN: fighters on posts round the base      -- HEAVY_PUSH: the Pounder / Thug squads
         if NET.spy then S("spy_bomb", NET.spy.Update, frame) end         -- SPY_BOMB: targets and the lab request
-        if SF and not HUMAN_SLOW then S("slow_front", SF.Update, frame) end
     end
 
     -- Half-step planning pass while any unit is in the clock's HIGH tier (raiding / an enemy near): the groups, retreats
@@ -3967,7 +3403,7 @@ function widget:GameFrame(frame)
         S("retreats", UpdateRetreats, frame)
         if RESP then S("raid_response", RESP.Dispatch, frame) end
         NET.DefenceStep(frame)
-        if CA and not ManeuverPlan() then S("click_army", CA.Update, frame) end
+        if CA then S("click_army", CA.Update, frame) end
     end
 
     -- Issue guidance and scout orders every ~2s.  The raid, rez and radar claims go
@@ -3976,17 +3412,6 @@ function widget:GameFrame(frame)
         S("scouts", AssignScouts, frame)
         S("line_orders", IssueLineOrders, frame)
         S("mech_roles", UpdateMechRoles, frame)
-        if LF then S("line_fight", LF.Update, frame) end
-    end
-    if LF and frame % 30 == 15 and nodes then
-        local hot = {}
-        for i = 1, NODE_COUNT do
-            if nodes[i].engaged then
-                local x, z = NodeWorldPos(nodes[i])
-                hot[#hot + 1] = { x = x, z = z }
-            end
-        end
-        LF.UpdateFocus(frame, hot)
     end
     if DEBUG_DRAW_LINE and frame % DEBUG_DRAW_PERIOD == 0 then DrawLine() end
     if frame % 30 == 0 then S("endgame", UpdateEndgame, frame) end

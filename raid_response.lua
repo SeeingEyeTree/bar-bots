@@ -54,9 +54,6 @@
 --                    way from the base to the raid) until MIN of them are there (or WAIT_S passed), then go together.  Enemy AA (armed ground units that hit air, EI) within
 --                    AA_R of the raid: the pack holds until its value is AA_RATIO x that AA (or AA_WAIT_S passed), then every unit focus-fires the AA, nearest first,
 --                    before the pack turns to the stun / kill split.  A pack that has gone stays gone while it has targets.
---   COVER            (nil = off; user 2026-10-30, CORE_v4 game review): { <cover_defence.lua CFG keys> }.  The GROUND answer to threats on our
---                    side goes to bar_framework/cover_defence.lua (radar dots included, a line in front of the threatened eco that pushes out,
---                    cut-offs, a launch gate through mb.cover); this module keeps air raids, stuns and Wasps.  Replaces CONTACTS for ground.
 --   GROUND_EXTERNAL  (default off; 2026-11-08, bar_framework/area_defence.lua) ground raids are another module's whole job: this pass answers
 --                    air-channel intruders only (with units that hit air), and the raid record's ground groups are that module's fight
 --                    groups (o.ground() -> an object with FightGroups()).  The Shurikens and Wasps are area_defence's air squad.
@@ -71,8 +68,8 @@ RR.CFG = { NEED_MULT = 2.0, INTRUDER_TTL = 900, PAST_MARGIN = 200, CLUSTER_RADIU
            -- HARD_SHARE x metal income x HARD_S (user 2026-11-02: "20 seconds of 20% army spend": 4000 at 1k m/s), never under HARD_FLOOR
            HARD_SHARE = 0.2, HARD_S = 20, HARD_FLOOR = 150,
            THREAT_HOME = false, THREAT_HOME_R = 1200, SCOUT_WEIGHT = 0.1, REINFORCE_PULL = nil, SQUAD_MIN = nil, SQUAD_WAIT = 20, SQUAD_RALLY = 0.4,
-           CONTACTS = nil, COVER = nil, AIR_PACK = nil, GROUND_EXTERNAL = false }
-RR.NIL_OPTIONS = { "KEEP_MULT", "HOME_R", "REINFORCE_PULL", "SQUAD_MIN", "CONTACTS", "COVER", "AIR_PACK" }
+           CONTACTS = nil, AIR_PACK = nil, GROUND_EXTERNAL = false }
+RR.NIL_OPTIONS = { "KEEP_MULT", "HOME_R", "REINFORCE_PULL", "SQUAD_MIN", "CONTACTS", "AIR_PACK" }
 
 function RR.New(o)
     local C = {}
@@ -83,13 +80,8 @@ function RR.New(o)
     local ARMY, UQ, TM, CA = o.ARMY, o.UQ, o.TM, o.CA
     local MM = o.MM                                  -- map_model (HOME_R is measured from the eco footprint; OUR_HALF)
     local combatUnits, musterPool, responding = o.combatUnits, o.musterPool, o.responding
-    -- COVER: the ground answer (cover_defence.lua); its units sit in `responding` as { cover = true, ... } and are skipped below
-    local COV = C.COVER and VFS.Include("LuaUI/Widgets/bar_framework/cover_defence.lua").New{
-        cfg = C.COVER, ARMY = o.ARMY, UQ = o.UQ, TM = o.TM, EI = o.EI, MM = o.MM, CA = o.CA,
-        combatUnits = combatUnits, musterPool = musterPool, responding = responding, teamID = o.teamID, allyID = o.allyID } or nil
-    r.cover = COV
     -- GROUND_EXTERNAL: the module that answers ground raids (area_defence), asked for lazily (it is built after this one)
-    local function Ground() if COV then return COV end; return C.GROUND_EXTERNAL and o.ground and o.ground() or nil end
+    local function Ground() return C.GROUND_EXTERNAL and o.ground and o.ground() or nil end
     local myTeamID, myAllyID = o.teamID, o.allyID
     local IsCommander, LineAdvAt = o.isCommander, o.lineAdvAt
     local function host() return o.host and o.host() end
@@ -107,9 +99,7 @@ function RR.New(o)
         if channel == "air" then return UQ.can_hit_air(defID) end
         return UQ.can_hit_ground(defID)
     end
-    -- COVER: a ground raid's ground answer is cover_defence's, its AIR answer (Shurikens' stuns, Wasps) stays here (g.airOnly)
     local function CanAnswerG(defID, g)
-        if g.airOnly and not (UnitDefs[defID] or {}).canFly then return false end
         return CanAnswer(defID, g.channel)
     end
 
@@ -304,10 +294,7 @@ function RR.New(o)
 
         local groups = IntruderGroups(frame)
         r.clusters = groups
-        if COV then                     -- COVER: ground threats are cover_defence's ground units; this pass answers air raids, and ground raids with aircraft only
-            -- (user 2026-10-31: CORE_v4 almost never sent Shurikens at a raid -- this used to drop the ground raids here, so no Shuriken / Wasp answered them)
-            for _, g in ipairs(groups) do if g.channel ~= "air" then g.airOnly = true end end
-        elseif C.GROUND_EXTERNAL then   -- ground raids are area_defence's (its wall, air squad and borrowed army): answer air raids only
+        if C.GROUND_EXTERNAL then   -- ground raids are area_defence's (its wall, air squad and borrowed army): answer air raids only
             local air = {}
             for _, g in ipairs(groups) do if g.channel == "air" then air[#air + 1] = g end end
             groups = air
@@ -317,29 +304,27 @@ function RR.New(o)
         local have = {}   -- [group] = value committed
         local convert = {}  -- CONTACTS: interceptors whose contact is gone, far enough out to raid from where they are
         for uid, last in pairs(responding) do
-          if not last.cover then          -- COVER units are cover_defence's
-            local role = ARMY.RoleOf(uid)
-            local best, bestD = nil, RESPOND_KEEP ^ 2
-            for _, g in ipairs(groups) do
-                local d = (g.x - last.x) ^ 2 + (g.z - last.z) ^ 2
-                if d < bestD then best, bestD = g, d end
-            end
-            -- (a CONTACT is met wherever it is: HOME_R only binds the answer to a leak)
-            if best and not best.contact and OutsideHome(combatUnits[uid], best.x, best.z, C.HOME_SLACK) then best = nil end       -- the raid moved out of the home radius
-            local ux0, _, uz0 = spGetUnitPosition(uid)
-            if best and not best.contact and ux0 and OutsideHome(combatUnits[uid], ux0, uz0, 2 * C.HOME_SLACK) then best = nil end   -- the unit itself got too far out
-            if not best or not spGetUnitDefID(uid) or role == "RETREAT" then
-                if role == "RESPOND" then ARMY.Release(uid) end
-                responding[uid] = nil
-                EndIntercept(uid)
-                if C.CONTACTS and last.contact and ux0 and role ~= "RETREAT" and MM and MM.Ready() and spGetUnitDefID(uid)
-                   and MM.Forward(ux0, uz0) >= (C.CONTACTS.CONVERT_FWD or 0.3) * MM.Dist() then
-                    convert[#convert + 1] = uid
-                end
-            else
-                responding[uid] = best
-                have[best] = (have[best] or 0) + (UQ.metal_cost(combatUnits[uid]) or 0)
-            end
+          local role = ARMY.RoleOf(uid)
+          local best, bestD = nil, RESPOND_KEEP ^ 2
+          for _, g in ipairs(groups) do
+              local d = (g.x - last.x) ^ 2 + (g.z - last.z) ^ 2
+              if d < bestD then best, bestD = g, d end
+          end
+          -- (a CONTACT is met wherever it is: HOME_R only binds the answer to a leak)
+          if best and not best.contact and OutsideHome(combatUnits[uid], best.x, best.z, C.HOME_SLACK) then best = nil end       -- the raid moved out of the home radius
+          local ux0, _, uz0 = spGetUnitPosition(uid)
+          if best and not best.contact and ux0 and OutsideHome(combatUnits[uid], ux0, uz0, 2 * C.HOME_SLACK) then best = nil end   -- the unit itself got too far out
+          if not best or not spGetUnitDefID(uid) or role == "RETREAT" then
+              if role == "RESPOND" then ARMY.Release(uid) end
+              responding[uid] = nil
+              EndIntercept(uid)
+              if C.CONTACTS and last.contact and ux0 and role ~= "RETREAT" and MM and MM.Ready() and spGetUnitDefID(uid)
+                 and MM.Forward(ux0, uz0) >= (C.CONTACTS.CONVERT_FWD or 0.3) * MM.Dist() then
+                  convert[#convert + 1] = uid
+              end
+          else
+              responding[uid] = best
+              have[best] = (have[best] or 0) + (UQ.metal_cost(combatUnits[uid]) or 0)
           end
         end
 
@@ -536,9 +521,7 @@ function RR.New(o)
         local stunners, wasps = {}, {}
         for uid, g in pairs(responding) do
             local nm = (UnitDefs[combatUnits[uid] or -1] or {}).name or ""
-            if g.cover then
-                -- COVER: cover_defence orders this unit
-            elseif forming[g] and not STUN.NAMES[nm] and not SPLIT_WASP.NAMES[nm] and not (UnitDefs[combatUnits[uid] or -1] or {}).canFly then
+            if forming[g] and not STUN.NAMES[nm] and not SPLIT_WASP.NAMES[nm] and not (UnitDefs[combatUnits[uid] or -1] or {}).canFly then
                 EndIntercept(uid)
                 ARMY.Claim(ARMY.PRIO.RESPOND, uid, { role = "RESPOND", cmd = CMD_MOVE_, x = g.rx, z = g.rz }, frame)
             elseif STUN.NAMES[nm] then
@@ -582,10 +565,6 @@ function RR.New(o)
     r.icpt = ICPT
     r.Dispatch = function(frame)
         DispatchResponses(frame)
-        if COV then
-            local ok, err = pcall(COV.Step, frame)     -- a planner error is logged, not fatal to the unit controller
-            if not ok then Spring.Echo("[COVER] error: " .. tostring(err)) end
-        end
     end
     r.Assets = ICPT.Assets
     r.Order = ICPT.Order
@@ -593,7 +572,6 @@ function RR.New(o)
     function r.NoteAirLoss(frame) ICPT.airLoss[#ICPT.airLoss + 1] = frame end
     -- the raid state the labs read: the intruder clusters now (value, channel, speed), kept for them to apply a TTL
     function r.Publish(frame, mb)
-        if COV then COV.Publish(frame, mb) end
         local GND = Ground()
         if #r.clusters > 0 or (GND and #GND.FightGroups() > 0) then
             -- CONTACTS: only leaks are a raid; contacts are published apart (mb.contacts)

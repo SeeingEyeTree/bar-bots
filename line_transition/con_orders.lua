@@ -97,8 +97,21 @@ function M.Install(X)
         return type(cmds) == "table" and #cmds or 0
     end
 
+    -- AIR_CON_CAP (2026-11-30, user: "air cons are getting over made ... I don't think it can be much more than 6 at least at the start"; eco_sim:
+    -- 29 T1 air cons by 10:00, building 28-43% of the time, idle 12-43%): T1 air cons alive + ordered stay under n + 1 per per_income m/s of
+    -- income over `from`, at most max.  { n = 6, from = 300, per_income = 200, max = 16 }; false = no cap.
+    local function AirConCapFull(T)
+        local c = T.CFG.AIR_CON_CAP
+        if not (c and T.airConDefID) then return false end
+        local alive = #(Spring.GetTeamUnitsByDefs and Spring.GetTeamUnitsByDefs(T.teamID, { T.airConDefID }) or {})
+        local _, _, _, inc = Spring.GetTeamResources(T.teamID, "metal")
+        local n = (c.n or 6) + ((c.per_income and inc) and math.floor(math.max(0, inc - (c.from or 0)) / c.per_income) or 0)
+        n = math.min(n, c.max or n)
+        return alive + (T.airConsOrdered or 0) >= n
+    end
+
     local function QueueAirCon(T, frame, why, ahead)
-        if AirConsEarlyFull(T) or ConHold(T, frame or 0, "air con") then return end
+        if AirConsEarlyFull(T) or ConHold(T, frame or 0, "air con") or AirConCapFull(T) then return end
         if T.CFG.IDLE_CON_SWEEP and (T.idleSurplus or 0) > T.CFG.IDLE_CON_MAX then return end     -- cons stand idle with nothing to assist: no more
         -- the line's air lab, or (AIR_CON_LABS) the T1 air lab with the shortest queue -- also when the line's lab is gone
         local lab = T.airLabID
