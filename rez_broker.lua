@@ -106,6 +106,11 @@ local CMD_RESURRECT = (CMD and CMD.RESURRECT) or 125
 
 local function Cfg(k) return M.CFG[k] end
 
+-- HEALED stat (see the HEALED section below): declared here so M.Init resets these locals (it wrote globals while they were declared below it)
+local healPrev = {}           -- [unit] = hp at the last pass while repaired in range
+local healed = { hp = 0, metal = 0, pushHp = 0, pushMetal = 0, units = 0 }
+local healedSeen = {}         -- [unit] = true once it has gained hp from us (healed.units = how many)
+
 function M.Init(o)
     RC, MM, ARMY, EI, UQ = o.RC, o.MM, o.ARMY, o.EI, o.UQ
     M.homeFn = o.home
@@ -730,9 +735,7 @@ end
 -- marks that unit as being repaired.  A unit repaired in range on two passes in a row adds its hp gain between them.  Counted once per unit
 -- however many bots work it; a nano / con repairing the same unit, or the unit's own regeneration, is in the number too (small: regen is slow
 -- and our cons rarely repair at the front).  hp and metal-equivalent (hp / maxHp x metal cost), all rez bots and the heavy push's ("push" job).
-local healPrev = {}           -- [unit] = hp at the last pass while repaired in range
-local healed = { hp = 0, metal = 0, pushHp = 0, pushMetal = 0, units = 0 }
-local healedSeen = {}         -- [unit] = true once it has gained hp from us (healed.units = how many)
+-- (healPrev / healed / healedSeen are declared above M.Init, which resets them)
 local function HealTick(bots)
     if not Spring.GetUnitCurrentCommand then return end
     local mu = MaxUnits()

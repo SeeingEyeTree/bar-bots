@@ -2463,10 +2463,9 @@ local function FillWanted()
     end
 end
 
-local function PlanLabs()
-    local K = Cfg()
-    if #S.units == 0 or #S.slots == 0 then return end
-    local have, building = Standing()
+-- PlanLabs, step 1: what the plan wants -- plan (comp share per lab), tab (lab records), need (how many of each), from the stance's comp,
+-- the lab_orders requests (REQUIRED), other systems' minimums (SetLabMin) and REQUIRED_MAX
+local function LabNeeds(K, have, building)
     local standing = {}
     for n, c in pairs(have) do standing[n] = c end
     for n, c in pairs(building) do standing[n] = (standing[n] or 0) + c end
@@ -2534,6 +2533,12 @@ local function PlanLabs()
     -- REQUIRED_MAX (nil = no cap; 2026-11-25, CORE_v5_MAMMOTH): a lab planned only for a request is at most this many (the Mammoth's 65k build
     -- time made the REQUIRED_SHARE's spend ask for a second 2600-metal T2 bot lab for 6 Mammoths)
     if K.REQUIRED_MAX then for name in pairs(reqOnly) do if need[name] then need[name] = math.min(need[name], K.REQUIRED_MAX) end end end
+    return plan, tab, need
+end
+
+-- PlanLabs, step 2: the forced first lab (spine_first_labs), the placing order, the slot-room trim, BLOCK_LAB_NANOS.  Returns the order and
+-- the forced lab { name, need, list } (nil when none)
+local function LabOrder(K, need, plan, tab, have, building)
     -- the lab the spine must place first, whatever the comp says (FIRST_LABS / FIRST_VP: bar_framework/spine_first_labs.lua)
     local FL = GCfg() and GCfg().FIRST_LABS
     local forcedName, forcedNeed, firstList = FIRST.Forced(S, K, FL, have, building, Alive, Log)
@@ -2591,8 +2596,11 @@ local function PlanLabs()
             end
         end
     end
-    S.plan, S.need = plan, need
+    return order, forcedVp and { name = forcedName, need = forcedNeed, list = firstList, FL = FL } or nil
+end
 
+-- PlanLabs, step 3: mark surplus labs and log the surplus lab-seconds
+local function MarkSurplus(K, need, have)
     -- mark surplus: a standing lab beyond need (or not in the plan at all) has been unneeded since...
     -- REQUIRED (2026-11-23, KIDNAP_BOT: the spy lab was reclaimed as soon as the spy request was met for a moment): the first standing lab that
     -- builds a unit a live lab_orders request names (S.required, a tool's want) is never surplus
@@ -2646,14 +2654,10 @@ local function PlanLabs()
         Log("surplus labs: %d standing now, %.0f lab-seconds so far; reclaimed %d (mean lag %.0f s, worst %.0f s)", nSur, S.surLabS,
             S.lagN or 0, (S.lagN or 0) > 0 and S.lagSum / S.lagN or 0, S.lagMax or 0)
     end
+end
 
-    if K.RECLAIM_UNNEEDED then ReclaimUnneeded(need, plan, have) end
-    if K.IDLE_LAB_T2 then IdleLabs() end
-    if K.WAVE_SWAP and not GCfg() then SwapWaves(need, have, building) end     -- (GRID: new labs have their own slots; old ones keep producing)
-    FillWanted()
-    local maxJobs = S.freeRun and K.MAX_JOBS_FLOAT or K.MAX_JOBS
-    if K.WAVE_SWAP then maxJobs = math.max(maxJobs, #S.slots) end
-
+-- PlanLabs, step 4: WANT_TEMP slots
+local function ServeTempWants(maxJobs)
     -- WANT_TEMP (user 2026-11-23): another system holds n slots as a lab type for a while (the defence interrupts: air labs for Shurikens while a
     -- raid the ground cannot reach is on the nano columns).  Standing labs of that type are taken first, then free slots; when the want expires the
     -- slots are the plan's again (a surplus lab goes the normal way)
@@ -2682,7 +2686,12 @@ local function PlanLabs()
             end
         end
     end
+end
 
+-- PlanLabs, step 5: missing labs into free slots, through their gates
+local function StartMissing(K, order, need, have, building, forced, maxJobs)
+    local forcedVp = forced ~= nil
+    local forcedName, firstList, FL = forced and forced.name, forced and forced.list, forced and forced.FL
     -- missing labs go into free slots; if there is none, a surplus lab that has stood unneeded long enough goes
     for _, name in ipairs(order) do
         local missing = need[name] - (have[name] or 0) - (building[name] or 0)
@@ -2749,6 +2758,24 @@ local function PlanLabs()
         end
     end
     if forcedVp and firstList then FIRST.LogWait(S, FL, forcedName, Alive, Log) end   -- what the next first lab waits for, every 15 s
+end
+
+local function PlanLabs()
+    local K = Cfg()
+    if #S.units == 0 or #S.slots == 0 then return end
+    local have, building = Standing()
+    local plan, tab, need = LabNeeds(K, have, building)
+    local order, forced = LabOrder(K, need, plan, tab, have, building)
+    S.plan, S.need = plan, need
+    MarkSurplus(K, need, have)
+    if K.RECLAIM_UNNEEDED then ReclaimUnneeded(need, plan, have) end
+    if K.IDLE_LAB_T2 then IdleLabs() end
+    if K.WAVE_SWAP and not GCfg() then SwapWaves(need, have, building) end     -- (GRID: new labs have their own slots; old ones keep producing)
+    FillWanted()
+    local maxJobs = S.freeRun and K.MAX_JOBS_FLOAT or K.MAX_JOBS
+    if K.WAVE_SWAP then maxJobs = math.max(maxJobs, #S.slots) end
+    ServeTempWants(maxJobs)
+    StartMissing(K, order, need, have, building, forced, maxJobs)
 end
 
 -- ── Nano control ─────────────────────────────────────────────────────────────
