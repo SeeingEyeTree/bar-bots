@@ -62,9 +62,27 @@ The user's design: each side has N teams, and one bot takes all of its side's te
 - **Result** (CORE_v5 mirror, Full Metal Plate, 8 v 8, 8 min): both sides build normally, income 141 / 153 m/s at 7:00 (a 1v1 CORE_v5 had
   180 in the check game). `[MERGE] 8:00 team 0 commanders alive 8, moved off spawn 1`: **the FMP bots use only their home commander; the other
   7 stand at their spawns.**
-- **Supreme Isthmus** (the team-mode default map): the merge works the same, but CORE_v5's opener stalls at most spawns, because its starter
-  blueprint's mexes need metal spots.  In one game the opener ran only from a spawn that happened to fit.  Expected: the FMP economy assumes
-  metal everywhere.
+- **Supreme Isthmus** (the team-mode default map): the merge works the same, but CORE_v5's opener stalled at the home spawns (those games
+  ran BEFORE the bots waited for the merge, so lost orders may be part of it; not rerun since).  Cause not found: it is NOT that a mex cannot
+  be placed off a metal spot -- `TestBuildOrder` accepts a T1 mex 120 elmos off every Supreme spot (map_spots.py below).  An off-spot mex just
+  extracts little.  Either way the FMP economy (mexes anywhere) is the wrong economy there.
+
+## Map metal spots (`map_spots.py`, user: "maps have data built into them where you can build mexes")
+
+BAR already computes them: its "API Resource Spot Finder" (common/upgets/api_resource_spot_finder.lua, a synced gadget + a widget) groups the
+map's metal map -- or a map's own `mapconfig/map_metal_layout.lua` -- into spots.  Two ways to read them in game:
+- **Game rules params** (set by the synced side "for AI"): `Spring.GetGameRulesParam("mex_count")`, then `mex_x<i>`, `mex_y<i>`, `mex_z<i>`,
+  `mex_metal<i>` (the spot's worth: summed metal-map values).  `mex_count` = -1 on a metal map.  Any widget can read these, the shim included.
+- **`WG.resource_spot_finder`** (widget side): `metalSpotsList`, `geoSpotsList` (geo spots only here), `isMetalMap`, `GetClosestMexSpot(x, z)`,
+  `GetBuildingPositions`, `IsMexPositionValid`.  (In single-client games a bot sees the shim's per-team WG; use the game rules params there.)
+
+`python map_spots.py "<map name>" ...` starts the map headless (~15 s) and writes `maps/spots/<map>.json`:
+
+| Map | Mex spots | Worth (min / median / max) | Geo | Notes |
+|---|---|---|---|---|
+| Supreme Isthmus v2.1 | 90 (45 on each side, x > z / x < z) | 2298 / 2301 / 4305 | 4 | extractorRadius 90 |
+| All That Glitters v2.2.3 | 152 | 1833 / 1837 / 3180 | 2 | 6144 x 10240, extractorRadius 50 |
+| Full Metal Plate 1.7 | metal map (`isMetalMap` true, `mex_count` -1) | - | 0 | extractorRadius 24 |
 - Per-team unit cap with 16 teams is ~1969 (`Game.maxUnits`), not the modoption's 3000.
 
 ## Open

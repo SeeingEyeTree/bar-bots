@@ -23,7 +23,10 @@ instead of metal bot and give each a folder".)
   ~300-530 frames for 8 v 8); the bots wait for it (`WG.MB_TEAM_MERGED`); sides per map in `maps/team_maps.json` (Full Metal Plate: west / east;
   Supreme Isthmus v2.1, the team-mode default map). The 2-team shim is unchanged (team-mode code sits in `-- [team mode]` blocks).
   **The FMP bots use only their home commander** (`[MERGE] m:00 team T commanders alive 8, moved off spawn 1`); on Supreme Isthmus their opener
-  stalls (the starter's mexes need metal spots). Per-team unit cap with 16 teams: ~1969 (engine). Notes: `knowledge/sessions/bar_bots_move_2026-12-09.md`.
+  stalled (cause not found; not mex placement). Per-team unit cap with 16 teams: ~1969 (engine). Notes: `knowledge/sessions/bar_bots_move_2026-12-09.md`.
+- **Map metal spots:** BAR publishes them for AIs as game rules params (`mex_count`, `mex_x<i>` / `mex_z<i>` / `mex_metal<i>`; -1 on a metal map),
+  and `WG.resource_spot_finder` (+ geo spots). `python map_spots.py "<map>"` dumps them to `maps/spots/<map>.json` (Supreme Isthmus 90 spots,
+  All That Glitters 152, Full Metal Plate = metal map).
 
 **2026-11-26: `candidates/CORE_v5` is the main bot** (user: "This can be promoted as CORE v5 it is pretty good"). It is CORE_T1G_AIR: CORE_T1G's
 raid opener, a T1 bomber timing attack, an eco burst, then T2 air (entry below; `knowledge/bots/core_t1g_air_2026-11-26.md`).

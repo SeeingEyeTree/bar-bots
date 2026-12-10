@@ -1,0 +1,13 @@
+{
+ "map": "Full Metal Plate 1.7",
+ "mex": [],
+ "geo": [],
+ "x": 12288,
+ "z": 12288,
+ "mex_count": -1,
+ "isMetalMap": true,
+ "metalMapSquareSize": 16,
+ "extractorRadius": 24,
+ "mex_buildable_on_spot": 0,
+ "mex_buildable_120_off": 0
+}
