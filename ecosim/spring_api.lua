@@ -290,10 +290,11 @@ function A.Install(W, P, defsById, defsByName, weaponDefs, root, simCfg)
     Script = { LuaUI = setmetatable({}, { __index = function() return function() end end }) }
 
     local includeHook = simCfg.includeHook
+    local LAYOUT = dofile(root .. "repo_layout.lua")   -- deployed path -> repo path (2026-12-09, bar-bots layout)
     VFS = {
         Include = function(path, env)
             local rel = path:gsub("^LuaUI/Widgets/", ""):gsub("^luaui/widgets/", "")
-            local chunk, err = loadfile(root .. rel)
+            local chunk, err = loadfile(root .. LAYOUT.Rel(rel))   -- repo_layout.lua: stances/ -> bots/fmp/stances/ ...
             if not chunk then error("VFS.Include: " .. tostring(err), 2) end
             if env then setfenv(chunk, env) end
             local r = chunk()
@@ -301,13 +302,13 @@ function A.Install(W, P, defsById, defsByName, weaponDefs, root, simCfg)
             return r
         end,
         FileExists = function(path)
-            local rel = path:gsub("^LuaUI/Widgets/", "")
+            local rel = LAYOUT.Rel(path)
             local f = io.open(root .. rel, "r")
             if f then f:close(); return true end
             return false
         end,
         LoadFile = function(path)
-            local rel = path:gsub("^LuaUI/Widgets/", "")
+            local rel = LAYOUT.Rel(path)
             local f = io.open(root .. rel, "r")
             if not f then return nil end
             local s = f:read("*a"); f:close(); return s

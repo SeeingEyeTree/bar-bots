@@ -11,6 +11,8 @@ import sys
 import lupa.lua51 as L
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+import repo_layout as RL   # noqa: E402  bot data lives under bots/fmp/ (2026-12-09)
 
 
 def lua():
@@ -83,7 +85,7 @@ def stances():
             data = json.load(f)
         speeds = {u["name"]: u.get("speed") for u in (data if isinstance(data, list) else data.get("units", [])) if isinstance(u, dict) and "name" in u}
     out = []
-    for p in sorted(glob.glob(os.path.join(ROOT, "stances", "*.lua"))):
+    for p in sorted(glob.glob(os.path.join(str(RL.data_dir("stances")), "*.lua"))):
         rt = lua()
         try:
             m = to_py(run_file(rt, p))
@@ -126,7 +128,7 @@ def signals():
 
 
 def builtin_rules():
-    return to_py(run_file(lua(), os.path.join(ROOT, "machines", "builtin_rules.lua")))
+    return to_py(run_file(lua(), os.path.join(str(RL.data_dir("machines")), "builtin_rules.lua")))
 
 
 def unit_names():
@@ -203,6 +205,6 @@ if __name__ == "__main__":
     if "--check" in sys.argv:
         files = [a for a in sys.argv[1:] if not a.startswith("--")]
         if not files:
-            files = [p for p in sorted(glob.glob(os.path.join(ROOT, "machines", "*.lua"))) if "builtin" not in p]
+            files = [p for p in sorted(glob.glob(os.path.join(str(RL.data_dir("machines")), "*.lua"))) if "builtin" not in p]
         sys.exit(1 if check(files) else 0)
     build()

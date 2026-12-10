@@ -24,7 +24,9 @@ import lupa.lua51 as L
 import fsm_index as FI
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-TOOLS = os.path.join(ROOT, "tools")
+sys.path.insert(0, ROOT)
+import repo_layout as RL   # noqa: E402  bot data lives under bots/fmp/ (2026-12-09)
+TOOLS = str(RL.data_dir("tools"))
 RESULTS = os.path.join(ROOT, "knowledge", "combat", "tool_results.jsonl")
 OUT = os.path.join(ROOT, "tool_editor")
 TARGETS = ["commander", "labs", "eco", "reclaim", "army", "home"]

@@ -8,6 +8,9 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).parent
+import sys
+sys.path.insert(0, str(ROOT.resolve()))
+import repo_layout as RL   # noqa: E402
 BEH = sorted(p.stem for p in (ROOT / "bar_framework" / "behaviors").glob("*.lua"))
 STR = re.compile(r'"([a-z_]+)"')
 uses = {b: [] for b in BEH}
@@ -16,10 +19,10 @@ def add(name, user):
     if name in uses and user not in uses[name]:
         uses[name].append(user)
 
-bot_dirs = [d for base in ("candidates", ".") for d in (ROOT / base).iterdir()
+bot_dirs = [d for base in (RL.CANDIDATES, RL.FIXTURES) for d in base.iterdir()
             if d.is_dir() and (d / "unit_controller.lua").exists()]
 stances = {}
-for st in (ROOT / "stances").glob("*.lua"):
+for st in RL.data_dir("stances").glob("*.lua"):
     stances[st.stem] = set(m for blk in re.findall(r'behaviors\s*=\s*\{([^}]*)\}', st.read_text(encoding="utf-8", errors="ignore"))
                            for m in STR.findall(blk))
 for d in sorted(set(bot_dirs)):

@@ -9,6 +9,9 @@ import json
 import os
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+import sys
+sys.path.insert(0, ROOT)
+import repo_layout as RL   # noqa: E402  bot data lives under bots/fmp/ (2026-12-09)
 OUT = os.path.join(ROOT, "blueprint_editor")
 
 
@@ -16,7 +19,7 @@ def main():
     with open(os.path.join(ROOT, "buildings.json"), encoding="utf-8") as f:
         buildings = json.load(f)
     bps = []
-    base = os.path.join(ROOT, "blueprints")
+    base = str(RL.data_dir("blueprints"))
     for d, _, files in os.walk(base):
         for fn in sorted(files):
             if fn.endswith(".lua"):

@@ -299,7 +299,7 @@ def main():
             import re
             import shutil
             src = bot
-            bot = os.path.join("candidates", "_variant_" + a.label)
+            bot = os.path.join("bots", "fmp", "candidates", "_variant_" + a.label)
             shutil.rmtree(os.path.join(HERE, bot), ignore_errors=True)
             shutil.copytree(os.path.join(HERE, src), os.path.join(HERE, bot))
             mp = os.path.join(HERE, bot, "macro_controller.lua")

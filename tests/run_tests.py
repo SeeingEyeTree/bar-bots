@@ -48,6 +48,8 @@ STABLE_RUNS = 20                                   # consecutive passes after wh
 TRACKER = os.path.join(TESTS, "test_tracker.json")
 HISTORY = os.path.join(TESTS, "test_history.jsonl")
 COVERS = os.path.join(TESTS, "covers.json")
+sys.path.insert(0, ROOT)
+from repo_layout import DEPLOY_MAP   # noqa: E402  (2026-12-09: bot data lives under bots/fmp/)
 PATH_RE = re.compile(r"""[\w./\-]*?((?:bar_framework|candidates|stances|blueprints|ecosim|archive)[\w./\-]*)""")
 
 SUMMARY = re.compile(r"(\d+) checks?, (\d+) (?:failed|failures)")
@@ -70,6 +72,16 @@ def is_stable(tr, stem):
     return tr.get(stem, {}).get("streak", 0) >= STABLE_RUNS
 
 
+def _repo_prefix(p):
+    """A path as a test names it (stances/x.lua, candidates/BOT/...) -> where it is in the repo (bots/fmp/..., repo_layout.py)."""
+    head, _, tail = p.partition("/")
+    if head == "candidates":
+        return "bots/fmp/candidates" + ("/" + tail if tail else "")
+    if head in DEPLOY_MAP:
+        return DEPLOY_MAP[head] + ("/" + tail if tail else "")
+    return p
+
+
 def covered_paths(name):
     """Repo paths (prefixes) a suite covers: every bar_framework/ candidates/ stances/ ... path its source names, plus covers.json."""
     out = set()
@@ -78,7 +90,7 @@ def covered_paths(name):
             for m in PATH_RE.finditer(f.read()):
                 p = m.group(1).replace("\\", "/").rstrip("/.")
                 if p:
-                    out.add(p)
+                    out.add(_repo_prefix(p))
     except OSError:
         pass
     try:

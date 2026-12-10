@@ -21,6 +21,8 @@ import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+import repo_layout as RL   # noqa: E402  bots live under bots/fmp/ (2026-12-09)
 RUNS = os.path.join(ROOT, "ecosim", "runs")
 DEFAULT_BOT = "candidates/CORE_v5"   # (2026-11-26: CORE_T1G_AIR promoted; was CORE_v4)
 WIDGETS = ["macro_controller.lua", "lab_controller.lua", "unit_controller.lua"]
@@ -159,7 +161,7 @@ def simulate(cfg):
     root = ROOT.replace("\\", "/") + "/"
     run = lua.execute(f'return dofile("{root}ecosim/runner.lua")')
     args = {
-        "root": root, "bot": cfg.get("bot", DEFAULT_BOT).replace("\\", "/").rstrip("/"),
+        "root": root, "bot": RL.resolve_bot(cfg.get("bot", DEFAULT_BOT)),   # candidates/X still works (repo_layout.py)
         "widgets": cfg.get("widgets") or WIDGETS, "vacuum": cfg.get("vacuum", True),
         "end_frame": int(cfg.get("minutes", 20) * 1800), "seed": cfg.get("seed", 1),
         "phys": cfg.get("phys") or {}, "set": cfg.get("set") or {}, "presets": cfg.get("presets") or {},

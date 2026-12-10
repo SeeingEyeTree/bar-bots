@@ -32,7 +32,7 @@ import anthropic
 REPO_DIR       = Path(__file__).parent
 POOL_DIR       = REPO_DIR / "pool"
 BOTS_DIR       = POOL_DIR / "bots"
-CANDIDATES_DIR = REPO_DIR / "candidates"
+CANDIDATES_DIR = REPO_DIR / "bots" / "fmp" / "candidates"
 KNOWLEDGE_DIR  = REPO_DIR / "knowledge"
 FRAMEWORK_DIR  = REPO_DIR / "bar_framework"
 STRATEGY_LOG   = KNOWLEDGE_DIR / "strategy_log.jsonl"

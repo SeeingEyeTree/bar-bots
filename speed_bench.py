@@ -26,6 +26,8 @@ from pathlib import Path
 import replay_logs as rl
 
 REPO = Path(__file__).resolve().parent
+sys.path.insert(0, str(REPO))
+import repo_layout as RL   # noqa: E402
 DIRS = ("bar_framework", "stances", "machines", "tools", "blueprints/general")
 ROOT_FILES = ("blueprint_placer.lua", "blueprints_data.lua")
 
@@ -33,7 +35,7 @@ ROOT_FILES = ("blueprint_placer.lua", "blueprints_data.lua")
 def snapshot(bot: Path, fn: bool = False) -> Path:
     snap = Path(tempfile.mkdtemp(prefix="speedbench_widgets_"))
     for d in DIRS:
-        src = REPO / d
+        src = RL.repo_path(d)                    # stances -> bots/fmp/stances ... (repo_layout.py); lands at its deployed name
         if src.exists():
             shutil.copytree(src, snap / d, ignore=shutil.ignore_patterns(".git", "*.md"), dirs_exist_ok=True)
     for f in ROOT_FILES:
@@ -154,7 +156,7 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("demo", type=Path)
     r.add_argument("--out", type=Path, required=True)
-    r.add_argument("--bot", type=Path, default=REPO / "candidates" / "CORE_v5")
+    r.add_argument("--bot", type=Path, default=RL.CANDIDATES / "CORE_v5")
     r.add_argument("--bot-team", type=int, default=1)
     r.add_argument("--end", type=int, default=10 ** 7, help="stop at this frame (default: the game's end)")
     r.add_argument("--speed", type=float, default=40)
@@ -168,7 +170,7 @@ def main():
     p.add_argument("--top", type=int, default=14)
     a = ap.parse_args()
     if a.cmd == "run":
-        bot = a.bot if a.bot.is_absolute() else (REPO / a.bot)
+        bot = a.bot if a.bot.is_absolute() else RL.bot_dir(a.bot)
         if a.digest:
             os.environ["METALBOT_ORDER_DIGEST"] = "1"
         snap = a.snapshot or snapshot(bot, a.fn)

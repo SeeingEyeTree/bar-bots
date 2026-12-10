@@ -386,7 +386,7 @@ WG_CHANNELS_STRICT = true   -- bar_framework/wg_channels.lua: a malformed WG pub
 -- time, as the engine does.
 VFS = {
     Include = function(path)
-        local rel = path:gsub("^LuaUI/Widgets/", "")
+        S.LAYOUT = S.LAYOUT or dofile(S.ROOT .. "repo_layout.lua"); local rel = S.LAYOUT.Rel(path)   -- stances/ -> bots/fmp/stances/ ... (repo_layout.lua)
         local chunk = assert(loadfile(S.ROOT .. rel))
         return chunk()
     end,

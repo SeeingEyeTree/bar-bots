@@ -440,7 +440,7 @@ def main():
 
     ga = sub.add_parser("gauntlet-all",
                         help="Run gauntlet for every candidate dir, distributing matches across all reachable Pis")
-    ga.add_argument("--candidates-dir", default="candidates", help="Directory containing candidate bot folders")
+    ga.add_argument("--candidates-dir", default="bots/fmp/candidates", help="Directory containing candidate bot folders")
     ga.add_argument("--only", default=None,
                     help="Comma-separated candidate dir names to test, skipping the rest (default: all)")
     ga.add_argument("--duration",  type=int, default=400, help="Match duration seconds")

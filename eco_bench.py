@@ -42,7 +42,7 @@ def make_variant(bot, label, settings):
     import re
     import shutil
     src = bot if os.path.isabs(bot) else os.path.join(HERE, bot)
-    rel = os.path.join("candidates", "_variant_" + label)
+    rel = os.path.join("bots", "fmp", "candidates", "_variant_" + label)
     dst = os.path.join(HERE, rel)
     if os.path.exists(dst):
         shutil.rmtree(dst)

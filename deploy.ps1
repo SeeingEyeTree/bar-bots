@@ -1,6 +1,23 @@
-param([string]$Bot = "candidates\CORE_v5")
+param([string]$Bot = "candidates\CORE_v5", [string]$Dest = "")
 
 $src = "$PSScriptRoot"
+
+# Repo layout (2026-12-09, bar-bots; repo_layout.py has the same table): the game sees LuaUI/Widgets/<deployed>, the repo keeps the
+# bot-specific folders under bots\fmp\.  Every deployed path stays as it was; only where a file comes FROM moved.
+$deployMap = @{
+    "stances"    = "bots\fmp\stances"
+    "machines"   = "bots\fmp\machines"
+    "tools"      = "bots\fmp\tools"
+    "blueprints" = "bots\fmp\blueprints"
+    "frozen"     = "bots\fmp\frozen"
+}
+function RepoPath([string]$rel) {     # "blueprints\general\x.lua" -> "<repo>\bots\fmp\blueprints\general\x.lua"
+    $parts = $rel -split '\\', 2
+    if ($deployMap.ContainsKey($parts[0])) {
+        $rel = if ($parts.Count -gt 1) { Join-Path $deployMap[$parts[0]] $parts[1] } else { $deployMap[$parts[0]] }
+    }
+    return Join-Path $src $rel
+}
 
 # Locate the BAR data directory, checking common install locations.
 $barCandidates = @(
@@ -10,14 +27,14 @@ $barCandidates = @(
 )
 $barBase = $barCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 
-if (-not $barBase) {
+if (-not $Dest -and -not $barBase) {
     Write-Error "Beyond All Reason install not found. Set `$barBase manually or install BAR to a standard location."
     exit 1
 }
 
-$dst = "$barBase\data\LuaUI\Widgets"
+# -Dest <folder>: deploy somewhere else (a dry run, or another install)
+$dst = if ($Dest) { $Dest } else { "$barBase\data\LuaUI\Widgets" }
 Write-Host "Deploying to: $dst"
-# do not add archive\bot.lua / new_bot.lua (retired)
 $files = @(
     "blueprint_placer.lua",
     "blueprints_data.lua",
@@ -54,44 +71,58 @@ $files = @(
 )
 
 # The three controllers come from the bot folder (default candidates\CORE_v5 -- 2026-11-26; pass -Bot OK_BOT etc.).
-# An absolute path also works. Shared files above always come from the repo root.
-$botDir = if ([System.IO.Path]::IsPathRooted($Bot)) { $Bot } else { Join-Path $src $Bot }
-if (-not (Test-Path $botDir)) {
-    Write-Error "Bot folder not found: $botDir"
+# -Bot takes the repo path (bots\fmp\candidates\CORE_v5), the old MetalBot path (candidates\CORE_v5, frozen\X, OK_BOT) or a bare
+# name (CORE_v5): the same lookup as repo_layout.resolve_bot.  An absolute path also works.
+$botDir = $null
+if ([System.IO.Path]::IsPathRooted($Bot)) { $botDir = $Bot }
+else {
+    foreach ($root in @("", "bots\fmp", "bots\fixtures")) {
+        $c = if ($root) { Join-Path (Join-Path $src $root) $Bot } else { Join-Path $src $Bot }
+        if (Test-Path $c -PathType Container) { $botDir = $c; break }
+    }
+    if (-not $botDir -and $Bot -notmatch '[\\/]') {
+        foreach ($fam in Get-ChildItem (Join-Path $src "bots") -Directory) {
+            foreach ($sub in @("candidates", "frozen")) {
+                $c = Join-Path (Join-Path $fam.FullName $sub) $Bot
+                if (-not $botDir -and (Test-Path $c -PathType Container)) { $botDir = $c }
+            }
+        }
+    }
+}
+if (-not $botDir -or -not (Test-Path $botDir)) {
+    Write-Error "Bot folder not found: $Bot (looked in the repo root, bots\fmp\, bots\fixtures\)"
     exit 1
 }
+$botDir = (Resolve-Path $botDir).Path
 Write-Host "Bot: $botDir"
 
 foreach ($f in $files) {
     $target = Join-Path $dst $f
     New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
-    Copy-Item (Join-Path $src $f) $target -Force
+    Copy-Item (RepoPath $f) $target -Force
     Write-Host "Copied $f"
 }
 
-# bar_framework\ is a git submodule (the bar-framework repo, 2026-11-22): empty until it is checked out.
-if (-not (Get-ChildItem (Join-Path $src "bar_framework") -Filter *.lua -ErrorAction SilentlyContinue)) {
-    throw "bar_framework\ is empty: run  git submodule update --init  (it is the bar-framework repo, a submodule)"
-}
-# Everything under bar_framework\ (including behaviors\), stances\ and blueprints\general\ is copied too, so a new
-# module or behavior needs no entry in the list above.
+# Everything under bar_framework\ (including behaviors\), stances\, machines\, tools\ and blueprints\general\ is copied too, so a new
+# module or behavior needs no entry in the list above.  Each lands at its deployed name (LuaUI/Widgets/stances/...).
 foreach ($dir in @("bar_framework", "stances", "machines", "tools", "blueprints\general")) {
-    $root = Join-Path $src $dir
-    if (-not (Test-Path $root)) { continue }
+    $root = Resolve-Path (RepoPath $dir) -ErrorAction SilentlyContinue
+    if (-not $root) { continue }
+    $root = $root.Path
     Get-ChildItem $root -Recurse -Filter *.lua | ForEach-Object {
-        $rel = $_.FullName.Substring($src.Length).TrimStart('\')
-        $target = Join-Path $dst $rel
+        $rel = $_.FullName.Substring($root.Length).TrimStart('\')
+        $target = Join-Path (Join-Path $dst $dir) $rel
         New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
         Copy-Item $_.FullName $target -Force
     }
     Write-Host "Copied $dir\ (all .lua)"
 }
 
-# A frozen bot (freeze_bot.py, frozen\<NAME>\) brings its own framework / stances / machines / tools / blueprints: its paths name
-# LuaUI/Widgets/frozen/<NAME>/..., so its folder goes there too.
+# A frozen bot (freeze_bot.py, bots\fmp\frozen\<NAME>\) brings its own framework / stances / machines / tools / blueprints: its paths
+# name LuaUI/Widgets/frozen/<NAME>/..., so its folder goes there too.
 if ((Split-Path (Split-Path $botDir -Parent) -Leaf) -eq "frozen") {
     $fname = Split-Path $botDir -Leaf
-    $broot = (Resolve-Path $botDir).Path
+    $broot = $botDir
     Get-ChildItem $broot -Recurse -Filter *.lua | Where-Object { $_.DirectoryName -ne $broot } | ForEach-Object {
         $rel = $_.FullName.Substring($broot.Length).TrimStart('\')
         $target = Join-Path $dst (Join-Path "frozen\$fname" $rel)

@@ -43,6 +43,8 @@ import time
 from pathlib import Path
 
 REPO_DIR     = Path(__file__).parent
+sys.path.insert(0, str(REPO_DIR.resolve()))
+import repo_layout as RL   # noqa: E402  where bots and their data live in the repo (bots/fmp/..., 2026-12-09)
 BAR_DATA_DIR = Path(os.environ.get(
     "BAR_DATA_DIR",
     r"C:\Users\malco\AppData\Local\Programs\Beyond-All-Reason\data"
@@ -724,7 +726,7 @@ def copy_shared_deps(widgets_dir: Path, skip: set) -> None:
         skip.add("blueprint_placer.lua")
 
     # blueprints/ data directory
-    bps_src = REPO_DIR / "blueprints"
+    bps_src = RL.data_dir("blueprints")
     if bps_src.is_dir():
         bps_dst = widgets_dir / "blueprints"
         if bps_dst.exists():
@@ -735,7 +737,7 @@ def copy_shared_deps(widgets_dir: Path, skip: set) -> None:
     # stances/legacy/ (the old CORE_ROWS_ECO's stances) and machines/ ride along too: without them a game loaded whatever machine
     # deploy.ps1 last put in BAR's own widget folder (fsm.lua reads LuaUI/Widgets/machines/<name>.lua), not the repo's (2026-10-30)
     for sub in ("stances", "machines", "tools"):          # tools/: the goal system's tools (bar_framework/tool_loader.lua)
-        src = REPO_DIR / sub
+        src = RL.data_dir(sub)
         if src.is_dir():
             for lua_file in src.rglob("*.lua"):
                 dst = widgets_dir / sub / lua_file.relative_to(src)
@@ -778,7 +780,7 @@ def copy_frozen(widgets_dir: Path, bot_files: list) -> None:
     if not bot_files:
         return
     bot_dir = Path(bot_files[0]).resolve().parent
-    frozen_root = (REPO_DIR / "frozen").resolve()
+    frozen_root = RL.FROZEN.resolve()
     if bot_dir.parent != frozen_root:
         return
     dst = widgets_dir / "frozen" / bot_dir.name
@@ -2044,8 +2046,13 @@ def main() -> None:
               f"deathmode {os.environ['METALBOT_DEATHMODE']} (flags / METALBOT_DEATHMODE override)")
 
     ai1 = parse_ai(args.bot2)
-    bot1_dir = Path(args.bot1).resolve()
-    bot2_dir = Path(ai1["short"]) if ai1 else Path(args.bot2).resolve()
+    def _bot(spec, label):          # candidates/CORE_v5, CORE_v5 or bots/fmp/candidates/CORE_v5 (repo_layout.resolve_bot)
+        try:
+            return RL.bot_dir(spec)
+        except FileNotFoundError as e:
+            sys.exit(f"{label}: {e}")
+    bot1_dir = _bot(args.bot1, "--bot1")
+    bot2_dir = Path(ai1["short"]) if ai1 else _bot(args.bot2, "--bot2")
     for d, label in [(bot1_dir, "--bot1")] + ([] if ai1 else [(bot2_dir, "--bot2")]):
         if not d.is_dir():
             sys.exit(f"{label}: folder not found: {d}")
