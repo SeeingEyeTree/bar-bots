@@ -103,6 +103,20 @@ do
 
     local floor, unpack = math.floor, unpack or table.unpack
     local spAlly, spTeam, spLos = RS.GetUnitAllyTeam, RS.GetUnitTeam, RS.GetUnitLosState
+    -- [team mode]
+    -- Team mode: while the host sits on a donor team (MERGE_WIDGET, the first ~20 s) the engine refuses LOS queries for the other
+    -- allyteam ("Invalid allyTeam"), which removed stock widgets and broke tracker rows.  Such a query reads as "not seen" instead.
+    local SAFE_LOS = __SAFE_LOS__
+    local function safe(f, fail)
+        if not SAFE_LOS or not f then return f end
+        return function(...)
+            local ok, a, b, c, d = pcall(f, ...)
+            if ok then return a, b, c, d end
+            return fail
+        end
+    end
+    spLos = safe(spLos, nil)
+    -- [/team mode]
 
     -- 3 = own allyteam or in LOS, 2 = radar blip of a known type, 1 = untyped radar blip, 0 = unseen
     local function vis(u)
@@ -205,6 +219,9 @@ do
 
     for _, name in ipairs({ "IsPosInLos", "IsPosInRadar", "IsPosInAirLos", "GetPositionLosState" }) do
         local f = RS[name]
+    -- [team mode]
+        f = safe(f, false)
+    -- [/team mode]
         if f then S[name] = function(x, y, z, a) return f(x, y, z, a or A) end end
     end
 
@@ -267,6 +284,9 @@ do
 
     Spring, VFS, WG = S, V, tw
     __MB_SHIM = { T = T, vis = vis, prof = __PROF__, P = P }
+    -- [team mode]
+    __MB_SHIM.RWG = RWG
+    -- [/team mode]
 end
 
 """
@@ -278,6 +298,31 @@ SHIM_TAIL = r"""
 do
     local sh = __MB_SHIM
     local T, vis = sh.T, sh.vis
+    -- [team mode]
+    -- Team mode: a bot starts only once its side's teams are merged into it (MERGE_WIDGET sets WG.MB_TEAM_MERGED).  Orders sent while
+    -- the host sat on a donor team were lost, and the opener waited on them for the whole game (2026-12-09).  GameStart is deferred to
+    -- that frame, GameFrame / Update wait for it; the bot then starts with all its side's commanders.
+    if __HOLD_UNTIL_MERGED__ then
+        local RWG = sh.RWG
+        local gs, gf, up = widget.GameStart, widget.GameFrame, widget.Update
+        local started = false
+        local function go(self)
+            if started then return true end
+            if not (RWG and RWG.MB_TEAM_MERGED) then return false end
+            started = true
+            if type(gs) == "function" then gs(self) end
+            return true
+        end
+        widget.GameStart = function(self) go(self) end
+        widget.GameFrame = function(self, n, ...)
+            if not go(self) then return end
+            if type(gf) == "function" then return gf(self, n, ...) end
+        end
+        if type(up) == "function" then
+            widget.Update = function(self, ...) if started then return up(self, ...) end end
+        end
+    end
+    -- [/team mode]
     for _, name in ipairs({ "UnitCreated", "UnitFinished", "UnitFromFactory", "UnitIdle", "UnitCommand",
                             "UnitCmdDone", "UnitGiven", "UnitTaken", "UnitLoaded", "UnitUnloaded",
                             "UnitStockpileChanged", "UnitExperience", "UnitReverseBuilt" }) do
@@ -448,6 +493,147 @@ function widget:GameOver(winners)
 end
 """
 
+# ── Team mode (--per-side N, 2026-12-09) ─────────────────────────────────────────────────────────────────────────────────────────────
+# 2N teams on a map with 2N start positions (StartPosType 0: team t spawns on the map's start t).  Which side (allyteam) each start
+# belongs to comes from maps/team_maps.json (Full Metal Plate: west / east; Supreme Isthmus: its starts come in mirrored pairs, even =
+# the x > z side), else t % 2.  The two LEADERS are teams 0 and 1 -- the teams the bots, trackers and stats already run as.  At the start the host gives every other team's units and resources to its
+# side's leader, so each bot plays one team that starts with N commanders (the user's design: "one bot on each team takes all the
+# others").  The engine has no widget call to move another team's units; what works (engine probe 2026-12-09): the cheat command
+# "/team d" (the host joins team d, 20-50 frames later), select d's units, Spring.ShareResources(leader, "units") + metal / energy,
+# then the next donor, and "/spectator" at the end.  godmode orders keep working afterwards.
+PER_SIDE = 1          # teams per side; > 1 = team mode (set by run_match_single)
+SIDES = []            # team mode: allyteam of each team (team_sides)
+TEAM_MAP = "Supreme Isthmus v2.1"   # the default map for team mode: 16 starts (8 v 8)
+
+MERGE_WIDGET = r"""
+function widget:GetInfo()
+    return { name = "Team Merge", desc = "gives each side's teams to its leader (team mode)", layer = -999, enabled = true }
+end
+local N = __N__
+local SIDES = __SIDES__                                    -- allyteam of team t is SIDES[t + 1]; its leader is team SIDES[t + 1]
+local queue, i, state, waited, startF = {}, 1, "join", 0, nil
+local coms = {}
+for t = 2, 2 * N - 1 do queue[#queue + 1] = t end          -- donors
+local function E(s) Spring.Echo("[MERGE] " .. s) end
+function widget:GameFrame(n)
+    if state == "done" then
+        -- one row a game-minute: how many of each side's commanders are alive and how many have moved off their spawn (> 300 elmos)
+        if n % 1800 == 0 then
+            for t = 0, 1 do
+                local alive, moved = 0, 0
+                for _, c in ipairs(coms) do
+                    if c.t == t and Spring.ValidUnitID(c.u) and not Spring.GetUnitIsDead(c.u) then
+                        alive = alive + 1
+                        local x, _, z = Spring.GetUnitPosition(c.u)
+                        if x and ((x - c.x) ^ 2 + (z - c.z) ^ 2) > 300 * 300 then moved = moved + 1 end
+                    end
+                end
+                E(string.format("%d:00 team %d commanders alive %d, moved off spawn %d", math.floor(n / 1800), t, alive, moved))
+            end
+        end
+        return
+    end
+    if n < 2 then return end
+    startF = startF or n
+    local d = queue[i]
+    if not d then
+        if state ~= "wait_spec" then Spring.SendCommands("spectator"); state, waited = "wait_spec", 0; return end
+        waited = waited + 1
+        if not Spring.GetSpectatingState() and waited < 300 then return end
+        state = "done"
+        WG.MB_TEAM_MERGED = true                           -- the bots start now (SHIM_TAIL)
+        local parts = {}
+        for t = 0, 2 * N - 1 do parts[#parts + 1] = t .. ":" .. #(Spring.GetTeamUnits(t) or {}) end
+        E(string.format("done in %d frames; units per team %s", n - startF, table.concat(parts, " ")))
+        for t = 0, 1 do              -- each leader's commanders and where they started, for the minute rows below
+            for _, u in ipairs(Spring.GetTeamUnits(t) or {}) do
+                local def = UnitDefs[Spring.GetUnitDefID(u)]
+                if def and def.customParams and def.customParams.iscommander then
+                    local x, _, z = Spring.GetUnitPosition(u)
+                    coms[#coms + 1] = { u = u, t = t, x = x, z = z }
+                end
+            end
+        end
+        return
+    end
+    local leader = SIDES[d + 1]
+    if state == "join" then
+        Spring.SendCommands("team " .. d)
+        state, waited = "wait_join", 0
+    elseif state == "wait_join" then
+        waited = waited + 1
+        if Spring.GetMyTeamID() == d then
+            local units = Spring.GetTeamUnits(d) or {}
+            Spring.SelectUnitArray(units)
+            Spring.ShareResources(leader, "units")
+            state, waited = "wait_units", 0
+        elseif waited > 300 then
+            E("team " .. d .. ": the host never joined it; skipped"); i, state = i + 1, "join"
+        end
+    elseif state == "wait_units" then
+        waited = waited + 1
+        if #(Spring.GetTeamUnits(d) or {}) == 0 or waited > 300 then
+            -- resources after the units: the commanders' storage now counts for the leader
+            local m = Spring.GetTeamResources(d, "metal") or 0
+            local e = Spring.GetTeamResources(d, "energy") or 0
+            if m > 0 then Spring.ShareResources(leader, "metal", m) end
+            if e > 0 then Spring.ShareResources(leader, "energy", e) end
+            E(string.format("team %d -> team %d (%s, metal %d, energy %d)", d, leader,
+                waited > 300 and "units NOT all given" or "units given", m, e))
+            Spring.SelectUnitArray({})
+            i, state = i + 1, "join"
+        end
+    end
+end
+"""
+
+
+def team_sides(map_name: str, per_side: int) -> list:
+    """Allyteam of each of the 2 x per_side teams: maps/team_maps.json when the map is there (the first 2 x per_side starts, which must
+    split evenly with team 0 on side 0 and team 1 on side 1), else t % 2."""
+    import json
+    n = 2 * per_side
+    try:
+        prof = json.loads((bt.REPO_DIR / "maps" / "team_maps.json").read_text(encoding="utf-8")).get(map_name)
+    except (OSError, ValueError):
+        prof = None
+    sides = list(prof["sides"][:n]) if prof else []
+    if len(sides) == n and sides[0] == 0 and sides[1] == 1 and sides.count(0) == per_side:
+        return sides
+    return [t % 2 for t in range(n)]
+
+
+def render_team_script(game_type: str, map_name: str, save_replay: bool, host_port: int,
+                       name0: str, name1: str, max_speed: float, per_side: int) -> str:
+    """Team mode's start script: 2 x per_side teams, allyteam = t % 2, map start positions, NullAI on every team."""
+    teams, ais = "", ""
+    names = {0: name0, 1: name1}
+    for t in range(2 * per_side):
+        rgb = "0.2 0.4 0.9" if SIDES[t] == 0 else "0.9 0.2 0.2"
+        teams += (f"    [TEAM{t}]\n    {{\n        teamleader=0;\n        allyteam={SIDES[t]};\n"
+                  f"        side=Cortex;\n        rgbcolor={rgb};\n    }}\n")
+        ais += (f"    [AI{t}]\n    {{\n        Name={names.get(t, f'donor{t}')};\n        ShortName=NullAI;\n        Version=0.1;\n"
+                f"        Team={t};\n        Host=0;\n    }}\n")
+    return (
+        "[GAME]\n{\n"
+        f"    IsHost=1;\n    MyPlayerName=MatchHost;\n    HostPort={host_port};\n"
+        f"    GameType={game_type};\n    MapName={map_name};\n"
+        "    StartPosType=0;\n    FixedRNGSeed=1;\n"
+        f"    RecordDemo={1 if save_replay else 0};\n    GameStartDelay=0;\n"
+        "    NoHelperAIs=0;\n\n"
+        "    [MODOPTIONS]\n    {\n"
+        f"        deathmode={os.environ.get('METALBOT_DEATHMODE', 'com')};\n        maxunits=3000;\n"
+        f"        maxspeed={max_speed:g};\n        minspeed=1;\n"
+        + bt.tweakdefs_modoption() +
+        "        allowuserwidgets=1;\n        allowunitcontrolwidgets=1;\n"
+        "        allowuserscripts=1;\n    }\n\n"
+        "    [ALLYTEAM0] { numallies=0; }\n    [ALLYTEAM1] { numallies=0; }\n\n"
+        + teams +
+        "    [PLAYER0]\n    {\n        name=MatchHost;\n        team=0;\n        spectator=1;\n    }\n"
+        + ais + "}\n"
+    )
+
+
 # A Lua out-of-memory, or one of the match's own widgets (a bot, tracker, stats, stock copy or control) removed
 # after an error: from then on that side plays without it.
 LUA_FAILURE_RE = re.compile(r"\[f=(-?\d+)\] ((?:Error: \[LuaUI::RunCallInTraceback\] error=4.*|.*not enough memory.*|"
@@ -502,10 +688,25 @@ PROFILE = False      # --profile: the shim times every callin of every wrapped w
                      # functions (LOS lookups), other_engine_ms = every other engine call; timer overhead calibrated out)
 
 
+TEAM_BEGIN, TEAM_END = "    -- [team mode]" + chr(10), "    -- [/team mode]" + chr(10)
+TEAM_BLOCK_RE = re.compile(re.escape(TEAM_BEGIN) + ".*?" + re.escape(TEAM_END), re.S)
+
+
+def _team_code(text: str) -> str:
+    """The shim's team-mode code ("-- [team mode]" blocks) only in team mode; outside it the shim is exactly the 2-team one."""
+    if PER_SIDE > 1:
+        return text.replace(TEAM_BEGIN, "").replace(TEAM_END, "")
+    return TEAM_BLOCK_RE.sub("", text)
+
+
 def wrap(content: str, team: int, suffix: str, bot: bool = True, bot_name: str = None) -> str:
-    """A widget's code wrapped for team `team`. Bot files also get patch_team, exactly as in a normal match."""
+    """A widget's code wrapped for team `team`. Bot files also get patch_team, exactly as in a normal match.
+    In team mode (PER_SIDE > 1) LOS queries the engine refuses during the merge read as "not seen" (SAFE_LOS), and a bot widget waits
+    for the merge before it starts (SHIM_TAIL, __HOLD_UNTIL_MERGED__)."""
     body = bt.patch_team(content, team, suffix, bot_name) if bot else rename(content, suffix)
-    return SHIM_HEAD.replace("__T__", str(team)).replace("__PROF__", "true" if PROFILE else "false") + body + SHIM_TAIL
+    head = SHIM_HEAD.replace("__T__", str(team)).replace("__PROF__", "true" if PROFILE else "false")
+    tail = _team_code(SHIM_TAIL).replace("__HOLD_UNTIL_MERGED__", "true" if bot else "false")
+    return _team_code(head).replace("__SAFE_LOS__", "true") + body + tail
 
 
 # BAR's own widgets that automate a player's units (enabled by default, give orders, do nothing for a spectator).
@@ -639,6 +840,9 @@ def setup(write_dir: Path, bot_files: "tuple[list, list]", game_end_target: int,
         .replace("__TARGET__", f"{target:g}"), "Single Control")
     put("headless_latency_probe.lua", bt.LATENCY_PROBE_WIDGET, "Latency Probe")
     put("single_gc.lua", GC_WIDGET, "Single GC")
+    if PER_SIDE > 1:
+        put("team_merge.lua", MERGE_WIDGET.replace("__N__", str(PER_SIDE))
+            .replace("__SIDES__", "{ " + ", ".join(str(a) for a in SIDES) + " }"), "Team Merge")
     global PROFILE
     PROFILE = bool(profile)
     if profile:
@@ -728,8 +932,12 @@ def claim_core():
 
 def run_match_single(bot0_dir, bot1_dir, duration: int, map_name: str, save_replay: bool, verbose: bool,
                      end_frame: int, eco_weight: float, max_speed: float, profile: bool = False,
-                     min_speed: float = 2, target_lag: float = 30, pin_cores: bool = True):
-    """Like bot_testing.run_match, in one process. Returns a bot_testing.MatchResult."""
+                     min_speed: float = 2, target_lag: float = 30, pin_cores: bool = True, per_side: int = 1):
+    """Like bot_testing.run_match, in one process. Returns a bot_testing.MatchResult.
+    per_side > 1: team mode (per_side teams a side, each side's teams merged into its leader, teams 0 and 1; see MERGE_WIDGET)."""
+    global PER_SIDE, SIDES
+    PER_SIDE = max(1, int(per_side))
+    SIDES = team_sides(map_name, PER_SIDE) if PER_SIDE > 1 else []
     files = (sorted(Path(bot0_dir).glob("*.lua")), sorted(Path(bot1_dir).glob("*.lua")))
     if not files[0] or not files[1]:
         raise ValueError(f"No .lua files in {bot0_dir if not files[0] else bot1_dir}")
@@ -753,6 +961,8 @@ def run_match_single(bot0_dir, bot1_dir, duration: int, map_name: str, save_repl
         print(f"Bot 0     : {Path(bot0_dir).name}  ({len(files[0])} files)")
         print(f"Bot 1     : {Path(bot1_dir).name}  ({len(files[1])} files)")
         print(f"Speed     : {min_speed:g}-{max_speed:g}x, holding the order round trip near {target_lag:g} frames")
+        if PER_SIDE > 1:
+            print(f"Teams     : {PER_SIDE} a side ({PER_SIDE} commanders per bot: the other teams give theirs to teams 0 / 1)")
 
     game_end_target = max(30, duration - 150)
     # Left alone the engine pins its main thread to one "preferred" core (0x4000 here) -- the core a normal match's
@@ -763,8 +973,11 @@ def run_match_single(bot0_dir, bot1_dir, duration: int, map_name: str, save_repl
         print(f"Core      : {mask.bit_length() - 1} (mask {mask})")
     setup(solo_dir, files, game_end_target, end_frame, eco_weight, spring_data, (min_speed, max_speed, target_lag),
           profile, mask)
-    bt.write_script(solo_dir / "startscript.txt",
-                    render_script(game_type, map_name, save_replay, host_port, name0, name1, max_speed))
+    if PER_SIDE > 1:
+        script = render_team_script(game_type, map_name, save_replay, host_port, name0, name1, max_speed, PER_SIDE)
+    else:
+        script = render_script(game_type, map_name, save_replay, host_port, name0, name1, max_speed)
+    bt.write_script(solo_dir / "startscript.txt", script)
 
     log = solo_dir / "headless.log"
     env = {**os.environ, "SPRING_DATADIR": spring_data}

@@ -749,7 +749,7 @@ def copy_shared_deps(widgets_dir: Path, skip: set) -> None:
     fw_src = REPO_DIR / "bar_framework"
     if not any(fw_src.glob("*.lua")):
         # bar_framework/ is a git submodule (the bar-framework repo, 2026-11-22): empty until it is checked out
-        raise SystemExit("bar_framework/ is empty: run  git submodule update --init  (it is the bar-framework repo, a submodule)")
+        raise SystemExit("bar_framework/ has no .lua files: is this a complete checkout of bar-bots?")
     if fw_src.is_dir():
         fw_dst = widgets_dir / "bar_framework"
         fw_dst.mkdir(exist_ok=True)
@@ -1591,6 +1591,7 @@ def run_match(
     target_lag: float = DEFAULT_TARGET_LAG,
     profile: bool = False,
     ai1: "dict | None" = None,
+    per_side: int = 1,
 ) -> MatchResult:
     """
     Run a headless bot-vs-bot match and return a structured MatchResult.
@@ -1613,7 +1614,9 @@ def run_match(
         from single_client import run_match_single
         return run_match_single(bot0_dir, bot1_dir, duration, map_name, save_replay, verbose,
                                 end_frame, eco_weight, max_speed, profile, min_speed, target_lag,
-                                pin_cores)
+                                pin_cores, per_side)
+    if per_side > 1:
+        raise ValueError("--per-side (team games) needs --server single")
 
     bot0_files = sorted(Path(bot0_dir).glob("*.lua"))
     bot1_files = [] if ai1 else sorted(Path(bot1_dir).glob("*.lua"))
@@ -1993,7 +1996,11 @@ def main() -> None:
     p.add_argument("--log", default=None,
                    help="debug log channels to turn on, e.g. TML,DEF (bar_framework/log.lua; same as METALBOT_LOG). "
                         "TML is needed for threat_map_viz.py")
-    p.add_argument("--map", default=MAP_NAME, dest="map_name")
+    p.add_argument("--map", default=None, dest="map_name",
+                   help=f"map name (default {MAP_NAME!r}; with --per-side > 1, 'Supreme Isthmus v2.1')")
+    p.add_argument("--per-side", type=int, default=1, dest="per_side",
+                   help="team game: N teams a side, each side's teams give their commanders to one bot (teams 0 / 1), so each bot "
+                        "starts with N commanders.  Needs --server single (the default for it) and a map with 2N start positions.")
     p.add_argument("--end-minutes", type=float, default=None, dest="end_minutes",
                    help="game minutes after which both commanders self-destruct and the "
                         "winner is declared from stats (default: %g)" % END_MINUTES)
@@ -2026,6 +2033,12 @@ def main() -> None:
     p.add_argument("--save-result", metavar="PATH",
                    help="Write result.json to this path after the match")
     args = p.parse_args()
+    if args.per_side > 1:                          # team game (2026-12-09): one process, the team map
+        args.server = args.server or "single"
+        if args.server != "single":
+            sys.exit("--per-side needs --server single")
+    if args.map_name is None:
+        args.map_name = "Supreme Isthmus v2.1" if args.per_side > 1 else MAP_NAME
     if args.log:
         os.environ["METALBOT_LOG"] = args.log
 
@@ -2077,6 +2090,7 @@ def main() -> None:
         target_lag  = args.target_lag,
         profile     = args.profile,
         ai1         = ai1,
+        per_side    = args.per_side,
     )
 
     print_result(result)

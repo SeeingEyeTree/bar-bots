@@ -1,7 +1,12 @@
-# MetalBot
+# bar-bots
 
-A bot for the RTS [Beyond All Reason](https://www.beyondallreason.info/) (BAR), written as Spring engine Lua widgets and developed
+Bots for the RTS [Beyond All Reason](https://www.beyondallreason.info/) (BAR), written as Spring engine Lua widgets and developed
 headlessly: matches run with no display, so changes can be benchmarked automatically.
+
+This repo was MetalBot (bots for Full Metal Plate 1v1s).  Since 2026-12-09 it is the home for every BAR bot: one shared framework
+(`bar_framework/`), one harness, and a folder per bot family under `bots/` (`bots/fmp/` = the Full Metal Plate bots; a normal-map 1v1
+family and a team-game family come next).  A bot is still named the old way (`candidates/CORE_v5`, or just `CORE_v5`): `repo_layout.py`
+finds it.  Team games: `bot_testing.py --per-side 8` (see Testing).
 
 The goal of this repo is **CORE**, a strong, configurable baseline bot. CORE plays the whole game (economy, scouting, defence, army
 production, army control). A *strategy* is a small config on top of it, so trying a new idea means writing a few lines, not a new bot.
@@ -19,14 +24,18 @@ You need Windows, a Beyond All Reason install (the harness finds it under `%LOCA
 Python 3 and PowerShell. Optional: `pip install lupa` (Lua unit tests, `eco_sim.py`), and Node.js + `npm install` (replay analysis).
 
 ```powershell
-.\deploy.ps1                                  # copy CORE and the framework into BAR's LuaUI\Widgets
-.\deploy.ps1 -Bot candidates\AIR_TIMING       # ...or another bot folder
+.\deploy.ps1                                  # copy CORE_v5 and the framework into BAR's LuaUI\Widgets
+.\deploy.ps1 -Bot CORE_T1G                    # ...or another bot (name, candidates\X or bots\fmp\candidates\X)
+.\deploy.ps1 -Bot CORE_v5 -Dest C:\tmp\w      # dry run: deploy into another folder
 
-# one 10-minute headless game, CORE (slot 0) against an opponent that builds nothing
-python bot_testing.py --bot1 candidates/CORE --bot2 INACTIVE_BOT --server single --end-minutes 10
+# one 10-minute headless game, CORE_v5 (slot 0) against an opponent that builds nothing
+python bot_testing.py --bot1 candidates/CORE_v5 --bot2 INACTIVE_BOT --server single --end-minutes 10
+
+# a team game: 8 teams a side, each side's teams give their commanders to one bot (so each bot starts with 8)
+python bot_testing.py --bot1 CORE_v5 --bot2 CORE_v5 --per-side 8 --map "Full Metal Plate 1.7" --end-minutes 10
 
 # the economy simulator: the real bot code against a simulated engine, ~25 s for a 20-minute game
-python eco_sim.py run --bot candidates/CORE --seeds 1-4 --no-vacuum
+python eco_sim.py run --bot candidates/CORE_v5 --seeds 1-4 --no-vacuum
 ```
 
 To play it in the real game, deploy it, then enable the Macro / Lab / Unit Controller widgets in BAR.
@@ -132,23 +141,25 @@ Notes:
 ## Repository layout
 
 ```
-candidates/        bots: CORE (the baseline) and variants, each a folder of 3 widgets
 bar_framework/     all the bot logic: runtimes, brokers, economy, army, scouting (its own README lists every module)
-stances/           unit comps / army plans a strategy picks from
-machines/          state machines: when to change stance and army share (editor: machine_editor.html)
-blueprints/        build layouts the economy places (+ blueprint_placer.lua, blueprints_data.lua)
+bots/fmp/          the Full Metal Plate bots and their data:
+  candidates/        live bots (CORE_v5, CORE_T1G and variants), each a folder of 3 widgets
+  frozen/            frozen opponents, each with its own framework copy (freeze_bot.py)
+  stances/ machines/ tools/ blueprints/   what the framework loads (deployed as LuaUI/Widgets/stances/ ... unchanged)
+bots/fixtures/     OK_BOT, INACTIVE_BOT, RAIDER_BOT, GROUND_RAIDER_BOT: fixed opponents for tests
+repo_layout.py/.lua   where a deployed folder lives in the repo, and resolve_bot() (the one table to change when bots move)
+maps/team_maps.json   start positions and sides per map for team games (--per-side)
+blueprint_placer.lua, blueprints_data.lua   shared placement code (deployed with every bot)
 ecosim/, eco_sim.py   the economy simulator
 bot_testing.py, single_client.py, ab_test.py, series.py   the headless match harness
 bot_score.py, find_weakness.py, ledger_report.py, replay_analysis.py   result analysis
 metalbot_stats_tracker.lua, ledger_logger.lua, human_control_logger.lua   logging widgets (deployed with the bot)
 tests/             plain-Lua suites (spring_stub.lua + test_*.lua) and checks
 knowledge/         game mechanics, design notes per bot, session logs, scoring notes (knowledge/README.md indexes it)
-archive/           retired bots, modules and tests, kept for reference, never deployed
-OK_BOT, INACTIVE_BOT, RAIDER_BOT, GROUND_RAIDER_BOT   fixed opponents for tests (reference, do-nothing, two exploiters)
 ```
 
-`candidates/` also holds older bots (`LINE_CLICK_v16`, `STANCE_BOT`, `RAID_BOT`, `DRAGON_ECO`, ...). They are earlier steps toward CORE,
-kept as regression opponents and as examples, and CORE supersedes them.
+Older bots (`LINE_CLICK_v16`, `STANCE_BOT`, `RAID_BOT`, `DRAGON_ECO`, `CORE`, `AIR_TIMING`, ...) and the old `archive/` stay in the MetalBot
+repo's history; they are not in this one.  (The sections above still describe CORE, which CORE_v5 grew from; see CLAUDE.md for the current bots.)
 
 ## Further reading
 

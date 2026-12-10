@@ -10,16 +10,14 @@ along) so several bots can use one framework.
 - debug log rows on a `log.lua` channel;
 - measure with `speed_bench.py`.
 
-## Using it in a bot repo
-- **Mounting.** Add it as a git submodule at `bar_framework/` in the bot repo:
-  `git submodule add https://github.com/SeeingEyeTree/bar-framework.git bar_framework`.
+## Where it lives
+- **In the bar-bots repo** (2026-12-09): a plain folder again, `bar_framework/` at the repo root, shared by every bot family under
+  `bots/`.  It was the bar-framework repo mounted as a submodule (2026-11-22 .. 12-09); its history came back in with `git subtree add`.
   - The folder name matters: modules load each other as `VFS.Include("LuaUI/Widgets/bar_framework/<name>.lua")`.
-  - The bot's deploy copies this folder into BAR's `LuaUI/Widgets/`, and the test harness copies it into each match.
-- **Cloning.** Clone a bot repo with `git clone --recurse-submodules`, or run `git submodule update --init` after a pull that moved
-  the pointer.
-- **Pinning.** Each bot repo pins one commit of this repo, so a change made for one bot reaches another only when that bot moves its
-  pointer.
-- **What the bot repo supplies.** Some modules read the bot's own data from the widget folder:
+  - `deploy.ps1` copies this folder into BAR's `LuaUI/Widgets/`, and the test harness copies it into each match.
+- **Pinning.** A bot that must not change with the framework is frozen (`freeze_bot.py`: its own copy under `bots/fmp/frozen/<NAME>/`).
+- **What the bot family supplies.** Some modules read the bot's own data from the widget folder (in the repo under `bots/fmp/`,
+  `repo_layout.py`):
   - `LuaUI/Widgets/stances/` (stance_loader), `machines/` (fsm), `tools/` (tool_loader);
   - a few files in `blueprints/general/` (energy_cell, mex_grid_alab, proxy_labs, t3_lab, upgrade).
 - **Generated file.** `combat_strength_coef.lua` is written by the bot repo's `combat_fit.py`.

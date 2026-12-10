@@ -1,10 +1,29 @@
-# MetalBot — Beyond All Reason Bot Development
+# bar-bots (was MetalBot) — Beyond All Reason Bot Development
 
 ## What this project is
 
-MetalBot is an AI bot for the RTS game Beyond All Reason (BAR), implemented as Spring engine Lua widgets. The bot runs headlessly (no display) in a dedicated test harness (`bot_testing.py`) so it can be developed and benchmarked automatically.
+bar-bots holds AI bots for the RTS game Beyond All Reason (BAR), implemented as Spring engine Lua widgets. The bots run headlessly (no display) in a dedicated test harness (`bot_testing.py`) so they can be developed and benchmarked automatically. Until 2026-12-09 this was MetalBot (Full Metal Plate 1v1 bots only; a fork of PrivacyIsARight/MetalBot); it is now one repo for every bot family.
 
 ## Main bot and test settings
+
+**2026-12-09: the repo is bar-bots: one framework, one harness, a folder per bot family.** (User: "move off of a fork and make a general bot repo
+instead of metal bot and give each a folder".)
+- **Layout:** `bar_framework/` is a plain folder again (the submodule folded back in with `git subtree add`, history kept). The FMP bots and their
+  data are under `bots/fmp/` (`candidates/`, `frozen/`, `stances/`, `machines/`, `tools/`, `blueprints/`); test opponents under `bots/fixtures/`.
+  `archive/` stayed behind in MetalBot. Python tooling stays at the root.
+- **Nothing deployed moved:** a game still sees `LuaUI/Widgets/stances/...`, `frozen/<NAME>/...`; `repo_layout.py` / `repo_layout.lua` map a
+  deployed folder to its repo folder (eco_sim's VFS, the test stub, bot_testing, deploy.ps1, freeze_bot and the index tools use them).
+- **Bot names:** `candidates/CORE_v5`, `CORE_v5` and `bots/fmp/candidates/CORE_v5` all work everywhere (`repo_layout.resolve_bot`), so every
+  older command in these notes still runs.  `deploy.ps1 -Dest <folder>` = a dry run.
+- **Checked:** eco_sim order dumps byte-identical to MetalBot for all 8 live bots and the 3 frozen ones (15 min, seed 1), 41 of 41 test suites,
+  deploy output identical (CORE_v5, a frozen bot, OK_BOT), freeze_bot output identical, the 2-team single-client widget code identical.
+- **Team games (`bot_testing.py --per-side N`, single client only):** 2N teams on a map with 2N starts; at the start each side's teams give their
+  units and resources to its leader (teams 0 and 1, the two bots), so each bot starts with N commanders (user: "one bot on each team take all the
+  others").  Works by the host joining each donor team (`/team d` cheat) and sharing its units (`single_client.MERGE_WIDGET`, `[MERGE]` rows;
+  ~300-530 frames for 8 v 8); the bots wait for it (`WG.MB_TEAM_MERGED`); sides per map in `maps/team_maps.json` (Full Metal Plate: west / east;
+  Supreme Isthmus v2.1, the team-mode default map). The 2-team shim is unchanged (team-mode code sits in `-- [team mode]` blocks).
+  **The FMP bots use only their home commander** (`[MERGE] m:00 team T commanders alive 8, moved off spawn 1`); on Supreme Isthmus their opener
+  stalls (the starter's mexes need metal spots). Per-team unit cap with 16 teams: ~1969 (engine). Notes: `knowledge/sessions/bar_bots_move_2026-12-09.md`.
 
 **2026-11-26: `candidates/CORE_v5` is the main bot** (user: "This can be promoted as CORE v5 it is pretty good"). It is CORE_T1G_AIR: CORE_T1G's
 raid opener, a T1 bomber timing attack, an eco burst, then T2 air (entry below; `knowledge/bots/core_t1g_air_2026-11-26.md`).
@@ -355,20 +374,14 @@ before loading restores the old rule; tests for the old geometry set it).
 cap makes a bigger economy worth building. Results from before this change were measured under the 2k
 or 5k cap and are not directly comparable.
 
-## bar_framework is a submodule (2026-11-22)
+## bar_framework and the repo layout (2026-12-09)
 
-`bar_framework/` is the **bar-framework** repo (`https://github.com/SeeingEyeTree/bar-framework.git`; a standalone checkout sits at
-`..\bar-framework`), mounted as a git submodule so other bots (a 1v1 bot for normal maps, an 8v8 bot for Supreme) can share it. Its
-history came along (`git subtree split`). The split changed no order: `order_check.py` gave identical streams in all 6 games, and
-53 of 53 test suites pass.
-- **After a clone or a pull:** run `git submodule update --init`. Without it `bar_framework\` is empty; `deploy.ps1` and
-  `bot_testing.py` then stop with that message. This applies on TreeServer too.
-- **Changing the framework:**
-  1. `cd bar_framework`, then `git checkout main`. A submodule update leaves it on a detached HEAD.
-  2. Edit, commit and push there.
-  3. In MetalBot, `git add bar_framework` and commit: that moves MetalBot's pointer to the new framework commit.
-- **Pinning:** each bot repo pins one framework commit. Frozen opponents (`frozen/`, 2026-11-30) carry their own framework copy instead.
-- **What stays in MetalBot:** stances, machines, tools, blueprints and all the Python tooling (harness, eco_sim, arena, tests).
+`bar_framework/` was the bar-framework repo mounted as a submodule (2026-11-22 .. 12-09). In bar-bots it is a plain folder again: change it and
+commit in this repo like any other file. The separate `bar-framework` GitHub repo and the `..\bar-framework` checkout are no longer used.
+- **Pinning:** frozen opponents (`bots/fmp/frozen/`, `freeze_bot.py`) carry their own framework copy; nothing else pins it.
+- **Where a deployed folder lives:** `repo_layout.py` `DEPLOY_MAP` (and `repo_layout.lua`; `tests/test_repo_layout.py` keeps them equal).
+  A new bot family with its own stances / machines needs per-family data roots there (not done yet: every deployed data folder is FMP's).
+- **New bot family:** a folder under `bots/` (`bots/duel/`, `bots/team/` ...) with `candidates/`; bare bot names are looked up in every family.
 
 ## Bot structure
 
@@ -811,9 +824,11 @@ Or the deploy skill runs automatically when a `.lua` file is created or modified
 ## Project layout
 
 ```
-MetalBot/
-  bot_testing.py       — test harness (single match; rarely what you want directly)
-  single_client.py     — --server single: both bots in one engine process (shim, governor, stock widgets)
+bar-bots/
+  repo_layout.py/.lua  — deployed folder -> repo folder (DEPLOY_MAP) and resolve_bot(): candidates/X, X, bots/fmp/candidates/X
+  bot_testing.py       — test harness (single match; rarely what you want directly); --per-side N = team game
+  single_client.py     — --server single: both bots in one engine process (shim, governor, stock widgets, team merge)
+  maps/team_maps.json  — team games: each map's start positions and which side each belongs to
   ab_test.py           — CORRECT way to compare two bots: both slot orders, frame-18000 metric
   find_weakness.py     — ranks likely weaknesses from a result's tracker_timeline
   bot_score.py         — state value phi per team per checkpoint (config: score_config.json)
@@ -826,17 +841,16 @@ MetalBot/
                           `raid` (raid_configs/*.json: unit milestones, required/weight)
   blueprint_gen.py     — turns a build_order_sim.py result into a blueprint .lua + layout image;
                           reserves an exit corridor (M.keepout) for ground-unit factories
-  OK_BOT/              — original reference bot (Cortex faction)
-  INACTIVE_BOT/        — builds nothing: the opponent for pure-economy runs
-  RAIDER_BOT/          — exploiter: air raid (bombers) on an early timer
-  GROUND_RAIDER_BOT/   — exploiter: ground raid (Incisors + fighter escort) on an early timer
-  candidates/          — the live bots: CORE_T1G family + CORE_v5 (each folder: macro/lab/unit_controller.lua)
-  frozen/              — frozen bots, each with its own framework copy (freeze_bot.py)
+  bots/fixtures/       — OK_BOT (reference), INACTIVE_BOT (builds nothing: the pure-economy opponent), RAIDER_BOT /
+                          GROUND_RAIDER_BOT (exploiters: air / ground raid on an early timer)
+  bots/fmp/            — the Full Metal Plate bot family:
+    candidates/          — the live bots: CORE_T1G family + CORE_v5 (each folder: macro/lab/unit_controller.lua)
+    frozen/              — frozen bots, each with its own framework copy (freeze_bot.py)
+    stances/ machines/ tools/   — what the framework loads (deployed as LuaUI/Widgets/stances/ etc.)
+    blueprints/          — blueprint .lua files + the build_order_sim.py results they came from
   blueprint_placer.lua — shared helper (distributed build orders, mex grid expansion)
   bar_framework/       — shared modules loaded via VFS.Include; bar_framework/README.md says what each does
   tests/               — plain-Lua tests: spring_stub.lua + test_*.lua (tests/LUA_TESTING.md)
-  archive/             — retired bots, candidates, framework modules, tests, root files (archive/README.md); not deployed
-  blueprints/          — blueprint .lua files + the build_order_sim.py results they came from
   raid_configs/        — build_order_sim.py `raid` mode configs
   knowledge/            — game info + how bots are built (README.md indexes it; bots/ design notes, plans/ open work, sessions/ dated logs)
   knowledge/raid_runs/ — saved exploiter-bot match results and analysis
