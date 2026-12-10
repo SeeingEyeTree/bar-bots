@@ -6,28 +6,6 @@ bar-bots holds AI bots for the RTS game Beyond All Reason (BAR), implemented as 
 
 ## Main bot and test settings
 
-**2026-12-09: the repo is bar-bots: one framework, one harness, a folder per bot family.** (User: "move off of a fork and make a general bot repo
-instead of metal bot and give each a folder".)
-- **Layout:** `bar_framework/` is a plain folder again (the submodule folded back in with `git subtree add`, history kept). The FMP bots and their
-  data are under `bots/fmp/` (`candidates/`, `frozen/`, `stances/`, `machines/`, `tools/`, `blueprints/`); test opponents under `bots/fixtures/`.
-  `archive/` stayed behind in MetalBot. Python tooling stays at the root.
-- **Nothing deployed moved:** a game still sees `LuaUI/Widgets/stances/...`, `frozen/<NAME>/...`; `repo_layout.py` / `repo_layout.lua` map a
-  deployed folder to its repo folder (eco_sim's VFS, the test stub, bot_testing, deploy.ps1, freeze_bot and the index tools use them).
-- **Bot names:** `candidates/CORE_v5`, `CORE_v5` and `bots/fmp/candidates/CORE_v5` all work everywhere (`repo_layout.resolve_bot`), so every
-  older command in these notes still runs.  `deploy.ps1 -Dest <folder>` = a dry run.
-- **Checked:** eco_sim order dumps byte-identical to MetalBot for all 8 live bots and the 3 frozen ones (15 min, seed 1), 41 of 41 test suites,
-  deploy output identical (CORE_v5, a frozen bot, OK_BOT), freeze_bot output identical, the 2-team single-client widget code identical.
-- **Team games (`bot_testing.py --per-side N`, single client only):** 2N teams on a map with 2N starts; at the start each side's teams give their
-  units and resources to its leader (teams 0 and 1, the two bots), so each bot starts with N commanders (user: "one bot on each team take all the
-  others").  Works by the host joining each donor team (`/team d` cheat) and sharing its units (`single_client.MERGE_WIDGET`, `[MERGE]` rows;
-  ~300-530 frames for 8 v 8); the bots wait for it (`WG.MB_TEAM_MERGED`); sides per map in `maps/team_maps.json` (Full Metal Plate: west / east;
-  Supreme Isthmus v2.1, the team-mode default map). The 2-team shim is unchanged (team-mode code sits in `-- [team mode]` blocks).
-  **The FMP bots use only their home commander** (`[MERGE] m:00 team T commanders alive 8, moved off spawn 1`); on Supreme Isthmus their opener
-  stalled (cause not found; not mex placement). Per-team unit cap with 16 teams: ~1969 (engine). Notes: `knowledge/sessions/bar_bots_move_2026-12-09.md`.
-- **Map metal spots:** BAR publishes them for AIs as game rules params (`mex_count`, `mex_x<i>` / `mex_z<i>` / `mex_metal<i>`; -1 on a metal map),
-  and `WG.resource_spot_finder` (+ geo spots). `python map_spots.py "<map>"` dumps them to `maps/spots/<map>.json` (Supreme Isthmus 90 spots,
-  All That Glitters 152, Full Metal Plate = metal map).
-
 **2026-11-26: `candidates/CORE_v5` is the main bot** (user: "This can be promoted as CORE v5 it is pretty good"). It is CORE_T1G_AIR: CORE_T1G's
 raid opener, a T1 bomber timing attack, an eco burst, then T2 air (entry below; `knowledge/bots/core_t1g_air_2026-11-26.md`).
 - It won 7 games in a row: vs CORE_T1G, vs CORE_T1G_CLOAK, and vs the previous CORE_v5 (now frozen as `candidates/CORE_v5_1125`).
