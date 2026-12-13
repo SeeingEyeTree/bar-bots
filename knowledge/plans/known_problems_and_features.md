@@ -209,6 +209,47 @@ When a real problem is fixed, end the session with `/track-fix` (`knowledge/trac
 - [ ] **KPF 39. Replay rebuilds:** G1 / G3 kept no bot decision rows and no attributed spend (`explained=0`); the cause was not chased.
 - [ ] **KPF 41. Single-client mode doesn't keep the per-team logs.** Only `bot_echo` tags survive; `[NC]` rows need a replay rebuild.
 
+- [ ] **KPF 52. eco_sim speed: the reclaim scan asks for every unit** (2026-12-13).
+  - What: `home_defence.lua`'s `NearestEnemy` asks `GetUnitsInCylinder(x, z, reach)` for every nano and con on a rotation (about
+    400k calls walking 30M units in a 20-min CORE_v5 game, mostly our own nano block) and then drops our own units: 25-30% of an
+    eco_sim run.
+  - Fix: pass `Spring.ENEMY_UNITS`. Tried in MetalBot: the same game (same income, 48,760 orders identical), 28.8 s -> 24.7 s.
+  - Needs first: eco_sim honouring -4 (step 0 of `gamesim/HANDOFF.md`). bar-bots' `spring_api.lua` still turns every negative team
+    into "all".
+  - Risk: whether the engine counts neutral units as `ENEMY_UNITS`; if it does not, reclaiming them would stop. Check once in a real game.
+- [ ] **KPF 53. eco_sim speed: one search grid per team.**
+  - What: `ecosim/world.lua` `W.UnitsInCylinder` walks every unit in the buckets and filters by team. Keep per-team hashes, so an enemy
+    search never walks our own units. Probably another 15-20% of a run.
+  - Risk: the order of returned ids. Some bot code takes the first found, and one different early choice swings a game +-20%. Keep the
+    order identical and check the `ECOSIM_ORDER_DUMP` files are byte-identical; if that cannot be done, a separate commit with new baselines.
+- [ ] **KPF 54. eco_sim speed: a cheaper deterministic `pairs`.**
+  - What: the sorted `pairs` wrapper (MetalBot's `ecosim/runner.lua`, being ported) is about 15% of a run. Cache the sorted keys of
+    tables that did not change, or sort only where the order reaches a decision.
+  - Check: the same order dumps.
+- [ ] **KPF 55. Build a bot from the files it uses.**
+  - What: `freeze_bot.py` snapshots the whole framework (about 62k lines of Lua). Follow the `VFS.Include` chain from the controllers
+    and the modules the bot installs, and copy only those.
+  - Risk: none to behaviour; a file loaded by a computed path would be missed, and the built bot's errors say so.
+- [ ] **KPF 56. Fold the flags that are fixed for a built bot.**
+  - What: after `BC.Apply` the bot's config is known (`line_transition` alone has 306 options, `click_army` 215, `macro_runtime` 95).
+    A builder with a Lua parser rewrites plain `if K.FLAG then ... end` blocks: off -> deleted, on -> the `if` dropped. Unused options
+    leave `CFG`. Anything that is not a plain constant test is left as it is.
+  - Purpose: readable bots, not speed (an off flag costs nanoseconds).
+  - Check: the built bot gives byte-identical order dumps to the source bot in eco_sim over 8 seeds. Run it on every freeze.
+- [ ] **KPF 57. Features as plug-ins.**
+  - What: each opt-in feature becomes a file (for example `features/nc_alloc.lua`) that registers on named hook points in the core
+    (`OnNanoPass`, `ScoreFrame`, ...). A bot lists its features, and the build appends only those.
+  - How: one feature at a time, each checked by the same order dumps; start with `line_transition`.
+  - KPF 55 and 56 first: they give readable bots without changing how the framework is written.
+- [ ] **KPF 58. Nano parking holds the eco to what the army labs absorb** (measured in MetalBot, 2026-12-13, CORE_v5, eco_sim, 8 paired seeds).
+  - Result: parking off = income at 20:00 x2.48 (8 of 8 seeds), metal spent x2.07. The army spent 100k vs 129k by 16:00, then more by
+    20:00 (238k + 112k Dragons vs 208k + 65k).
+  - Why: the army labs are short of build power, not metal, so a paused nano's metal mostly goes unspent.
+  - Tried, no effect: `NC_PARK_STARVED` (in a constant stall every builder reads starved). The opt-in allocator `NC_ALLOC` lost
+    20-30% however it ranked frames: FOCUS's HIGH-priority nanos are what wins the stall.
+  - Notes: MetalBot `knowledge/bots/core_v5_2026-12-12.md`, "Nano control in the block". Needs an enemy to judge: re-run in game_sim
+    (`gamesim/HANDOFF.md` step 4) before changing the bot.
+
 ## Done
 - [x] **KPF 1. Proxy off by default in CORE_v4.** It was useless or lost the game in every game vs people. `CORE_v4_proxy` keeps it.
 - [x] **KPF 6. Early defence answers scouts and small raids** (2026-11-22). G2: Rovers killed ~30 eco + 6 cons unanswered, because a scout
