@@ -1,0 +1,43 @@
+{
+ "_note": "LICHE_RUSH_6 (2026-12-11): 6 Armada commanders in a ring of radius 140 (rotated 5 deg) round 10176,560, beside the back mex trio; each mex within reach of a ring commander. Run with --per-side 6. Hand-written.",
+ "map": "Supreme Isthmus v2.1",
+ "side": 0,
+ "spawns": [
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10315,
+   "z": 572
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10235,
+   "z": 687
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10096,
+   "z": 675
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10037,
+   "z": 548
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10117,
+   "z": 433
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10256,
+   "z": 445
+  }
+ ]
+}

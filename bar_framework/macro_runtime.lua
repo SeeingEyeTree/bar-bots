@@ -157,6 +157,10 @@ M.DEFAULTS = {
     -- Units the stances do not build but still want controlled (stance `extras`, added to every stance when SINK is on): the sink unit waits
     -- at the sink lab and raids in waves (behaviors/dragon_raid.lua, dragon_defend.lua).
     SINK_EXTRAS         = { { n = ROLES.Get("sink_unit"), behaviors = { "dragon_raid", "dragon_defend" }, cfg = { dragon_raid = { wave = 50 } } } },
+    -- RESOLVE_UNITS (2026-12-10, toward an Armada bot): stance units may name a unit TYPE ("t1_light_raiders"), a ROLE ("fighter_t1") or the other
+    -- faction's unit; each becomes this faction's units through bar_framework/unit_types.lua (a special unit with no equivalent is skipped).
+    -- Off: stance names are used as written (the Cortex bots).
+    RESOLVE_UNITS       = false,
 }
 
 -- Options whose default is nil on purpose (a key set to nil is "absent", so these are the only ones not in M.DEFAULTS).
@@ -1009,8 +1013,19 @@ function widget:Initialize()
                     Spring.Echo("[NEED] needs.lua failed to load: " .. tostring(Nm) .. "; using the stances")
                 end
             end
+            local swap = CFG.UNIT_SWAP
+            if CFG.RESOLVE_UNITS then      -- types / roles / the other faction's names -> this faction's units (unit_types.lua)
+                local okU, UTm = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/unit_types.lua")
+                if okU and UTm then
+                    swap = {}
+                    for k, v in pairs(CFG.UNIT_SWAP or {}) do swap[k] = v end
+                    swap._resolve = function(spec) return UTm.Expand(spec) end
+                else
+                    Spring.Echo("[UTYPE] unit_types.lua failed to load: " .. tostring(UTm) .. "; stance names used as written")
+                end
+            end
             STRAT = ST.New{
-                swap = CFG.UNIT_SWAP,      -- { corgator = "corraid" }: stance units built as another unit (stance_loader Prepare)
+                swap = swap,               -- { corgator = "corraid" }: stance units built as another unit (stance_loader Prepare); _resolve: RESOLVE_UNITS
                 stances = needsRaw and { needs = needsRaw } or StanceList(),
                 initial = needsRaw and "needs" or (BUNDLE and BUNDLE.stanceMachine and BUNDLE.InitialStance()) or CFG.STANCE, capFilter = CFG.CAP_T1_FRAC or nil,
                 maxShare = (not CFG.MANUAL_STANCES) and CFG.ARMY_SHARE_MAX or nil,

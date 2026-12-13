@@ -1,0 +1,55 @@
+{
+ "_note": "LICHE_HUNT (2026-12-11): 6 Armada commanders in a ring of radius 140 round 7680,4864 (the front mex trio, each mex in reach) + 2 remotes across the isthmus (the only ground route between the sides; land x 5400-7100 at z ~6000) at 5856,5728 and 6784,5856: their mexes + 3 LLTs each block ground scouting. Hand-written.",
+ "map": "Supreme Isthmus v2.1",
+ "side": 0,
+ "spawns": [
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 7820,
+   "z": 4864
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 7750,
+   "z": 4985
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 7610,
+   "z": 4985
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 7540,
+   "z": 4864
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 7610,
+   "z": 4743
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 7750,
+   "z": 4743
+  },
+  {
+   "role": "front",
+   "faction": "Armada",
+   "x": 5856,
+   "z": 5728
+  },
+  {
+   "role": "front",
+   "faction": "Armada",
+   "x": 6784,
+   "z": 5856
+  }
+ ]
+}

@@ -138,7 +138,9 @@ def run(demo, label, every, end, speed, threads, timeout, out, extra=(), noreque
     with open(log, "wb") as fh:
         p = subprocess.Popen([str(exe), "--isolation", "--write-dir", str(write_dir), str(demo)],
                              cwd=str(write_dir), stdout=fh, stderr=subprocess.STDOUT, env=env,
-                             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+                             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                             | (getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+                                if os.environ.get("METALBOT_PRIORITY", "below").lower() != "normal" else 0))
         last = 0
         while p.poll() is None and time.monotonic() - t0 < timeout:
             time.sleep(5)

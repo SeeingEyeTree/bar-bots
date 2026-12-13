@@ -403,3 +403,37 @@ Keep it light: a measure that does not separate before from after on real runs i
   - health (after only, the row is new): units >= 40% 85-97%, total hp 79-93% -- met; wrecks: median 25-60 s, 30-60 waiting at 13-14 min,
     oldest 30-160 s -- NOT met (the open item: size the wreck want for 15 s, choose rez vs reclaim by wreck value);
   - still short late (17-19 min: have 16-29 / want 28-40, at the 6-lab cap).
+
+## 17. Team mode's leader started with ~4.5k of the side's 8k metal and energy (2026-12-11, harness; found by LICHE_RUSH)
+- **Problem.** In `--per-side 8` games the bot started with ~4.5k metal / 4.5k energy, where a real 8-player team has 8k of each. For an opener
+  that spends the bank (2 Liches from 8 commanders) this was worth ~90 s in the model (4:13 vs 2:42 to the 2nd Liche).
+- **Root cause.** `single_client.py`'s merge gives the donors' units to the leader, then shares their 1000 metal / 1000 energy. The leader's
+  storage was 1000 + 7 x 500 (its own base, plus the given commanders' storage), so the shares beyond ~4.5k overflowed and were lost. BAR's
+  `game_team_resources` sets each team's storage to max(1000, `startmetalstorage`, commander storage) at GameStart.
+- **Why nothing flagged it:** the `[MERGE]` rows print what each donor SENT, not what the leader kept; the tracker's first eco row is at 0:30.
+- **Fix:** team mode's start script sets `startmetalstorage` / `startenergystorage` = 500 N + 500, so the leader holds N x 1000 after the merge
+  (the real team's total; the donors' storage does not matter).
+- **Measure:** LICHE_RUSH's `[LICHE] init` row prints the leader's bank / storage when it gets control. Before: SUPREME's first `[SUP] row` read
+  m=.../4471, e=.../4500. After: `metal 7926/8000 energy 7690/8000`.
+
+## 18. Gunships flew into commanders: the threat model counted only dedicated AA (2026-12-11, BANSHEE_DROP / LICHE_HUNT)
+- **Problem.** The user lost more Banshees than they should have (replay 2026-12-11_19-36: 18 lost for 35 kills). The first BANSHEE_DROP
+  strikes planned with 0 predicted damage and took it anyway (game 1); in game 2 four Banshees died at once, at about -15,000 hp.
+- **Root cause.**
+  - LICHE_HUNT's `HuntScan` (the code the army was ported from) counts as AA only weapons with `onlyTargets.vtol`. Commanders, whose laser hits
+    aircraft (188 dps at 300) and whose D-gun one-shots a hovering gunship within ~250, were not threats at all.
+  - Commander records were also forgotten 45 s after the last sighting, so strikes on mexes beside a commander looked free.
+- **Why nothing flagged it:** nothing compared a strike's expected damage with what it took; aircraft deaths carry no attacker in widget
+  callins (the `lost ... by ?` rows).
+- **Fix** (`bar_framework/spots/army/`):
+  - model.lua counts every air-capable weapon, and a D-gun reaching the attack point costs one unit per 2 s;
+  - intel.lua keeps commanders 240 s, and assumes one at each enemy start until seen;
+  - gunships dodge a commander seen in the last 2 s within D-gun range + 120 (game 3: dodging stale records broke every squad up).
+- **Measure:** `[ARMY] strike` rows (pred_dmg, pred_loss) against `strike_end` (taken, lost, killV); `army_report.py` prints them per kind and
+  the K fit (taken / predicted); `[ARMY] lost <kind> ... by <killer>` rows. Replay side: `replay_study_log.lua` TR rows (hp each second with
+  the armed enemies within 800).
+- **Before -> after** (one game each vs 8 BARb, 10 min):
+  - game 1: 29 kills / 16 lost (3.3k worth), most strikes predicted 0;
+  - game 4: 45 kills / 14 lost (9.1k worth), the replay 35 / 18;
+  - K fit 44 (game 1, inflated by a death-blast hp of -16k) -> 5.1 -> 4.5 -> 6.4: still optimistic. Probably mobile AA and fighters that are
+    never seen before the strike; not yet attributable.

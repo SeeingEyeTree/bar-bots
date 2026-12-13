@@ -1,0 +1,31 @@
+{
+ "_note": "LICHE_RUSH_4 (2026-12-11): 3 Armada commanders in a ring of radius 160 round 10176,560 (beside the back mex trio, each mex in reach) + 1 remote on the trio at 11568,5088. Run with --per-side 4. Hand-written.",
+ "map": "Supreme Isthmus v2.1",
+ "side": 0,
+ "spawns": [
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10336,
+   "z": 560
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10096,
+   "z": 699
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10096,
+   "z": 421
+  },
+  {
+   "role": "remote",
+   "faction": "Armada",
+   "x": 11568,
+   "z": 5088
+  }
+ ]
+}

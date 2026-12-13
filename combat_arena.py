@@ -165,6 +165,12 @@ def scenarios(kind, budgets, levels, seed=1, sample=None, units=None):
         sc_ = dict(sc_, level=lv, west=rng.random() < 0.5)
         out.append(sc_)
 
+    if kind == "comtest":
+        # (2026-12-12, user: "how many banshes it takes to kill a com ... how many do you lose") N Banshees vs 1 Cortex commander, plain FIGHT
+        # (the referee's commander does not D-gun: real losses vs BARb are higher); --budgets = the Banshee counts
+        for n, rep in itertools.product(budgets, range(3)):
+            add({"kind": "duel", "a": {"units": {"armkam": int(n)}}, "b": {"units": {"corcom": 1}}, "fight_s": 90}, 1)
+        return out
     if kind == "smoke":
         for lv in levels:
             for i, (a, b) in enumerate([("corthud", "corak"), ("corgator", "corraid"), ("cormist", "corstorm"),
@@ -455,7 +461,7 @@ def main():
     global SEAD_FIGHT_S, SEAD_FLAK, SEAD_CTL, SEAD_REPEAT, SEAD_SPACING
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["run", "list", "spike"])
-    ap.add_argument("--set", default="smoke", help="smoke | duels | mixed | eco | static | all | tools | counters | ctl | sead")
+    ap.add_argument("--set", default="smoke", help="smoke | duels | mixed | eco | static | all | tools | counters | ctl | sead | comtest")
     ap.add_argument("--budgets", default=None, help=f"default {BUDGETS} ({TOOL_BUDGETS} for tools / counters)")
     ap.add_argument("--levels", default=None, help=f"default {LEVELS} ({TOOL_LEVELS} for tools / counters: 3 = the tools' behaviours)")
     ap.add_argument("--repeat", type=int, default=1, help="tools / counters: run every scenario this many times (x 2 sides)")

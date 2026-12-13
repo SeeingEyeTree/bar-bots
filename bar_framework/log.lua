@@ -22,6 +22,7 @@ M.DEFAULT_OFF = {
     SINK  = true,   -- metal_sink / sink_lift progress
     LO    = true,   -- lab_orders status
     PUSH  = true,   -- heavy_push squads
+    PLAN  = true,   -- spots/planner.lua: a [SUP] plan row on every tick that starts a job, and logistics' nano moves (the 10 s summary row stays on)
     FS    = true,   -- fighter_screen posts (2026-11-26)
     AV    = true,   -- army value rates (unit_runtime)
     SPY   = true,   -- spy_bomb / crush

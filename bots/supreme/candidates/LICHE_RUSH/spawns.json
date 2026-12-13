@@ -1,0 +1,55 @@
+{
+ "_note": "LICHE_RUSH (2026-12-11): all 8 Armada commanders in a ring of radius 140 round the T2 air plant's spot (10688,1856: flat, no trees, our side; supreme_isthmus_v2.1.terrain.json). Hand-written.",
+ "map": "Supreme Isthmus v2.1",
+ "side": 0,
+ "spawns": [
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10817,
+   "z": 1910
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10742,
+   "z": 1985
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10634,
+   "z": 1985
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10559,
+   "z": 1910
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10559,
+   "z": 1802
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10634,
+   "z": 1727
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10742,
+   "z": 1727
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10817,
+   "z": 1802
+  }
+ ]
+}

@@ -1145,6 +1145,19 @@ def render_player_script(player_name, game_type, map_name, save_replay, host_por
     )
 
 
+def engine_flags() -> int:
+    """creationflags for a harness engine process: its own process group, at BELOW NORMAL priority on Windows (2026-12-12: two test games +
+    a replay playback at normal priority -- the engines' worker threads run on every core -- lagged the user's own BAR game until it had
+    to be paused; at below normal Windows gives the user's game the CPU first, and the speed governor slows the test game instead).
+    METALBOT_PRIORITY=normal keeps the old normal priority."""
+    if sys.platform != "win32":
+        return 0
+    f = subprocess.CREATE_NEW_PROCESS_GROUP
+    if os.environ.get("METALBOT_PRIORITY", "below").lower() != "normal":
+        f |= getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x4000)
+    return f
+
+
 def graceful_stop(proc: subprocess.Popen) -> None:
     if proc.poll() is not None:
         return
@@ -1609,12 +1622,12 @@ def run_match(
     if server == "single":
         # One process runs both bots (single_client.py); its own governor holds the order round
         # trip near target_lag, up to max_speed.
-        if ai1:
-            raise ValueError("--server single does not support a native AI opponent")
+        if ai1 and per_side < 2:
+            raise ValueError("--server single supports a native AI opponent only in team mode (--per-side > 1)")
         from single_client import run_match_single
         return run_match_single(bot0_dir, bot1_dir, duration, map_name, save_replay, verbose,
                                 end_frame, eco_weight, max_speed, profile, min_speed, target_lag,
-                                pin_cores, per_side)
+                                pin_cores, per_side, ai1=ai1)
     if per_side > 1:
         raise ValueError("--per-side (team games) needs --server single")
 
@@ -1719,7 +1732,7 @@ def run_match(
     p0_log = p0_dir / "headless.log"
     p1_log = p1_dir / "headless.log"
     env    = {**os.environ, "SPRING_DATADIR": spring_data}
-    flags  = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    flags  = engine_flags()
 
     global_start = time.monotonic()
 

@@ -12,6 +12,19 @@ raid opener, a T1 bomber timing attack, an eco burst, then T2 air (entry below; 
 - `deploy.ps1` and `eco_sim.py` default to it; `CORE_v5_HUMAN` is regenerated from it.
 - The entries below for CORE_v4 / CORE_T1G are history.
 
+**2026-12-10: `bots/supreme/candidates/SUPREME` -- the first Supreme Isthmus team bot (8 commanders, eco only).** Notes: `knowledge/bots/supreme_2026-12-10.md`.
+- **The game:** `bot_testing.py --bot1 bots/supreme/candidates/SUPREME --bot2 INACTIVE_BOT --server single --per-side 8 --end-minutes 10`
+  (with `METALBOT_DEATHMODE=neverend`); read it with `python supreme_report.py`.
+- **Spawns:** `python supreme_spawns.py` writes the bot's `spawns.json` + `spawns.png` from map rules: front x3 (one Cortex), front_rez, geo_sea,
+  beach_sea, back, pond. Team mode reads `spawns.json` (`single_client.team_spawns`: StartPosType 3, `side` per team). Map data:
+  `map_spots.py --terrain`.
+- **The bot:** `bar_framework/spots/`. User: "Give it all the tools and let it find the best way to spend all the metal as fast as possible".
+  - `planner.lua` scores every (free builder, eco option) pair by horizon value per builder-second; no build order. Options: income,
+    capacity (nano, T2 lab), assist, lab-assist.
+  - The user's opening (`opener.lua`) is the only scripted part.
+  - Transports fly cons and nanos (`logistics.lua`).
+- **Results:** best 36 of 39 land mexes T2 at 10:00 (games 7-8); none reached 39/39; geos never built. Commander drop / Centurions: next session.
+
 **2026-11-30: `candidates/CORE_v5_NEEDS` -- CORE_v5 ordering its units through the needs system (set-up only; work continues in a new session).**
 - User: "all this is doing is changing the API that you use to order units from the spine."  CORE_v5's config with `NEEDS` + machine
   `needs_share` instead of the `t1_air` stances; everything else is v5's (opener, heavy push, anchors, fighter screen, sink ...).
@@ -22,6 +35,65 @@ raid opener, a T1 bomber timing attack, an eco burst, then T2 air (entry below; 
   Whirlwinds from the needs (the endgame's `hunt-bomber` still makes a few when nothing is found, as in v5).  Not yet in a real game.
 - Open for that session: the opener (user: change it a little), the Dragons (v5's `SINK` and the needs ladder's dragon class can both
   build them late), the bombing back in as its own part.
+
+**2026-12-11: `bots/supreme/candidates/LICHE_RUSH` -- 2 Liches from 8 commanders, solars only, no mexes: the 2nd Liche at 2:54 game time**
+(user's guess 3.8 min). Scripted widget: T1 air plant -> air con -> eat the air plant -> T2 air plant, ~35 solars on a diamond lattice in reach
+of the commanders (armsolar blocks only |dx| + |dz| < 80 once a frame is down), commanders pulled onto the plant only as the energy bank nears
+its cap, then ~16 solars eaten back for metal while the 2nd Liche builds. Model: `LICHE_RUSH/liche_model.py`. **`LICHE_RUSH_MEX`** (`MEXES = 3`, ring beside a mex
+trio): 2:47 / 2:48; 1-3 commanders spawned on other trios (remote: mexes + their own solars) tied or lost (2:48 / 2:54 / 3:16). **`LICHE_HUMAN`**: the same as a card of
+simple rules a person can follow (fixed groups, triggers on the metal / energy bars): 2:52 twice. **`LICHE_RUSH_6`**
+(`--per-side 6`, one Liche, 3 mexes, 25 solars): 2:28 / 2:29. 4 commanders (`--per-side 4`): **`LICHE_RUSH_4`** one Liche with 1 commander
+spawned on a second trio, 3:43 (a ring of 4: 3:55; metal binds); **`ABDUCT_RUSH_4`** 2 Abductors (`PRODUCT = "armdfly"`), ring of 4: 2:36-2:42. **Team mode (`single_client.py`):**
+the merge runs with the game paused (0 game frames; it was ~13 s of commanders standing still), and `startmetalstorage` / `startenergystorage`
+= 500 N + 500 so the leader keeps the side's whole start bank (it kept ~4.5k of 8k before; SUPREME's earlier games ran with both).
+Notes: `knowledge/bots/liche_rush_2026-12-11.md`, tracking_log #17.
+
+**2026-12-11 (later): `bots/supreme/candidates/LICHE_HUNT` -- the Liche rush that tries to WIN the 8 v 8, tested vs 8 BARb** (`--bot2 AI:BARb
+--per-side 8 --server single`; the harness now runs a native AI side in team mode: N BARb teams, not merged, on the map's starts, the game
+ends when all their commanders die). 2 Liches hunt labs (value points as bomb_run's, chained drops, on-the-way drops, STOP + 0.5 s + attack
+to line up the reload, never the same non-commander target), Roughneck squads clear bases (AA first, then cons / nanos / labs /
+commanders, MOVE / ATTACK only), Highwinds escort and hunt aircraft, Oracles scout, scaling to a 2nd T2 plant. Best: 7 of 8 commanders by
+7:33 (game 30), 5 by 7:24 (game 32); single games swing. Liche order drill: `python tests/engine/liche_test.py`. All copies of the shared
+widget: edit LICHE_RUSH, then `python bots/supreme/candidates/sync_liche.py`. Notes: `knowledge/bots/liche_rush_2026-12-11.md`.
+
+**2026-12-11 (latest): `bots/supreme/candidates/BANSHEE_DROP` -- the user's own Supreme game as a bot (SUPREME's eco + a new army).**
+- **The reference:** the user's replay `2026-12-11_19-36-00-936` (all 8 BARb commanders dead by 8:42), read with `replay_study_log.lua`
+  (`replay_logs.py <demo> --out <dir> --log-teams "" --extra replay_study_log.lua`). The user asked for "some kind of model based on the hp".
+- **Opening:** `spots/opener_groups.lua` (runtime `OPENER`).
+  - The AIR group of 3 builds the air plant and guards it: 16 Banshees, a scout after the 4th.
+  - The FRONT pair builds a bot lab: Ticks, rez, a con for 2 nanos, Centurions flown forward, eco cons one slot in 2.
+  - POST: mexes + LLTs. The rest are the planner's.
+- **The army:** `spots/army/` (runtime `army = {}`; army.lua lists the modules). Its units are reserved and its labs held, so the eco leaves
+  them; `S.armyReserveM` keeps metal for its labs.
+  - **model.lua:** every weapon that hits air, commanders and their D-gun included. It gives the expected damage / losses of a strike; plans
+    are accepted on losses <= 0.5 and value >= 2x cost; bail on measured dps.
+  - **gunships:** Banshee and Roughneck squads. **ticks:** exposed targets only.
+  - **front:** 2 lanes; Centurions push on a combat_strength win; commanders follow, repair, radar, forward bot labs.
+  - **drop:** the Abductor commander drop with D-gun, lift, next base, bail. **air:** fighters and the scout.
+- **Games 1-4** (one each, 0 Lua errors):
+  - Banshees reached 45 kills for 14 lost (the replay 35 / 18).
+  - 4 drops in game 4.
+  - Only 0-1 enemy commanders by 10:00 (Roughnecks abort, Centurions die to commanders), and income ~60-80 m/s against the replay's 163 at 6:00.
+- **Round 2 (games 5-10; user: "it afks units way too much ... always trying to be fighting from 30 seconds in"; "never build a energy
+  converter"):**
+  - Ticks on the enemy mex spots from the start; Banshees hunt when no strike passes; Centurions `ALWAYS_FIGHT` (step back only to a
+    commander's range edge); planner `NO_KINDS` (no converters).
+  - Strikes and hunts are flown only on paths clear of known commanders; fighters first once enemy air is seen.
+  - Units now move like the user's: Ticks / Banshees in the enemy half at 0:40 / 0:45 (the replay 0:40 / 0:45; game 4: 2:10 / 2:21).
+  - Results swing: Banshees 3-83 kills per game. Their losses happen between strikes, to enemy fighters (game 9 playback).
+- **Round 3 (games 11-15):** the Centurions FIGHT toward the enemy start positions (lanes), not the nearest enemy; Pawn chasers hunt
+  intruders (capped at 2 + the live Centurions); `[ARMY] ledger` rows (kills / losses by class each minute).
+  - Eco killed by 5:00: 1.2-5.1k (the user 7.5k).
+  - Our eco lost by 10:00: 8-23k (the user 3.1k), nearly all after 7:00.
+  - The front lab is starved of metal.
+- **Rounds 4-6 (the first 5 minutes; 6-minute games):**
+  - No T2 bot lab (`NO_KINDS lab2`), fewer cons / rez bots, remote commanders on solars + mexes, helpers take a mex first, Banshees in one
+    group with energy targets early, idle fixes (rez, Ticks, transports parked at the front lab, walking commanders).
+  - Kills by 5:00: 5.8-7.5k (the user ~10.2k); mexes 10 by 1:00 (the user 11).
+  - Measure idle / firing per unit-second with `replay_study_log.lua` `ST` rows.
+  - Open: Banshees fire 0-5% in the first 3 min (the user 4-29%).
+- **Report:** `python army_report.py` (milestones vs the replay, strikes predicted vs taken, bails, drops, losses by killer, the ledger).
+- **Notes:** `knowledge/bots/banshee_drop_2026-12-11.md`; tracking_log #18.
 
 **2026-11-30: the simplification pass -- live bots, frozen bots, dead code out.** Notes: `knowledge/sessions/simplify_2026-11-30.md`.
 - **Live bots (`candidates/`):** CORE_T1G and its variants (BLITZ, HUMAN, CLOAK, NEEDS), CORE_v5 (= CORE_T1G_AIR) and CORE_v5_HUMAN. The
@@ -438,6 +510,9 @@ are in `knowledge/sessions/claude_md_history_2026-10-14.md`, word for word; the 
   and STANCE_BOT both use it; they differ only by its cfg (`BC.Preset("raid_response", "RAID")`, or none).
 - **Shared services (2026-10-16, C1-C5): ask these instead of re-deriving.** `bar_framework/build_tree.lua` (who can build what: labs for a unit, which cons place a
   lab, air-only labs, enabler chains), `roles.lua` (unit roles per faction: `Roles.Get("decoy")`; `tests/check_role_names.py` blocks new unit-name literals),
+  `unit_types.lua` (order by TYPE / role / either faction's unit name and get this faction's unit; special units with no equivalent are skipped; macro_runtime
+  `RESOLVE_UNITS`, off by default. Types and counterparts come from `python unit_types.py all` + `python unit_types_index.py`, viewed / tuned / curated in
+  `unit_types_editor.html`; notes `knowledge/bots/unit_types_2026-12-10.md`),
   `eco_ledger.lua` (spine saturation, energy target, unit cap, decoy demand; consumers register on `WG.EcoLedger`), `con_broker` pools (`CB.TakeAny` / `CB.GiveBack`:
   the spine's ground cons are the pool `spine-ground`; borrow through the broker, never through `slot_spine` tables), and the per-frame unit snapshot in `unit_query.lua`
   (`UQ.snapshot(team)`: one `GetTeamUnits` walk per frame, shared). A new feature that needs one of these answers adds to the service, not a new copy.
@@ -609,6 +684,9 @@ Things that bit while building it (details in the `single_client.py` docstring):
   incident per call (identical results, `tests/test_threat_map_cache.py`) -- that loop was most of the unit
   controller's time. LuaUI time per 20-min LINE_CLICK_v12 vs LINE_CLICK game 170 s -> 25-56 s; game-minutes 1->20
   took 319 s before, 164 s after (one game each, games vary ~1.5x). Simulation is now the main cost.
+- **Engines run at BELOW NORMAL priority** (2026-12-12, `bot_testing.engine_flags()`, also replay_logs / replay_check; `METALBOT_PRIORITY=normal`
+  for the old behaviour): two test games + a replay playback at normal priority lagged the user's own BAR game until it paused (each engine's
+  worker threads use every core; ~2-4 GB each). The user plays BAR on this PC: while their client (`spring.exe`) runs, one engine at a time.
 - **Run single matches in parallel -- the remaining big speed-up.** Each match is one engine process on one core
   (~4 GB RAM; this PC has 8 physical cores). `claim_core()` locks a free physical core per match
   (`%TEMP%\metalbot_single_core_<n>.lock`, released when the process exits; cores 8, 6, 4, ... first, the three a

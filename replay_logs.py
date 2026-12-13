@@ -68,7 +68,8 @@ end
 
 def wrap(content: str, team: int, bot: bool, label: str = "") -> str:
     w = sc.wrap(content, team, f"T{team}", bot=bot)
-    head = sc.SHIM_HEAD.replace("__T__", str(team)).replace("__PROF__", "false")
+    # the head exactly as single_client.wrap builds it (2026-12-11: it gained _team_code + __SAFE_LOS__, and this assert broke every run)
+    head = sc._team_code(sc.SHIM_HEAD.replace("__T__", str(team)).replace("__PROF__", "true" if sc.PROFILE else "false")).replace("__SAFE_LOS__", "true")
     assert w.startswith(head)
     stub = NO_ORDERS
     if bot and os.environ.get("METALBOT_ORDER_DIGEST"):
@@ -130,7 +131,7 @@ def run(demo: Path, out: Path, bot_dir: Path, bot_team, log_teams, speed, every,
     with open(write_dir / "headless.log", "wb") as fh:
         p = subprocess.Popen([str(exe), "--isolation", "--write-dir", str(write_dir), str(demo)], cwd=str(write_dir),
                              stdout=fh, stderr=subprocess.STDOUT, env=env,
-                             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+                             creationflags=bt.engine_flags())          # below normal priority (the user plays BAR on this PC)
         last = 0
         while p.poll() is None and time.monotonic() - t0 < timeout:
             time.sleep(10)

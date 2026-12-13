@@ -1,0 +1,156 @@
+{
+ "_note": "Written by supreme_spawns.py (do not edit by hand: change the rules and re-run).  Side 0 of maps/team_maps.json; bot_testing / single_client team mode reads it (StartPosType 3, side per spawn) and mirrors it for the other side.",
+ "map": "Supreme Isthmus v2.1",
+ "side": 0,
+ "spawns": [
+  {
+   "role": "front",
+   "faction": "Armada",
+   "x": 7704,
+   "z": 4888
+  },
+  {
+   "role": "front",
+   "faction": "Cortex",
+   "x": 7632,
+   "z": 4930
+  },
+  {
+   "role": "front",
+   "faction": "Armada",
+   "x": 7632,
+   "z": 4846
+  },
+  {
+   "role": "front_rez",
+   "faction": "Armada",
+   "x": 7315,
+   "z": 3699
+  },
+  {
+   "role": "geo_sea",
+   "faction": "Armada",
+   "x": 7987,
+   "z": 2464
+  },
+  {
+   "role": "beach_sea",
+   "faction": "Armada",
+   "x": 9747,
+   "z": 4325
+  },
+  {
+   "role": "back",
+   "faction": "Armada",
+   "x": 10107,
+   "z": 560
+  },
+  {
+   "role": "pond",
+   "faction": "Armada",
+   "x": 9120,
+   "z": 3168
+  }
+ ],
+ "trios": {
+  "front": {
+   "mexes": [
+    [
+     7416,
+     4888
+    ],
+    [
+     7768,
+     5080
+    ],
+    [
+     7784,
+     4696
+    ]
+   ],
+   "walk_beyond_reach": 258,
+   "enemy_dist": 2330,
+   "water_dist": 576
+  },
+  "front_rez": {
+   "mexes": [
+    [
+     7080,
+     3896
+    ],
+    [
+     7272,
+     3512
+    ],
+    [
+     7544,
+     3784
+    ]
+   ],
+   "walk_beyond_reach": 308,
+   "enemy_dist": 2917,
+   "water_dist": 1242
+  },
+  "geo_sea": {
+   "mexes": [
+    [
+     7880,
+     2296
+    ],
+    [
+     8120,
+     2416
+    ],
+    [
+     8152,
+     3160
+    ]
+   ],
+   "walk_beyond_reach": 626,
+   "enemy_dist": 4255,
+   "water_dist": 1280
+  },
+  "beach_sea": {
+   "mexes": [
+    [
+     9512,
+     4248
+    ],
+    [
+     9800,
+     4520
+    ],
+    [
+     9928,
+     4160
+    ]
+   ],
+   "walk_beyond_reach": 259,
+   "enemy_dist": 4330,
+   "water_dist": 709
+  },
+  "back": {
+   "mexes": [
+    [
+     9968,
+     760
+    ],
+    [
+     10008,
+     328
+    ],
+    [
+     10392,
+     592
+    ]
+   ],
+   "walk_beyond_reach": 348,
+   "enemy_dist": 7142,
+   "water_dist": 2229
+  }
+ },
+ "pond": {
+  "body_cells": 253,
+  "body_deep_cells": 215
+ }
+}

@@ -500,8 +500,14 @@ end
 # side's leader, so each bot plays one team that starts with N commanders (the user's design: "one bot on each team takes all the
 # others").  The engine has no widget call to move another team's units; what works (engine probe 2026-12-09): the cheat command
 # "/team d" (the host joins team d, 20-50 frames later), select d's units, Spring.ShareResources(leader, "units") + metal / energy,
-# then the next donor, and "/spectator" at the end.  godmode orders keep working afterwards.
+# then the next donor, and "/spectator" at the end.  godmode orders keep working afterwards.  2026-12-11: the whole merge runs with the
+# game paused at GameStart (0 game frames, ~0.5 s real; it was ~400 frames of commanders standing still), and team mode sets
+# startmetalstorage / startenergystorage so the leader keeps the side's whole start bank.  --bot2 AI:BARb (2026-12-11): side 1 is N native
+# AI teams, each its own commander, NOT merged, on the map's own starts; no automation widgets for them; the stats / tracker of team 1
+# see one of them only.  The game ends when all N of a side's commanders are dead (BAR's game_team_com_ends): [WINNER] -> game_over.
+# The storage option is game-wide, so each AI team also gets 500 N + 500 storage (1000 in a real game).
 PER_SIDE = 1          # teams per side; > 1 = team mode (set by run_match_single)
+AI1 = None            # team mode vs a native AI (2026-12-11, --bot2 AI:BARb): {"short", "profile"}; side 1's teams are AIs, NOT merged
 SIDES = []            # team mode: allyteam of each team (team_sides)
 TEAM_MAP = "Supreme Isthmus v2.1"   # the default map for team mode: 16 starts (8 v 8)
 
@@ -509,12 +515,88 @@ MERGE_WIDGET = r"""
 function widget:GetInfo()
     return { name = "Team Merge", desc = "gives each side's teams to its leader (team mode)", layer = -999, enabled = true }
 end
+-- 2026-12-11: the merge runs with the game PAUSED (user: "the start is just the commanders standing still"; it took ~400 frames, ~13 s of
+-- game time).  Pause on frame 1, step the merge from Update (called while paused; joins and shares are processed between frames), unpause
+-- when done: the bots start at frame ~2.  If the pause does not take, the same steps just run with the clock going, as before.
 local N = __N__
 local SIDES = __SIDES__                                    -- allyteam of team t is SIDES[t + 1]; its leader is team SIDES[t + 1]
-local queue, i, state, waited, startF = {}, 1, "join", 0, nil
+local queue, i, state, startF = {}, 1, "join", nil
+local t0, tStart                                           -- real-time timers: the current step's, the whole merge's
 local coms = {}
-for t = 2, 2 * N - 1 do queue[#queue + 1] = t end          -- donors
+local AI_SIDE1 = __AI_SIDE1__                             -- side 1 is a native AI's teams: they keep their own units
+for t = 2, 2 * N - 1 do
+    if not (AI_SIDE1 and SIDES[t + 1] == 1) then queue[#queue + 1] = t end   -- donors
+end
 local function E(s) Spring.Echo("[MERGE] " .. s) end
+local function Secs(t) return Spring.DiffTimers(Spring.GetTimer(), t) end
+local TIMEOUT = 10                                         -- real seconds per step
+
+local spawned, retryAt = false, nil
+local function Step(n)
+    -- at GameStart the joins need cheats on (Single Control turns them on; a "/team d" sent before that is refused) and the commanders may
+    -- not exist yet: no donor is handled before both
+    if not spawned then
+        if not Spring.IsCheatingEnabled() and Secs(tStart) < TIMEOUT then return end
+        for t = 0, 2 * N - 1 do
+            if #(Spring.GetTeamUnits(t) or {}) == 0 and Secs(tStart) < TIMEOUT then return end
+        end
+        spawned = true
+    end
+    local d = queue[i]
+    if not d then
+        if state ~= "wait_spec" then Spring.SendCommands("spectator"); state, t0 = "wait_spec", Spring.GetTimer(); return end
+        if not Spring.GetSpectatingState() and Secs(t0) < TIMEOUT then return end
+        state = "done"
+        WG.MB_TEAM_MERGED = true                           -- the bots start now (SHIM_TAIL)
+        Spring.SendCommands("pause 0")
+        local parts = {}
+        for t = 0, 2 * N - 1 do parts[#parts + 1] = t .. ":" .. #(Spring.GetTeamUnits(t) or {}) end
+        E(string.format("done in %d frames, %.1f s real (frame %d); units per team %s", n - startF, Secs(tStart), n,
+            table.concat(parts, " ")))
+        for tt = 0, 2 * N - 1 do     -- every side's commanders (by allyteam) and where they started, for the minute rows below
+            for _, u in ipairs(Spring.GetTeamUnits(tt) or {}) do
+                local def = UnitDefs[Spring.GetUnitDefID(u)]
+                if def and def.customParams and def.customParams.iscommander then
+                    local x, _, z = Spring.GetUnitPosition(u)
+                    coms[#coms + 1] = { u = u, t = SIDES[tt + 1], x = x, z = z }
+                end
+            end
+        end
+        return
+    end
+    local leader = SIDES[d + 1]
+    if state == "join" then
+        Spring.SendCommands("team " .. d)
+        state, t0 = "wait_join", Spring.GetTimer()
+    elseif state == "wait_join" then
+        if Spring.GetMyTeamID() == d then
+            local units = Spring.GetTeamUnits(d) or {}
+            Spring.SelectUnitArray(units)
+            Spring.ShareResources(leader, "units")
+            state, t0, retryAt = "wait_units", Spring.GetTimer(), nil
+        elseif Secs(t0) > TIMEOUT then
+            E("team " .. d .. ": the host never joined it; skipped"); i, state, retryAt = i + 1, "join", nil
+        elseif Secs(t0) > (retryAt or 1) then
+            retryAt = (retryAt or 1) + 1                   -- a refused join is not answered: ask again every second
+            Spring.SendCommands("team " .. d)
+            E("team " .. d .. ": not joined yet, asking again")
+        end
+    elseif state == "wait_units" then
+        local left = #(Spring.GetTeamUnits(d) or {})
+        if left == 0 or Secs(t0) > TIMEOUT then
+            -- resources after the units: the commanders' storage now counts for the leader
+            local m = Spring.GetTeamResources(d, "metal") or 0
+            local e = Spring.GetTeamResources(d, "energy") or 0
+            if m > 0 then Spring.ShareResources(leader, "metal", m) end
+            if e > 0 then Spring.ShareResources(leader, "energy", e) end
+            E(string.format("team %d -> team %d (%s, metal %d, energy %d)", d, leader,
+                left > 0 and "units NOT all given" or "units given", m, e))
+            Spring.SelectUnitArray({})
+            i, state = i + 1, "join"
+        end
+    end
+end
+
 function widget:GameFrame(n)
     if state == "done" then
         -- one row a game-minute: how many of each side's commanders are alive and how many have moved off their spawn (> 300 elmos)
@@ -533,57 +615,25 @@ function widget:GameFrame(n)
         end
         return
     end
-    if n < 2 then return end
-    startF = startF or n
-    local d = queue[i]
-    if not d then
-        if state ~= "wait_spec" then Spring.SendCommands("spectator"); state, waited = "wait_spec", 0; return end
-        waited = waited + 1
-        if not Spring.GetSpectatingState() and waited < 300 then return end
-        state = "done"
-        WG.MB_TEAM_MERGED = true                           -- the bots start now (SHIM_TAIL)
-        local parts = {}
-        for t = 0, 2 * N - 1 do parts[#parts + 1] = t .. ":" .. #(Spring.GetTeamUnits(t) or {}) end
-        E(string.format("done in %d frames; units per team %s", n - startF, table.concat(parts, " ")))
-        for t = 0, 1 do              -- each leader's commanders and where they started, for the minute rows below
-            for _, u in ipairs(Spring.GetTeamUnits(t) or {}) do
-                local def = UnitDefs[Spring.GetUnitDefID(u)]
-                if def and def.customParams and def.customParams.iscommander then
-                    local x, _, z = Spring.GetUnitPosition(u)
-                    coms[#coms + 1] = { u = u, t = t, x = x, z = z }
-                end
-            end
-        end
-        return
+    if n >= 1 and not startF then
+        startF, tStart = n, Spring.GetTimer()
+        Spring.SendCommands("pause 1")
+        E("pausing at frame " .. n .. " for the merge")
     end
-    local leader = SIDES[d + 1]
-    if state == "join" then
-        Spring.SendCommands("team " .. d)
-        state, waited = "wait_join", 0
-    elseif state == "wait_join" then
-        waited = waited + 1
-        if Spring.GetMyTeamID() == d then
-            local units = Spring.GetTeamUnits(d) or {}
-            Spring.SelectUnitArray(units)
-            Spring.ShareResources(leader, "units")
-            state, waited = "wait_units", 0
-        elseif waited > 300 then
-            E("team " .. d .. ": the host never joined it; skipped"); i, state = i + 1, "join"
-        end
-    elseif state == "wait_units" then
-        waited = waited + 1
-        if #(Spring.GetTeamUnits(d) or {}) == 0 or waited > 300 then
-            -- resources after the units: the commanders' storage now counts for the leader
-            local m = Spring.GetTeamResources(d, "metal") or 0
-            local e = Spring.GetTeamResources(d, "energy") or 0
-            if m > 0 then Spring.ShareResources(leader, "metal", m) end
-            if e > 0 then Spring.ShareResources(leader, "energy", e) end
-            E(string.format("team %d -> team %d (%s, metal %d, energy %d)", d, leader,
-                waited > 300 and "units NOT all given" or "units given", m, e))
-            Spring.SelectUnitArray({})
-            i, state = i + 1, "join"
-        end
+end
+
+function widget:GameStart()
+    -- as early as possible (the pause takes a round trip to land); the merge starts here too, since the game may never reach frame 1
+    if not startF then
+        startF, tStart = Spring.GetGameFrame(), Spring.GetTimer()
+        Spring.SendCommands("pause 1")
+        E("pausing at game start for the merge")
     end
+end
+
+function widget:Update()
+    if state == "done" or not startF then return end
+    Step(Spring.GetGameFrame())
 end
 """
 
@@ -603,27 +653,94 @@ def team_sides(map_name: str, per_side: int) -> list:
     return [t % 2 for t in range(n)]
 
 
+def team_spawns(map_name: str, bot_dirs: tuple, per_side: int) -> "list | None":
+    """Chosen spawns for team mode (2026-12-10, the Supreme bot): a bot folder may hold a spawns.json (supreme_spawns.py writes it) with
+    {"side": 0, "spawns": [{"x", "z", "faction", "role"}, ...]} in its side's coordinates.  Returns one (x, z, faction) per team, or None
+    when neither bot has a file (then the script keeps the map's own starts, StartPosType 0).  A side without a file gets the other's
+    spawns mirrored through the map's centre (the team maps are point-symmetric); a side with fewer spawns than teams fills the rest from
+    the map's starts (maps/team_maps.json)."""
+    import json
+    files = []
+    for d in bot_dirs:
+        f = Path(d) / "spawns.json"
+        try:
+            files.append(json.loads(f.read_text(encoding="utf-8")) if f.exists() else None)
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"{f}: {e}")
+    if not any(files):
+        return None
+    try:
+        prof = json.loads((bt.REPO_DIR / "maps" / "team_maps.json").read_text(encoding="utf-8")).get(map_name) or {}
+    except (OSError, ValueError):
+        prof = {}
+    size = 12288
+    spot_file = bt.REPO_DIR / "maps" / "spots" / (re.sub(r"[^a-z0-9.]+", "_", map_name.lower()).strip("_") + ".json")
+    if spot_file.exists():
+        size = json.loads(spot_file.read_text(encoding="utf-8")).get("x", size)
+
+    def side_list(side: int):
+        if side == 1 and AI1:
+            return []                                    # a native AI's side: the map's own starts (filled below)
+        src = files[side] or files[1 - side]
+        flip = src.get("side", side if files[side] else 1 - side) != side
+        out = []
+        for sp in src.get("spawns", []):
+            x, z = float(sp["x"]), float(sp["z"])
+            if flip:
+                x, z = size - x, size - z
+            out.append((x, z, sp.get("faction", "Cortex")))
+        return out
+
+    lists = {0: side_list(0), 1: side_list(1)}
+    starts = prof.get("starts") or []
+    res, used = [], {0: 0, 1: 0}
+    for t in range(2 * per_side):
+        sd = SIDES[t]
+        k = used[sd]
+        used[sd] += 1
+        if k < len(lists[sd]):
+            res.append(lists[sd][k])
+        else:
+            x, z = starts[t] if t < len(starts) else (size / 2, size / 2)
+            res.append((float(x), float(z), "Cortex"))
+    return res
+
+
 def render_team_script(game_type: str, map_name: str, save_replay: bool, host_port: int,
-                       name0: str, name1: str, max_speed: float, per_side: int) -> str:
-    """Team mode's start script: 2 x per_side teams, allyteam = t % 2, map start positions, NullAI on every team."""
+                       name0: str, name1: str, max_speed: float, per_side: int, spawns: "list | None" = None) -> str:
+    """Team mode's start script: 2 x per_side teams, allyteam = t % 2, NullAI on every team.  Start positions: the map's own
+    (StartPosType 0), or with `spawns` (team_spawns) script-given positions and a faction per team (StartPosType 3)."""
     teams, ais = "", ""
     names = {0: name0, 1: name1}
     for t in range(2 * per_side):
         rgb = "0.2 0.4 0.9" if SIDES[t] == 0 else "0.9 0.2 0.2"
+        side, pos = "Cortex", ""
+        if spawns:
+            x, z, side = spawns[t]
+            pos = f"        StartPosX={x:g};\n        StartPosZ={z:g};\n"
         teams += (f"    [TEAM{t}]\n    {{\n        teamleader=0;\n        allyteam={SIDES[t]};\n"
-                  f"        side=Cortex;\n        rgbcolor={rgb};\n    }}\n")
-        ais += (f"    [AI{t}]\n    {{\n        Name={names.get(t, f'donor{t}')};\n        ShortName=NullAI;\n        Version=0.1;\n"
-                f"        Team={t};\n        Host=0;\n    }}\n")
+                  f"        side={side};\n        rgbcolor={rgb};\n{pos}    }}\n")
+        if AI1 and SIDES[t] == 1:
+            ais += (f"    [AI{t}]\n    {{\n        Name={AI1['short']}_t{t};\n        ShortName={AI1['short']};\n        Version=stable;\n"
+                    f"        Team={t};\n        Host=0;\n        [OPTIONS]\n        {{\n            profile={AI1['profile']};\n        }}\n    }}\n")
+        else:
+            ais += (f"    [AI{t}]\n    {{\n        Name={names.get(t, f'donor{t}')};\n        ShortName=NullAI;\n        Version=0.1;\n"
+                    f"        Team={t};\n        Host=0;\n    }}\n")
     return (
         "[GAME]\n{\n"
         f"    IsHost=1;\n    MyPlayerName=MatchHost;\n    HostPort={host_port};\n"
         f"    GameType={game_type};\n    MapName={map_name};\n"
-        "    StartPosType=0;\n    FixedRNGSeed=1;\n"
+        f"    StartPosType={3 if spawns else 0};\n    FixedRNGSeed=1;\n"
         f"    RecordDemo={1 if save_replay else 0};\n    GameStartDelay=0;\n"
         "    NoHelperAIs=0;\n\n"
         "    [MODOPTIONS]\n    {\n"
         f"        deathmode={os.environ.get('METALBOT_DEATHMODE', 'com')};\n        maxunits=3000;\n"
         f"        maxspeed={max_speed:g};\n        minspeed=1;\n"
+        # 2026-12-11: the leader gets the whole side's storage.  In a real N-player team each player has 1000 storage (BAR's
+        # game_team_resources sets max(1000, startmetalstorage, commander storage) at GameStart), N x 1000 in all.  After the merge the
+        # leader had 1000 + (N - 1) x 500 (the given commanders' storage), so the donors' 1000-each shares overflowed (8 per side: ~4.5k
+        # of the 8k start metal / energy kept).  Base 500 N + 500 -> the leader holds N x 1000 after the merge, the real team's total.
+        f"        startmetalstorage={500 * per_side + 500};\n        startenergystorage={500 * per_side + 500};\n"
         + bt.tweakdefs_modoption() +
         "        allowuserwidgets=1;\n        allowunitcontrolwidgets=1;\n"
         "        allowuserscripts=1;\n    }\n\n"
@@ -841,7 +958,7 @@ def setup(write_dir: Path, bot_files: "tuple[list, list]", game_end_target: int,
     put("headless_latency_probe.lua", bt.LATENCY_PROBE_WIDGET, "Latency Probe")
     put("single_gc.lua", GC_WIDGET, "Single GC")
     if PER_SIDE > 1:
-        put("team_merge.lua", MERGE_WIDGET.replace("__N__", str(PER_SIDE))
+        put("team_merge.lua", MERGE_WIDGET.replace("__N__", str(PER_SIDE)).replace("__AI_SIDE1__", "true" if AI1 else "false")
             .replace("__SIDES__", "{ " + ", ".join(str(a) for a in SIDES) + " }"), "Team Merge")
     global PROFILE
     PROFILE = bool(profile)
@@ -881,7 +998,7 @@ def setup(write_dir: Path, bot_files: "tuple[list, list]", game_end_target: int,
         src = stock.get(f"luaui/widgets/{name}")
         if src is None:
             continue
-        for team in (0, 1):
+        for team in ((0,) if AI1 else (0, 1)):      # (a native AI's units get no automation widgets)
             suffix = f"T{team}"
             put(f"stock_{suffix.lower()}_{name}", wrap(src, team, suffix, bot=False),
                 f"{info_name(src, name)} {suffix}")
@@ -932,14 +1049,17 @@ def claim_core():
 
 def run_match_single(bot0_dir, bot1_dir, duration: int, map_name: str, save_replay: bool, verbose: bool,
                      end_frame: int, eco_weight: float, max_speed: float, profile: bool = False,
-                     min_speed: float = 2, target_lag: float = 30, pin_cores: bool = True, per_side: int = 1):
+                     min_speed: float = 2, target_lag: float = 30, pin_cores: bool = True, per_side: int = 1, ai1: "dict | None" = None):
     """Like bot_testing.run_match, in one process. Returns a bot_testing.MatchResult.
     per_side > 1: team mode (per_side teams a side, each side's teams merged into its leader, teams 0 and 1; see MERGE_WIDGET)."""
-    global PER_SIDE, SIDES
+    global PER_SIDE, SIDES, AI1
     PER_SIDE = max(1, int(per_side))
     SIDES = team_sides(map_name, PER_SIDE) if PER_SIDE > 1 else []
-    files = (sorted(Path(bot0_dir).glob("*.lua")), sorted(Path(bot1_dir).glob("*.lua")))
-    if not files[0] or not files[1]:
+    if ai1 and PER_SIDE < 2:
+        raise ValueError("--server single supports a native AI opponent only in team mode (--per-side > 1)")
+    AI1 = ai1
+    files = (sorted(Path(bot0_dir).glob("*.lua")), [] if ai1 else sorted(Path(bot1_dir).glob("*.lua")))
+    if not files[0] or (not files[1] and not ai1):
         raise ValueError(f"No .lua files in {bot0_dir if not files[0] else bot1_dir}")
 
     from datetime import datetime
@@ -962,7 +1082,8 @@ def run_match_single(bot0_dir, bot1_dir, duration: int, map_name: str, save_repl
         print(f"Bot 1     : {Path(bot1_dir).name}  ({len(files[1])} files)")
         print(f"Speed     : {min_speed:g}-{max_speed:g}x, holding the order round trip near {target_lag:g} frames")
         if PER_SIDE > 1:
-            print(f"Teams     : {PER_SIDE} a side ({PER_SIDE} commanders per bot: the other teams give theirs to teams 0 / 1)")
+            print(f"Teams     : {PER_SIDE} a side ({PER_SIDE} commanders per bot: the other teams give theirs to teams 0 / 1)"
+                  if not ai1 else f"Teams     : {PER_SIDE} a side; side 1 = {PER_SIDE} {ai1['short']} AIs ({ai1['profile']}), not merged")
 
     game_end_target = max(30, duration - 150)
     # Left alone the engine pins its main thread to one "preferred" core (0x4000 here) -- the core a normal match's
@@ -974,14 +1095,17 @@ def run_match_single(bot0_dir, bot1_dir, duration: int, map_name: str, save_repl
     setup(solo_dir, files, game_end_target, end_frame, eco_weight, spring_data, (min_speed, max_speed, target_lag),
           profile, mask)
     if PER_SIDE > 1:
-        script = render_team_script(game_type, map_name, save_replay, host_port, name0, name1, max_speed, PER_SIDE)
+        spawns = team_spawns(map_name, (bot0_dir, bot1_dir), PER_SIDE)
+        if verbose and spawns:
+            print("Spawns    : " + "  ".join(f"T{t}:{x:.0f},{z:.0f} {f[:3]}" for t, (x, z, f) in enumerate(spawns)))
+        script = render_team_script(game_type, map_name, save_replay, host_port, name0, name1, max_speed, PER_SIDE, spawns)
     else:
         script = render_script(game_type, map_name, save_replay, host_port, name0, name1, max_speed)
     bt.write_script(solo_dir / "startscript.txt", script)
 
     log = solo_dir / "headless.log"
     env = {**os.environ, "SPRING_DATADIR": spring_data}
-    flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    flags = bt.engine_flags()          # below normal priority (the user plays BAR on this PC)
     start = time.monotonic()
     with open(log, "wb") as fh:
         proc = subprocess.Popen([str(headless), "--isolation", "--write-dir", str(solo_dir),

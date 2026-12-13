@@ -1,0 +1,31 @@
+{
+ "_note": "ABDUCT_RUSH_4 (2026-12-11): 4 Armada commanders in a ring of radius 160 (rotated 30 deg) round 10176,560, beside the back mex trio. Run with --per-side 4. Hand-written.",
+ "map": "Supreme Isthmus v2.1",
+ "side": 0,
+ "spawns": [
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10315,
+   "z": 640
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10096,
+   "z": 699
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10037,
+   "z": 480
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10256,
+   "z": 421
+  }
+ ]
+}

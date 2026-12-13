@@ -1,0 +1,55 @@
+{
+ "_note": "BANSHEE_DROP (2026-12-11): the user's spawn groups from replay 2026-12-11_19-36 (Supreme Isthmus), mirrored to side 0 (12288 - x, 12288 - z). AIR group of 3 (the replay had 4: its Cortex commander is left out for 8 v 8) at the user's air-plant spot; FRONT pair at the user's bot-lab spot; POST single (mexes + 2 LLTs, then walks); 2 BACK singles (the planner's eco). Groups are pulled within 350 of each other (opener_groups GROUP_R). Hand-written. 2026-12-12 (user: 'Move the spawns so the air lab can instantly be built and the coms don't need to walk at all'): the AIR three stand on a 130 ring round the air-plant site (9550,4465; armap 144 x 96, commander reach 145 + the plant's radius 72), outside the footprint, so all three build it from where they spawn (game 90: the first site under them was dropped, the plant up at 0:19).",
+ "map": "Supreme Isthmus v2.1",
+ "side": 0,
+ "spawns": [
+  {
+   "role": "air",
+   "faction": "Armada",
+   "x": 9550,
+   "z": 4595
+  },
+  {
+   "role": "air",
+   "faction": "Armada",
+   "x": 9437,
+   "z": 4400
+  },
+  {
+   "role": "air",
+   "faction": "Armada",
+   "x": 9663,
+   "z": 4400
+  },
+  {
+   "role": "front",
+   "faction": "Armada",
+   "x": 7560,
+   "z": 5060
+  },
+  {
+   "role": "front",
+   "faction": "Armada",
+   "x": 7380,
+   "z": 4930
+  },
+  {
+   "role": "post",
+   "faction": "Armada",
+   "x": 6908,
+   "z": 3868
+  },
+  {
+   "role": "back",
+   "faction": "Armada",
+   "x": 11568,
+   "z": 5088
+  },
+  {
+   "role": "back",
+   "faction": "Armada",
+   "x": 10178,
+   "z": 568
+  }
+ ]
+}

@@ -1,0 +1,55 @@
+{
+ "_note": "LICHE_RUSH_MEX (2026-12-11): all 8 Armada commanders in a ring of radius 140 (rotated 10 deg) round the T2 air plant's spot 10176,560, beside the back mex trio (10008,328 / 10392,592 / 9968,760; each within reach of a ring commander). Picked by a search over the terrain file: flat (13 elmos), no trees within 360, 49 solar sites in reach. Hand-written.",
+ "map": "Supreme Isthmus v2.1",
+ "side": 0,
+ "spawns": [
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10314,
+   "z": 584
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10256,
+   "z": 675
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10152,
+   "z": 698
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10061,
+   "z": 640
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10038,
+   "z": 536
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10096,
+   "z": 445
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10200,
+   "z": 422
+  },
+  {
+   "role": "ring",
+   "faction": "Armada",
+   "x": 10291,
+   "z": 480
+  }
+ ]
+}

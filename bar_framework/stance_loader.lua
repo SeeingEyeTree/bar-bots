@@ -39,8 +39,32 @@ end
 -- Resolves unit names to defIDs, drops unknown units and renormalises the shares.
 -- swap (optional, a variant's UNIT_SWAP = { corgator = "corraid" }): every unit of the stance named as a key is built as the value instead
 -- (user 2026-10-27: Brutes trade much better than Incisors); a stance that lists both gets the two shares added on the substitute.
+-- swap._resolve (optional, macro_runtime RESOLVE_UNITS; 2026-12-10): a function spec -> { names } (bar_framework/unit_types.lua Expand).  Every
+-- stance unit's n may then be a unit TYPE, a ROLE or another faction's unit; it becomes the listed units, the share split evenly between them
+-- (each lab builds the ones it can), and an empty list drops it (a special unit with no equivalent).  Runs before the 1:1 swap above.
+local function ExpandUnits(units, resolve)
+    local out = {}
+    for _, u0 in ipairs(units) do
+        local names = resolve(u0.n) or {}
+        for _, n in ipairs(names) do
+            local u = {}
+            for k, v in pairs(u0) do u[k] = v end
+            u.n, u.share = n, (u0.share or 0) / #names
+            out[#out + 1] = u
+        end
+    end
+    return out
+end
+
 function M.Prepare(raw, swap)
     if type(raw) ~= "table" or type(raw.units) ~= "table" then return nil end
+    if swap and type(swap._resolve) == "function" then
+        local r = {}
+        for k, v in pairs(raw) do r[k] = v end
+        r.units = ExpandUnits(raw.units, swap._resolve)
+        if type(raw.extras) == "table" then r.extras = ExpandUnits(raw.extras, swap._resolve) end
+        raw = r
+    end
     -- plan (optional): the game plan the stance stands for, read by the bot through Strategy:Plan(), e.g.
     -- { army = "raid" | "hold", bombers = 0..1 } (RAID_BOT: click_army mode and the air labs' bomber want)
     local st = { name = raw.name or "?", intent = raw.intent, control = raw.control,

@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unit Types</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2128;--border:#30363d;--text:#c9d1d9;--dim:#8b949e;--blue:#1f6feb;--green:#2ea043;--amber:#d29922;--red:#f85149}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:12px "Segoe UI",system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+button,input,select{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:3px 8px}
+button{cursor:pointer}button:hover{border-color:var(--dim)}
+button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+button.primary{background:var(--green);border-color:var(--green);color:#fff}
+#toolbar{display:flex;gap:6px;align-items:center;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
+#toolbar .sp{flex:1}#toolbar .lbl{color:var(--dim);margin-left:6px}
+.seg{display:inline-flex}.seg button{border-radius:0;margin-left:-1px}.seg button:first-child{border-radius:4px 0 0 4px}.seg button:last-child{border-radius:0 4px 4px 0}
+#main{flex:1;display:flex;min-height:0}
+#left{width:250px;border-right:1px solid var(--border);background:var(--panel);overflow:auto;padding:8px}
+#center{flex:1;display:flex;flex-direction:column;min-width:0}
+#plotwrap{flex:1;min-height:260px;position:relative}
+#plot{width:100%;height:100%;display:block;cursor:grab;user-select:none}
+#bottom{height:34%;min-height:150px;border-top:1px solid var(--border);display:flex;flex-direction:column}
+#bottom .tabs,#right .tabs{display:flex;gap:4px;padding:6px 8px;border-bottom:1px solid var(--border);background:var(--panel)}
+#btab{flex:1;overflow:auto;padding:6px 8px}
+#right{width:370px;border-left:1px solid var(--border);background:var(--panel);display:flex;flex-direction:column}
+#rtab{flex:1;overflow:auto;padding:10px}
+.dim{color:var(--dim);font-size:11px}
+.type{padding:5px 6px;border:1px solid var(--border);border-radius:4px;margin-bottom:5px;background:var(--panel2);cursor:pointer}
+.type.sel{border-color:var(--blue)}
+.type .hd{display:flex;align-items:center;gap:6px}.type .hd input{flex:1;min-width:0;padding:1px 4px;background:transparent;border-color:transparent}
+.type .hd input:focus{border-color:var(--border);background:var(--bg)}
+.sw{width:10px;height:10px;border-radius:2px;flex:none}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:3px 6px;border-bottom:1px solid var(--border);vertical-align:top}
+th{color:var(--dim);font-weight:500;position:sticky;top:0;background:var(--bg)}
+.chip{display:inline-flex;align-items:center;gap:3px;padding:1px 6px 1px 1px;margin:1px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);cursor:pointer;white-space:nowrap}
+.chip img{width:18px;height:18px;border-radius:9px;object-fit:cover;background:#0006}
+.chip.special{border-color:var(--red);color:var(--red)}
+.chip.selu{border-color:var(--blue);background:#1f6feb33}
+.gap{color:var(--amber)}
+.card-h{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.card-h img{width:64px;height:64px;border-radius:4px;object-fit:cover;background:#0006}
+.card-h .nm{font-size:15px;font-weight:600}
+.stats{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:2px 8px;margin:6px 0}
+.stats span:nth-child(odd){color:var(--dim)}
+.sec{margin-top:10px;padding-top:6px;border-top:1px solid var(--border)}
+.sec h4{margin:0 0 5px;font-size:12px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.nb{display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer}.nb:hover{color:#fff}
+.nb .d{width:44px;text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
+.why{color:var(--dim);font-size:11px}
+.why b{color:var(--text);font-weight:500}
+.up{color:#3fb950}.down{color:#f0883e}
+.wrow{display:grid;grid-template-columns:110px 1fr 36px;gap:6px;align-items:center;margin:2px 0}
+.wrow input[type=range]{width:100%}
+.wrow.f{grid-template-columns:110px 1fr 36px;padding-left:12px}
+.wrow.f label{color:var(--dim)}
+details summary{cursor:pointer;color:var(--dim);margin:3px 0}
+.badge{display:inline-block;padding:0 6px;border-radius:8px;font-size:11px;border:1px solid var(--border)}
+.badge.red{color:var(--red);border-color:var(--red)}.badge.green{color:#3fb950;border-color:#3fb950}
+#tip{position:absolute;pointer-events:none;background:var(--panel2);border:1px solid var(--border);border-radius:4px;padding:4px 8px;display:none;white-space:nowrap}
+.help{color:var(--dim);font-size:11px;line-height:1.5}
+.help code{color:var(--text)}
+</style>
+</head>
+<body>
+<div id="toolbar">
+  <b>Unit Types</b>
+  <span class="seg" id="groups"></span>
+  <span class="lbl">faction</span><span class="seg" id="facs"></span>
+  <span class="lbl">map</span><span class="seg" id="maps"></span>
+  <span class="lbl">colour</span><span class="seg" id="colors"></span>
+  <button id="bPairs" class="on" title="lines between mutual Armada / Cortex counterparts">pairs</button>
+  <button id="bLabels" class="on">labels</button>
+  <input id="search" placeholder="find unit (name or code)" style="width:170px">
+  <span class="sp"></span>
+  <span class="dim" id="status"></span>
+  <button id="bLoad">Load types.json</button><input type="file" id="file" accept=".json" hidden>
+  <button id="bSave" class="primary">Save types.json</button>
+</div>
+<div id="main">
+  <div id="left"></div>
+  <div id="center">
+    <div id="plotwrap"><svg id="plot"></svg><div id="tip"></div></div>
+    <div id="bottom">
+      <div class="tabs" id="btabs"></div>
+      <div id="btab"></div>
+    </div>
+  </div>
+  <div id="right">
+    <div class="tabs" id="rtabs"></div>
+    <div id="rtab"></div>
+  </div>
+</div>
+<script src="unit_types_editor/unit_types_index.js" onerror="window.UNIT_TYPES=null"></script>
+<script>
+'use strict';
+const D = window.UNIT_TYPES;
+if (!D) { document.body.innerHTML = '<p style="padding:20px">No data. Run <code>python unit_types.py all</code> then <code>python unit_types_index.py</code>.</p>'; throw 0; }
+
+// ---------------------------------------------------------------------------------------------------------------- helpers
+const $ = id => document.getElementById(id);
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'style' && typeof v === 'object') Object.assign(e.style, v);
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) e.append(c.nodeType ? c : String(c));
+  return e;
+}
+const SVGNS = 'http://www.w3.org/2000/svg';
+function sv(tag, attrs) { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); return e; }
+function dl(name, text) { const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name }); document.body.append(a); a.click(); a.remove(); }
+const clone = o => JSON.parse(JSON.stringify(o));
+const fmt = (v, d = 0) => v === null || v === undefined ? '-' : (+v).toLocaleString(undefined, { maximumFractionDigits: d });
+const PALETTE = ['#4e9af1', '#f0883e', '#3fb950', '#db61a2', '#a371f7', '#e3b341', '#39c5cf', '#ff7b72', '#8ddb8c', '#d2a8ff', '#79c0ff', '#ffa657', '#56d364', '#f778ba'];
+const FAC_NAME = { arm: 'Armada', cor: 'Cortex', leg: 'Legion' };
+const GROUP_NAME = { t1_land: 'T1 land', t1_sea: 'T1 sea', t1_air: 'T1 air', t2_air: 'T2 air', t2_land: 'T2 land', t3: 'T3' };
+const MAIN_PAIR = { arm: 'cor', cor: 'arm' };
+const pic = code => el('img', { src: 'stance_editor/pics/' + code + '.png', loading: 'lazy', onerror: e => { e.target.style.visibility = 'hidden'; } });
+const U = D.units;
+const NAME_COUNT = {}; for (const c in U) { const n = U[c].name || c; NAME_COUNT[n] = (NAME_COUNT[n] || 0) + 1; }
+const uname = c => { const n = (U[c] && U[c].name) || c; return NAME_COUNT[n] > 1 ? n + ' (' + c.slice(0, 3) + ')' : n; };
+const FEATS = D.features.map(f => f.name);
+const FGROUPS = [...new Set(D.features.map(f => f.group))];
+
+// ---------------------------------------------------------------------------------------------------------------- state
+const KEY = 'unit_types_editor_v1';
+let S = {
+  group: 't1_air', fac: { arm: true, cor: true, leg: false }, map: 'tsne', color: 'type', pairs: true, labels: true,
+  sel: null, selType: null, rtab: 'unit', btab: 'cp',
+  weights: clone(D.weights), k: clone(D.weights.k || {}), // k[group] = number or undefined (auto)
+  types: clone(D.types), generated: D.generated,
+};
+try {
+  const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+  if (saved && saved.generated === D.generated) Object.assign(S, saved, { sel: null });
+} catch (e) { /* storage unavailable: start fresh */ }
+function persist() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } }
+S.types.special = S.types.special || {};
+S.types.counterparts = S.types.counterparts || {};
+
+function typeOf() { const m = {}; for (const t of S.types.types) for (const c of t.members) m[c] = t; return m; }
+let TYPE_OF = typeOf();
+function groupTypes(g) { return S.types.types.filter(t => t.group === g); }
+function typeColor(t) {
+  if (!t) return '#666';
+  const gt = groupTypes(t.group); const i = gt.indexOf(t); return PALETTE[i % PALETTE.length];
+}
+
+// ---------------------------------------------------------------------------------------------------------------- live model
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function wvec() { return D.features.map(f => (S.weights.groups[f.group] ?? 1) * (S.weights.features[f.name] ?? 1)); }
+function sq(a, b) { let s = 0; for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; } return s; }
+function kmeans(X, k, nInit = 10) {
+  const r = rng(42); let best = null, bestI = Infinity; const n = X.length, F = X[0].length;
+  for (let it = 0; it < nInit; it++) {
+    let C = [X[Math.floor(r() * n)].slice()];
+    while (C.length < k) {
+      const d2 = X.map(x => Math.min(...C.map(c => sq(x, c)))); const tot = d2.reduce((a, b) => a + b, 0);
+      let t = r() * tot, j = 0; while (j < n - 1 && (t -= d2[j]) > 0) j++; C.push(X[j].slice());
+    }
+    let lab = new Array(n).fill(0);
+    for (let iter = 0; iter < 80; iter++) {
+      const nl = X.map(x => { let b = 0, bd = Infinity; C.forEach((c, j) => { const d = sq(x, c); if (d < bd) { bd = d; b = j; } }); return b; });
+      const same = nl.every((v, i) => v === lab[i]) && iter > 0; lab = nl;
+      C = C.map((c, j) => { const m = X.filter((_, i) => lab[i] === j); if (!m.length) return c; const s = new Array(F).fill(0); for (const x of m) for (let f = 0; f < F; f++) s[f] += x[f]; return s.map(v => v / m.length); });
+      if (same) break;
+    }
+    const inertia = X.reduce((a, x, i) => a + sq(x, C[lab[i]]), 0);
+    if (inertia < bestI) { bestI = inertia; best = lab; }
+  }
+  return best;
+}
+function silhouette(Dm, lab) {
+  const ks = [...new Set(lab)]; if (ks.length < 2) return -1; let s = 0;
+  for (let i = 0; i < lab.length; i++) {
+    const same = lab.map((l, j) => l === lab[i] && j !== i); const ns = same.filter(Boolean).length; if (!ns) continue;
+    const a = Dm[i].reduce((acc, d, j) => acc + (same[j] ? d : 0), 0) / ns;
+    let b = Infinity; for (const k of ks) { if (k === lab[i]) continue; let t = 0, c = 0; lab.forEach((l, j) => { if (l === k) { t += Dm[i][j]; c++; } }); b = Math.min(b, t / c); }
+    s += (b - a) / Math.max(a, b, 1e-12);
+  }
+  return s / lab.length;
+}
+function pca2(X) {
+  const n = X.length, F = X[0].length, mu = new Array(F).fill(0);
+  for (const x of X) for (let f = 0; f < F; f++) mu[f] += x[f] / n;
+  const Xc = X.map(x => x.map((v, f) => v - mu[f])); const comps = [];
+  for (let c = 0; c < 2; c++) {
+    let v = new Array(F).fill(0).map((_, i) => Math.sin(i + 1 + c));
+    for (let it = 0; it < 100; it++) {
+      const p = Xc.map(x => x.reduce((a, xi, i) => a + xi * v[i], 0));
+      let nv = new Array(F).fill(0); Xc.forEach((x, j) => { for (let i = 0; i < F; i++) nv[i] += x[i] * p[j]; });
+      for (const u of comps) { const d = nv.reduce((a, x, i) => a + x * u[i], 0); nv = nv.map((x, i) => x - d * u[i]); }
+      const nn = Math.hypot(...nv) || 1; v = nv.map(x => x / nn);
+    }
+    comps.push(v);
+  }
+  return Xc.map(x => comps.map(u => x.reduce((a, xi, i) => a + xi * u[i], 0)));
+}
+const LIVE = {};
+function compute(g) {
+  const G = D.groups[g]; if (!G) return;
+  const w = wvec(); const Xw = G.X.map(x => x.map((v, i) => v * w[i])); const n = Xw.length;
+  const Dm = Xw.map(a => Xw.map(b => Math.sqrt(sq(a, b))));
+  const codes = G.codes; const idx = {}; codes.forEach((c, i) => idx[c] = i);
+  const diff = (i, j) => { const d = Xw[j].map((v, f) => v - Xw[i][f]); return d.map((v, f) => [FEATS[f], v]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3).filter(x => Math.abs(x[1]) > .05); };
+  const units = {};
+  const pairs = []; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) pairs.push(Dm[i][j]);
+  pairs.sort((a, b) => a - b); const spread = pairs[Math.floor(pairs.length / 2)] || 1;
+  codes.forEach((c, i) => {
+    const order = codes.map((_, j) => j).filter(j => j !== i).sort((a, b) => Dm[i][a] - Dm[i][b]);
+    const cp = {};
+    for (const f of ['arm', 'cor', 'leg']) { if (f === c.slice(0, 3)) continue; const j = order.find(j => codes[j].startsWith(f)); if (j !== undefined) cp[f] = [codes[j], Dm[i][j], diff(i, j)]; }
+    units[c] = { neighbors: order.slice(0, 6).map(j => [codes[j], Dm[i][j], diff(i, j)]), counterpart: cp };
+  });
+  for (const c of codes) {
+    const u = units[c], o = MAIN_PAIR[c.slice(0, 3)]; if (!o) continue; const cp = u.counterpart[o];
+    if (!cp) { u.special = true; continue; }
+    const back = units[cp[0]].counterpart[c.slice(0, 3)];
+    u.mutual = !!(back && back[0] === c); u.ratio = cp[1] / spread; u.special = !u.mutual || u.ratio > S.weights.special_ratio;
+  }
+  let k = S.k[g], sil = [];
+  const r = Math.round(Math.sqrt(n));
+  const ks = k ? [k] : Array.from({ length: Math.min(n - 1, r + 4) - Math.max(2, r - 2) + 1 }, (_, i) => Math.max(2, r - 2) + i);
+  let best = [null, -2, null];
+  for (const kk of ks) { const lab = kmeans(Xw, kk); const s = silhouette(Dm, lab); sil.push([kk, s]); if (s > best[1]) best = [kk, s, lab]; }
+  const P = pca2(Xw);
+  LIVE[g] = { codes, idx, units, lab: best[2], k: best[0], sil: best[1], sils: sil, pca: P, spread };
+}
+let computeTimer = null;
+function recompute(g = S.group, delay = 120) { clearTimeout(computeTimer); $('status').textContent = 'computing...'; computeTimer = setTimeout(() => { compute(g); $('status').textContent = ''; render(); }, delay); }
+
+// ---------------------------------------------------------------------------------------------------------------- toolbar
+function seg(id, opts, key, after) {
+  const box = $(id); box.innerHTML = '';
+  for (const [v, label] of opts) {
+    const on = key === 'fac' ? S.fac[v] : S[key] === v;
+    box.append(el('button', { class: on ? 'on' : '', onclick: () => { if (key === 'fac') S.fac[v] = !S.fac[v]; else S[key] = v; if (after) after(); persist(); render(); } }, label));
+  }
+}
+function toolbar() {
+  seg('groups', Object.keys(D.groups).map(g => [g, GROUP_NAME[g] || g]), 'group', () => { S.sel = null; S.selType = null; if (!LIVE[S.group]) compute(S.group); });
+  seg('facs', [['arm', 'Armada'], ['cor', 'Cortex'], ['leg', 'Legion']], 'fac');
+  seg('maps', [['tsne', 't-SNE'], ['pca', 'PCA'], ['live', 'live PCA']], 'map');
+  seg('colors', [['type', 'type'], ['live', 'live cluster'], ['faction', 'faction'], ['tag', 'BAR tag']], 'color');
+  $('bPairs').className = S.pairs ? 'on' : ''; $('bLabels').className = S.labels ? 'on' : '';
+}
+$('bPairs').onclick = () => { S.pairs = !S.pairs; persist(); render(); };
+$('bLabels').onclick = () => { S.labels = !S.labels; persist(); render(); };
+$('search').oninput = e => {
+  const q = e.target.value.trim().toLowerCase(); if (!q) return;
+  const hit = Object.keys(U).find(c => c === q) || Object.keys(U).find(c => c.includes(q) || (U[c].name || '').toLowerCase().includes(q));
+  if (hit) { select(hit); }
+};
+
+// ---------------------------------------------------------------------------------------------------------------- plot
+function visible(c) { return S.fac[c.slice(0, 3)]; }
+function colorOf(c) {
+  const L = LIVE[S.group];
+  if (S.color === 'type') return typeColor(TYPE_OF[c]);
+  if (S.color === 'live') return PALETTE[L.lab[L.idx[c]] % PALETTE.length];
+  if (S.color === 'faction') return { arm: '#4e9af1', cor: '#ff7b72', leg: '#3fb950' }[c.slice(0, 3)];
+  const tags = ['weapon', 'aa', 'builder', 'buildert2', 'util', 'emp', 'sub', 'weaponsub', 'weaponaa', 'explo', ''];
+  return PALETTE[Math.max(0, tags.indexOf(U[c].unitgroup || '')) % PALETTE.length];
+}
+function shape(c, x, y, r, attrs) {
+  const f = c.slice(0, 3);
+  if (f === 'arm') return sv('circle', { cx: x, cy: y, r, ...attrs });
+  if (f === 'cor') return sv('rect', { x: x - r * .9, y: y - r * .9, width: r * 1.8, height: r * 1.8, ...attrs });
+  return sv('polygon', { points: `${x},${y - r * 1.1} ${x + r},${y + r * .8} ${x - r},${y + r * .8}`, ...attrs });
+}
+function render() {
+  TYPE_OF = typeOf();
+  toolbar(); renderLeft(); renderPlot(); renderBottom(); renderRight();
+}
+const VIEW = {};
+let drag = null;
+(function zoomPan() {
+  const svg = $('plot');
+  svg.addEventListener('wheel', e => {
+    e.preventDefault(); const V = VIEW[S.group + S.map]; if (!V) return;
+    const r = svg.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const f = Math.exp(-e.deltaY * 0.0015), z = Math.min(20, Math.max(1, V.z * f)), k = z / V.z;
+    V.ox = mx - (mx - V.ox) * k; V.oy = my - (my - V.oy) * k; V.z = z; if (z === 1) { V.ox = 0; V.oy = 0; }
+    renderPlot();
+  }, { passive: false });
+  svg.addEventListener('mousedown', e => { const V = VIEW[S.group + S.map]; if (V) drag = { x: e.clientX, y: e.clientY, ox: V.ox, oy: V.oy, moved: false }; });
+  window.addEventListener('mousemove', e => { if (!drag) return; const V = VIEW[S.group + S.map]; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; if (drag.moved) { V.ox = drag.ox + dx; V.oy = drag.oy + dy; renderPlot(); } });
+  window.addEventListener('mouseup', () => { setTimeout(() => { drag = null; }, 0); });
+  svg.addEventListener('dblclick', () => { VIEW[S.group + S.map] = { z: 1, ox: 0, oy: 0 }; renderPlot(); });
+})();
+function renderPlot() {
+  const svg = $('plot'); svg.innerHTML = '';
+  const L = LIVE[S.group]; if (!L) return;
+  const W = svg.clientWidth || 800, H = svg.clientHeight || 500, pad = S.labels ? 90 : 30, padR = S.labels ? 130 : 30;
+  const codes = L.codes.filter(visible);
+  const pos = c => S.map === 'live' ? L.pca[L.idx[c]] : (U[c][S.map] || [0, 0]);
+  const xs = codes.map(c => pos(c)[0]), ys = codes.map(c => pos(c)[1]);
+  if (!codes.length) return;
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const sx = v => pad + (v - x0) / ((x1 - x0) || 1) * (W - pad - padR), sy = v => pad + (v - y0) / ((y1 - y0) || 1) * (H - 2 * pad);
+  const V = VIEW[S.group + S.map] || (VIEW[S.group + S.map] = { z: 1, ox: 0, oy: 0 });   // zoom / pan (wheel, drag; double-click resets)
+  const P = c => [sx(pos(c)[0]) * V.z + V.ox, sy(pos(c)[1]) * V.z + V.oy];
+  const gl = sv('g', {}); svg.append(gl);
+  if (S.pairs) for (const c of codes) {
+    const u = L.units[c]; const o = MAIN_PAIR[c.slice(0, 3)];
+    if (c.startsWith('arm') && u.mutual && visible(u.counterpart[o][0])) {
+      const [a, b] = [P(c), P(u.counterpart[o][0])];
+      gl.append(sv('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#8b949e', 'stroke-opacity': .35, 'stroke-width': 1 }));
+    }
+  }
+  if (S.sel && L.units[S.sel] && visible(S.sel)) {
+    const u = L.units[S.sel], a = P(S.sel);
+    for (const [n] of u.neighbors.slice(0, 5)) if (visible(n)) { const b = P(n); gl.append(sv('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#79c0ff', 'stroke-dasharray': '3 3', 'stroke-opacity': .7 })); }
+    for (const [f, cp] of Object.entries(u.counterpart)) if (visible(cp[0])) { const b = P(cp[0]); gl.append(sv('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#3fb950', 'stroke-width': 2 })); }
+  }
+  const tip = $('tip');
+  for (const c of codes) {
+    const [x, y] = P(c); const sel = c === S.sel; const inType = S.selType && TYPE_OF[c] && TYPE_OF[c].id === S.selType;
+    const special = !!S.types.special[c];
+    const g = sv('g', { style: 'cursor:pointer' });
+    g.append(shape(c, x, y, sel ? 9 : 7, { fill: colorOf(c), stroke: sel ? '#fff' : special ? '#f85149' : inType ? '#fff' : '#0d1117', 'stroke-width': sel ? 2.5 : special || inType ? 2 : 1, 'stroke-dasharray': special && !sel ? '2 2' : '' }));
+    if (S.labels) {   // mirror pairs sit on top of each other: Armada labels above, Cortex below, Legion to the left
+      const f = c.slice(0, 3), lp = f === 'arm' ? { x: x + 9, y: y - 3 } : f === 'cor' ? { x: x + 9, y: y + 11 } : { x: x - 9, y: y + 4, 'text-anchor': 'end' };
+      const t = sv('text', { ...lp, fill: '#c9d1d9', 'font-size': 10, 'pointer-events': 'none' }); t.textContent = uname(c); g.append(t);
+    }
+    g.addEventListener('click', () => { if (!(drag && drag.moved)) select(c); });
+    g.addEventListener('mouseenter', ev => { tip.style.display = 'block'; tip.innerHTML = `<b>${uname(c)}</b> <span class="dim">${c} · ${TYPE_OF[c] ? TYPE_OF[c].name : 'untyped'}${special ? ' · special' : ''}</span>`; });
+    g.addEventListener('mousemove', ev => { const r = svg.getBoundingClientRect(); tip.style.left = (ev.clientX - r.left + 12) + 'px'; tip.style.top = (ev.clientY - r.top + 12) + 'px'; });
+    g.addEventListener('mouseleave', () => tip.style.display = 'none');
+    svg.append(g);
+  }
+  const leg = sv('text', { x: 10, y: H - 8, fill: '#8b949e', 'font-size': 10 });
+  leg.textContent = 'wheel = zoom, drag = pan, double-click = reset   ● Armada  ■ Cortex  ▲ Legion   dashed red = special   blue dashes = nearest neighbours   green = counterparts' + (S.map !== 'live' ? '   (map from the last python fit)' : '');
+  svg.append(leg);
+}
+window.addEventListener('resize', () => renderPlot());
+function select(c) { if (U[c] && U[c].group !== S.group) { S.group = U[c].group; if (!LIVE[S.group]) compute(S.group); } S.sel = c; S.rtab = 'unit'; render(); }
+
+// ---------------------------------------------------------------------------------------------------------------- left: types
+function renderLeft() {
+  const box = $('left'); box.innerHTML = '';
+  box.append(el('div', { class: 'dim', style: { marginBottom: '6px' } }, `${GROUP_NAME[S.group]} types (${S.types.typesFromFile || D.typesFromFile ? 'curated' : 'from the model'}). Click to highlight; rename in place.`));
+  for (const t of groupTypes(S.group)) {
+    const mem = t.members.filter(visible);
+    const inp = el('input', { value: t.name, onchange: e => { t.name = e.target.value; persist(); render(); }, onclick: e => e.stopPropagation() });
+    box.append(el('div', { class: 'type' + (S.selType === t.id ? ' sel' : ''), onclick: () => { S.selType = S.selType === t.id ? null : t.id; render(); } },
+      el('div', { class: 'hd' }, el('span', { class: 'sw', style: { background: typeColor(t) } }), inp, el('span', { class: 'dim' }, t.members.length)),
+      el('div', { class: 'dim', style: { marginTop: '2px' } }, 'id ', el('code', {}, t.id)),
+      el('div', {}, mem.map(c => chip(c))),
+      t.members.length ? null : el('button', { onclick: e => { e.stopPropagation(); S.types.types.splice(S.types.types.indexOf(t), 1); persist(); render(); } }, 'delete empty type')));
+  }
+  box.append(el('button', { onclick: () => { const name = prompt('New type name', GROUP_NAME[S.group] + ' '); if (!name) return; S.types.types.push({ id: slug(name), name, group: S.group, members: [] }); persist(); render(); } }, '+ new type'));
+}
+function slug(s) { let b = s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'type', id = b, i = 2; while (S.types.types.some(t => t.id === id)) id = b + '_' + i++; return id; }
+function chip(c) { return el('span', { class: 'chip' + (S.types.special[c] ? ' special' : '') + (c === S.sel ? ' selu' : ''), title: c + (S.types.special[c] ? ' — special: ' + S.types.special[c] : ''), onclick: e => { e.stopPropagation(); select(c); } }, pic(c), uname(c)); }
+
+// ---------------------------------------------------------------------------------------------------------------- bottom: counterpart table / pairs
+function renderBottom() {
+  const tabs = $('btabs'); tabs.innerHTML = '';
+  for (const [v, l] of [['cp', 'Order by type: members per faction'], ['pairs', 'Armada ↔ Cortex pairs'], ['help', 'How to use']])
+    tabs.append(el('button', { class: S.btab === v ? 'on' : '', onclick: () => { S.btab = v; renderBottom(); } }, l));
+  const box = $('btab'); box.innerHTML = '';
+  const L = LIVE[S.group];
+  if (S.btab === 'cp') {
+    const facs = ['arm', 'cor', 'leg'].filter(f => S.fac[f]);
+    const tb = el('tbody');
+    for (const t of groupTypes(S.group)) {
+      tb.append(el('tr', {}, el('td', {}, el('span', { class: 'sw', style: { background: typeColor(t), display: 'inline-block', marginRight: '5px' } }), t.name, el('div', { class: 'dim' }, t.id)),
+        facs.map(f => { const m = t.members.filter(c => c.startsWith(f)).sort((a, b) => U[a].metalcost - U[b].metalcost); return el('td', {}, m.length ? m.map(chip) : el('span', { class: 'gap' }, '— none')); })));
+    }
+    box.append(el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'type'), facs.map(f => el('th', {}, FAC_NAME[f] + ' (cheapest first)')))), tb));
+  } else if (S.btab === 'pairs') {
+    const tb = el('tbody');
+    const rows = L.codes.filter(c => c.startsWith('arm') || c.startsWith('cor')).sort((a, b) => (L.units[b].ratio || 9) - (L.units[a].ratio || 9));
+    for (const c of rows) {
+      const u = L.units[c], o = MAIN_PAIR[c.slice(0, 3)], cp = u.counterpart[o], ov = (S.types.counterparts[c] || {})[o];
+      tb.append(el('tr', {}, el('td', {}, chip(c)), el('td', {}, cp ? chip(ov || cp[0]) : '-', ov ? el('span', { class: 'badge' }, 'override') : null),
+        el('td', {}, cp ? fmt(cp[1], 2) : '-'), el('td', {}, u.ratio !== undefined ? fmt(u.ratio, 2) : '-'),
+        el('td', {}, u.mutual ? el('span', { class: 'badge green' }, 'mutual') : el('span', { class: 'badge red' }, 'one-way')),
+        el('td', {}, u.special ? el('span', { class: 'badge red' }, 'model: special') : ''), el('td', {}, S.types.special[c] ? el('span', { class: 'badge red' }, 'special') : '')));
+    }
+    box.append(el('table', {}, el('thead', {}, el('tr', {}, ['unit', 'counterpart', 'distance', 'ratio', '', 'live model', 'curated'].map(h => el('th', {}, h)))), tb));
+  } else {
+    box.append(el('div', { class: 'help' },
+      el('p', {}, 'Each dot is a unit. Units are compared only inside their group (tier + domain). ', el('b', {}, 'Type'), ' = a faction-neutral bucket a bot can order by: ',
+        el('code', {}, '{ "t1_light_raiders", 3 }'), ' builds whichever member the lab can make, for the bot’s faction (bar_framework/unit_types.lua).'),
+      el('p', {}, el('b', {}, 'Counterpart'), ' = the nearest unit of the other faction (KNN on the weighted features). ', el('b', {}, 'Special'),
+        ' = the counterpart does not pick this unit back, or is far (ratio = distance / the group’s median distance > special_ratio): no direct equivalent, so a bot skips it.'),
+      el('p', {}, el('b', {}, 'Tune'), ' (right): weight sliders re-run KNN and k-means at once (colour: live cluster, map: live PCA). “Adopt live clusters” turns them into the group’s types, keeping names that overlap.'),
+      el('p', {}, el('b', {}, 'Save'), ': “Save types.json” → put it in ', el('code', {}, 'knowledge/unit_types/'), ', then ', el('code', {}, 'python unit_types.py export'),
+        ' (writes bar_framework/unit_types_data.lua) and ', el('code', {}, 'python unit_types_index.py'), '. Weights: “Save weights.json” → same folder, then ', el('code', {}, 'python unit_types.py fit'), '. Edits autosave in this browser.')));
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------- right: unit card / tune
+function renderRight() {
+  const tabs = $('rtabs'); tabs.innerHTML = '';
+  for (const [v, l] of [['unit', 'Unit'], ['tune', 'Tune weights']]) tabs.append(el('button', { class: S.rtab === v ? 'on' : '', onclick: () => { S.rtab = v; renderRight(); } }, l));
+  const box = $('rtab'); box.innerHTML = '';
+  if (S.rtab === 'tune') return renderTune(box);
+  const c = S.sel; if (!c || !U[c]) { box.append(el('p', { class: 'dim' }, 'Click a unit.')); return; }
+  const u = U[c], L = LIVE[u.group], lu = L.units[c];
+  box.append(el('div', { class: 'card-h' }, pic(c), el('div', {}, el('div', { class: 'nm' }, u.name || c), el('div', { class: 'dim' }, c, ' · ', FAC_NAME[u.faction], ' · ', GROUP_NAME[u.group]), el('div', { class: 'dim' }, u.desc || ''))));
+  const st = [['metal', fmt(u.metalcost)], ['energy', fmt(u.energycost)], ['build time', fmt(u.buildtime)], ['health', fmt(u.health)], ['speed', fmt(u.speed, 1)], ['turn rate', fmt(u.turnrate)],
+  ['dps ground', fmt(u.dps_ground)], ['dps air', fmt(u.dps_air)], ['range', fmt(u.max_range)], ['aoe', fmt(u.max_aoe)], ['sight', fmt(u.sightdistance)], ['radar', fmt(u.radardistance)],
+  ['build power', fmt(u.buildpower)], ['transport', fmt(u.transportcapacity)], ['chassis', u.family], ['BAR tag', u.unitgroup || '-']];
+  box.append(el('div', { class: 'stats' }, st.flat().map(x => el('span', {}, x))));
+  if (u.flags && u.flags.length) box.append(el('div', {}, u.flags.map(f => el('span', { class: 'badge', style: { marginRight: '3px' } }, f))));
+  // type + special
+  const sel = el('select', { onchange: e => moveTo(c, e.target.value) }, groupTypes(u.group).map(t => el('option', { value: t.id, selected: TYPE_OF[c] && TYPE_OF[c].id === t.id }, t.name)), el('option', { value: '__new' }, '+ new type...'));
+  if (!TYPE_OF[c]) sel.prepend(el('option', { selected: true, value: '' }, '(untyped)'));
+  const spec = S.types.special[c];
+  box.append(el('div', { class: 'sec' }, el('h4', {}, 'Type'), sel,
+    el('div', { style: { marginTop: '6px' } }, el('label', {}, el('input', { type: 'checkbox', checked: !!spec, onchange: e => { if (e.target.checked) S.types.special[c] = prompt('Why is it special (no direct equivalent)?', lu.mutual ? 'far counterpart' : 'counterpart is not mutual') || 'special'; else delete S.types.special[c]; persist(); render(); } }),
+      ' special (no direct equivalent: skip)'), spec ? el('div', { class: 'why' }, spec) : null,
+      el('div', { class: 'why' }, 'live model: ', lu.special ? el('b', { class: 'down' }, 'special') : 'has a counterpart', lu.ratio !== undefined ? ` (ratio ${fmt(lu.ratio, 2)}, ${lu.mutual ? 'mutual' : 'one-way'})` : ''))));
+  // counterparts
+  const cps = el('div', { class: 'sec' }, el('h4', {}, 'Counterparts (nearest per faction)'));
+  for (const [f, [cc, d, why]] of Object.entries(lu.counterpart)) {
+    const ov = (S.types.counterparts[c] || {})[f];
+    cps.append(nbRow(ov || cc, d, why, FAC_NAME[f] + (ov ? ' (override)' : '')));
+  }
+  const o = MAIN_PAIR[u.faction];
+  if (o) {
+    const opts = L.codes.filter(x => x.startsWith(o));
+    cps.append(el('div', { class: 'dim', style: { marginTop: '4px' } }, 'override ', FAC_NAME[o], ': ', el('select', { onchange: e => { S.types.counterparts[c] = S.types.counterparts[c] || {}; if (e.target.value) S.types.counterparts[c][o] = e.target.value; else delete S.types.counterparts[c][o]; persist(); render(); } },
+      el('option', { value: '' }, '(model)'), opts.map(x => el('option', { value: x, selected: (S.types.counterparts[c] || {})[o] === x }, uname(x) + ' (' + x + ')')))));
+  }
+  box.append(cps);
+  box.append(el('div', { class: 'sec' }, el('h4', {}, 'Nearest neighbours (any faction)'), lu.neighbors.map(([n, d, why]) => nbRow(n, d, why))));
+  box.append(el('div', { class: 'why', style: { marginTop: '8px' } }, 'Differences: weighted z-score of the other unit minus this one; ', el('span', { class: 'up' }, '+'), ' = the other has more.'));
+}
+function nbRow(n, d, why, label) {
+  return el('div', { class: 'nb', onclick: () => select(n) }, el('span', { class: 'd' }, fmt(d, 2)), chip(n), label ? el('span', { class: 'dim' }, label) : null,
+    el('span', { class: 'why' }, why.map(([f, v]) => el('span', {}, ' ', el('b', {}, f), el('span', { class: v > 0 ? 'up' : 'down' }, (v > 0 ? '+' : '') + fmt(v, 1))))));
+}
+function moveTo(c, tid) {
+  if (tid === '__new') { const name = prompt('New type name', GROUP_NAME[U[c].group] + ' '); if (!name) return render(); tid = slug(name); S.types.types.push({ id: tid, name, group: U[c].group, members: [] }); }
+  for (const t of S.types.types) t.members = t.members.filter(x => x !== c);
+  const t = S.types.types.find(t => t.id === tid); if (t) t.members.push(c);
+  persist(); render();
+}
+function renderTune(box) {
+  const L = LIVE[S.group];
+  box.append(el('div', { class: 'help' }, 'Changes re-run KNN, counterparts and k-means for ', el('b', {}, GROUP_NAME[S.group]), ' live. Colour by “live cluster” and map “live PCA” to see the clusters move.'));
+  box.append(el('div', { class: 'sec' }, el('h4', {}, 'Clusters'),
+    el('div', {}, 'k: ', el('input', { type: 'number', min: 2, max: 20, value: S.k[S.group] || '', placeholder: 'auto', style: { width: '60px' }, onchange: e => { S.k[S.group] = +e.target.value || undefined; persist(); recompute(); } }),
+      ` → k=${L.k}, silhouette ${fmt(L.sil, 3)}`),
+    el('div', { class: 'dim' }, L.sils.map(([k, s]) => `k${k}: ${s.toFixed(2)}`).join('  ')),
+    el('div', { style: { marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+      el('button', { onclick: adoptLive }, 'Adopt live clusters as types'),
+      el('button', { onclick: () => dl('weights.json', JSON.stringify({ ...S.weights, k: S.k }, null, 1)) }, 'Save weights.json'),
+      el('button', { onclick: () => { S.weights = clone(D.weights); S.k = clone(D.weights.k || {}); persist(); for (const g in LIVE) delete LIVE[g]; compute(S.group); render(); } }, 'Reset to fitted'),
+      el('button', { onclick: () => { S.weights = clone(D.defaultWeights); S.k = clone(D.defaultWeights.k || {}); persist(); for (const g in LIVE) delete LIVE[g]; compute(S.group); render(); } }, 'Reset to defaults'))));
+  box.append(el('div', { class: 'sec' }, el('h4', {}, 'Special'), slider('special ratio', S.weights.special_ratio, 0, 1.5, .02, v => { S.weights.special_ratio = v; })));
+  const sec = el('div', { class: 'sec' }, el('h4', {}, 'Feature weights (group × feature)'));
+  for (const g of FGROUPS) {
+    sec.append(slider(g, S.weights.groups[g] ?? 1, 0, 4, .1, v => { S.weights.groups[g] = v; }));
+    const det = el('details', {}, el('summary', {}, 'features in ' + g));
+    for (const f of D.features.filter(f => f.group === g)) det.append(slider(f.name, S.weights.features[f.name] ?? 1, 0, 4, .1, v => { S.weights.features[f.name] = v; }, true));
+    sec.append(det);
+  }
+  box.append(sec);
+}
+function slider(label, val, lo, hi, step, set, sub) {
+  const out = el('span', { class: 'dim' }, (+val).toFixed(2));
+  return el('div', { class: 'wrow' + (sub ? ' f' : '') }, el('label', {}, label),
+    el('input', { type: 'range', min: lo, max: hi, step, value: val, oninput: e => { out.textContent = (+e.target.value).toFixed(2); set(+e.target.value); persist(); for (const g in LIVE) if (g !== S.group) delete LIVE[g]; recompute(S.group, 250); } }), out);
+}
+function adoptLive() {
+  const L = LIVE[S.group]; const old = groupTypes(S.group);
+  if (!confirm(`Replace the ${old.length} ${GROUP_NAME[S.group]} types with the ${L.k} live clusters? Names carry over where members overlap.`)) return;
+  const fresh = [];
+  for (let j = 0; j < L.k; j++) {
+    const mem = L.codes.filter((c, i) => L.lab[i] === j); if (!mem.length) continue;
+    let best = null, bj = 0; for (const t of old) { const a = new Set(t.members), inter = mem.filter(x => a.has(x)).length, j2 = inter / (new Set([...mem, ...t.members]).size); if (j2 > bj) { bj = j2; best = t; } }
+    const name = best && bj >= .34 && !fresh.some(f => f.name === best.name) ? best.name : `${GROUP_NAME[S.group]} cluster ${j + 1}`;
+    fresh.push({ name, group: S.group, members: mem });
+  }
+  S.types.types = S.types.types.filter(t => t.group !== S.group);
+  for (const f of fresh) S.types.types.push({ id: slug(f.name), ...f });
+  S.color = 'type'; persist(); render();
+}
+
+// ---------------------------------------------------------------------------------------------------------------- save / load
+$('bSave').onclick = () => {
+  const out = { version: 1, from: 'editor', saved: new Date().toISOString(), types: S.types.types, special: S.types.special, counterparts: S.types.counterparts };
+  dl('types.json', JSON.stringify(out, null, 1));
+};
+$('bLoad').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const t = JSON.parse(await f.text()); if (!t.types) throw new Error('no "types" in that file'); S.types = { special: {}, counterparts: {}, ...t, typesFromFile: true }; persist(); render(); }
+  catch (err) { alert('Could not load: ' + err.message); }
+  e.target.value = '';
+};
+
+// #unit=<code> (or #group=<id>) opens the page on that unit / group
+const HASH = new URLSearchParams(location.hash.slice(1));
+if (HASH.get('group') && D.groups[HASH.get('group')]) S.group = HASH.get('group');
+compute(S.group);
+if (HASH.get('unit') && U[HASH.get('unit')]) select(HASH.get('unit')); else render();
+</script>
+</body>
+</html>
