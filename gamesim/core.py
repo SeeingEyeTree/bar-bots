@@ -125,7 +125,7 @@ class Defs:
             wf[WI["SALVO"]] = d.get("salvoSize", 1)
             wf[WI["SALVO_DELAY"]] = d.get("salvoDelay", 0) * 30
             wf[WI["PROJ"]] = d.get("projectiles", 1)
-            wf[WI["AOE"]] = d.get("damageAreaOfEffect", 0) / 2.0
+            wf[WI["AOE"]] = d.get("damageAreaOfEffect", 0)         # already a radius: the engine halves areaOfEffect (spy EMP: 180, the engine test)
             wf[WI["EDGE"]] = d.get("edgeEffectiveness", 0)
             wf[WI["SPEED"]] = d.get("projectilespeed", 10)
             wf[WI["START_SPEED"]] = d.get("startvelocity", 0)
@@ -150,8 +150,28 @@ class Defs:
             info["hurts_ground"] |= can_ground
         uf[UI["NWEAP"]] = len(ws)
         info["armed"] = bool(ws)
+        # death (0) and self-destruct (1) explosions: radius, edge, paralyzer, paralyzeTime + damage per armour class
+        ex = []
+        for key in ("deathExplosionDef", "selfDExplosionDef"):
+            e = u.get(key) or {}
+            dm = e.get("damages", {})
+            dmg = [0.0] * NARM
+            for idx, an in self.armor.items():
+                if idx < NARM:
+                    dmg[idx] = float(dm.get(an, dm.get("default", 0)))
+            ex.append(([e.get("damageAreaOfEffect", 0), e.get("edgeEffectiveness", 0), 1.0 if e.get("paralyzer") else 0.0,
+                        float(dm.get("paralyzeDamageTime", 0))], dmg))
+        info["ex"] = ex
         self._cache[name] = (uf, ws, info)
         return self._cache[name]
+
+    def table(self):
+        """Every def as plain lists for the Lua game runner: {name: {"id", "u", "w": [[wf, dmg]], "ex": [[p, dmg], [p, dmg]]}}."""
+        out = {}
+        for name in self.names:
+            uf, ws, info = self.arrays(name)
+            out[name] = {"id": self.id[name], "u": uf, "w": [[wf, dmg] for wf, dmg in ws], "ex": [[p, d] for p, d in info["ex"]]}
+        return out
 
     def info(self, name):
         return self.arrays(name)[2]
@@ -173,7 +193,7 @@ def lib():
                "gs_def_unit": ([I, P], None), "gs_def_weapon": ([I, I, P, P], None),
                "gs_spawn": ([I, I, F, F, F], I), "gs_order": ([I, I, F, F, I], None), "gs_states": ([I, I, I], None),
                "gs_kill": ([I], None), "gs_unit": ([I, P], None), "gs_count": ([], I), "gs_frame": ([], I),
-               "gs_team_dealt": ([I], F), "gs_team_stat": ([I, I], F), "gs_deaths": ([IP, IP, I], I), "gs_step": ([I], None)}
+               "gs_team_dealt": ([I], F), "gs_team_stat": ([I, I], F), "gs_def_explosion": ([I, I, P, P], None), "gs_deaths": ([IP, IP, I], I), "gs_step": ([I], None)}
         for name, (args, res) in sig.items():
             f = getattr(_LIB, name)
             f.argtypes, f.restype = args, res
@@ -204,6 +224,8 @@ class Sim:
         self.L.gs_def_unit(i, farr(uf))
         for k, (wf, dmg) in enumerate(ws):
             self.L.gs_def_weapon(i, k, farr(wf), farr(dmg))
+        for k, (p, dmg) in enumerate(self.defs.arrays(name)[2]["ex"]):
+            self.L.gs_def_explosion(i, k, farr(p), farr(dmg))
         self.loaded.add(name)
 
     def spawn(self, name, team, x, z, heading=0.0):

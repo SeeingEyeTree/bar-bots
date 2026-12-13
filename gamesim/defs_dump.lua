@@ -56,7 +56,8 @@ local UNIT_KEYS = { "name", "id", "health", "speed", "turnRate", "maxAcc", "maxD
     "armorType", "xsize", "zsize", "upright", "canCloak", "stealth", "selfDExplosion", "deathExplosion",
     "maxWeaponRange", "canSubmerge", "minWaterDepth", "maxWaterDepth", "canAttack", "isTransport",
     "transportCapacity", "idleAutoHeal", "autoHeal", "repairable", "capturable", "wreckName", "corpse",
-    "techLevel", "maxSlope", "humanName" }
+    "techLevel", "maxSlope", "humanName", "mass", "transportSize", "transportMass", "minTransportSize", "cantBeTransported",
+    "loadingRadius", "unloadSpread", "isFirePlatform", "canSelfD", "selfDCountdown", "stealth", "sonarStealth" }
 
 local WEAPON_KEYS = { "name", "id", "type", "range", "reload", "salvoSize", "salvoDelay", "projectiles",
     "edgeEffectiveness", "projectilespeed", "startvelocity", "weaponacceleration", "accuracy",
@@ -84,6 +85,19 @@ function widget:GameFrame()
             -- the wreck it leaves (metal for reclaim / resurrect)
             local fd = (FeatureDefNames or {})[ud.corpse or ud.wreckName or ""]
             if fd then u.wreck = Pick(fd, { "name", "metal", "energy", "maxHealth", "reclaimTime", "resurrectable" }) end
+            -- death / self-destruct explosions (spy EMP bombs, commander blasts)
+            for _, key in ipairs({ "deathExplosion", "selfDExplosion" }) do
+                local wd = ud[key] and (WeaponDefNames or {})[string.lower(ud[key])]
+                if wd then
+                    local e = Pick(wd, { "name", "damageAreaOfEffect", "edgeEffectiveness", "paralyzer" })
+                    local dmg = {}
+                    for k, v in pairs(wd.damages or {}) do
+                        if type(k) == "number" then dmg[armor[k] or tostring(k)] = v elseif type(v) ~= "function" then dmg[k] = v end
+                    end
+                    e.damages = dmg
+                    u[key .. "Def"] = e
+                end
+            end
             u.weapons = {}
             for wi, w in ipairs(ud.weapons or {}) do
                 local wd = WeaponDefs[w.weaponDef]

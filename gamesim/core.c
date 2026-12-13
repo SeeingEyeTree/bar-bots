@@ -22,6 +22,15 @@
  * friends that walk into a slow shot's path while it flies.  Tracking missiles
  * land on the target.  Bombs fall from the plane's position along its velocity.
  *
+ * Game mode (game_sim.py run): ecosim/world.lua owns the economy, builders, buildings, factories and transports; this core
+ * owns combat.  Every unit has a slot here.  Flags: HIDDEN (carried in a transport: not in the grid), INERT (an unfinished
+ * frame: can be shot, does not move or fire), EXT (moved by world.lua -- builders, transports -- gs_place sets its position
+ * and velocity).  Per team LOS (sightDistance), air LOS (airSightDistance, for aircraft) and radar grids, updated every
+ * LOS_EVERY frames, give each unit's visibility to each team (engine bits: 1 LOS, 2 radar, 4 seen in LOS, 8 radar since)
+ * and enter / leave events.  Paralysis is the engine rule: stunned while paralyze damage > max hp; it decays by max hp /
+ * EMP_DECLINE per second and is capped at max hp x (1 + paralyzeTime / EMP_DECLINE).  Units explode when they die (their
+ * deathExplosion; selfDExplosion on a self-destruct; aircraft at ground level, where they crash).
+ *
  * Build: python gamesim/build.py   (MSVC cl on Windows, cc elsewhere)
  */
 #include <math.h>
@@ -34,7 +43,7 @@
 #define API __attribute__((visibility("default")))
 #endif
 
-#define MAXU 8192
+#define MAXU 32768
 #define MAXD 1024                 /* unit defs */
 #define MAXW 6                    /* weapons per unit */
 #define NARM 16                   /* armour classes */
@@ -52,12 +61,18 @@ enum { K_HITSCAN, K_BALLISTIC, K_MISSILE, K_STARBURST, K_BOMB, K_LASER, K_FLAME,
 enum { C_STOP, C_MOVE, C_FIGHT, C_ATTACK, C_PATROL };
 /* global knobs (gs_knob): calibration factors */
 enum { G_SPRAY, G_SPLASH, G_SPACING, G_SEP, G_AIR_TURN, G_GRAVITY, G_FF, G_STOP_FRAC, G_ENGAGE_PAD, G_LEAD_ERR, G_LINE, G_UNIT_H,
-       G_BLOCK, G_AIR_PASS, G_PATH_FF, G_MUZZLE, G_BEAM_SPREAD, G_SIDESTEP, G_N };
+       G_BLOCK, G_AIR_PASS, G_PATH_FF, G_MUZZLE, G_BEAM_SPREAD, G_SIDESTEP, G_EMP_DECLINE, G_LOS_EVERY, G_N };
+enum { F_HIDDEN = 1, F_INERT = 2, F_EXT = 4 };
+#define LOSC 64                   /* LOS cell, elmos */
+#define LGN 200                   /* LOS cells a side at most */
+#define MAXE 65536                /* queued events */
 
-typedef struct { float u[U_N]; float w[MAXW][W_N]; float dmg[MAXW][NARM]; } Def;
+typedef struct { float u[U_N]; float w[MAXW][W_N]; float dmg[MAXW][NARM]; float ex[2][4]; float exdmg[2][NARM]; } Def;
+/* ex[0] death explosion, ex[1] self-destruct: radius, edge, paralyzer, paralyzeTime */
 
 static Def defs[MAXD];
-static const float knob0[G_N] = {1.0f, 1.0f, 1.0f, 0.2f, 0.04f, 0.144f, 1.0f, 0.92f, 400.0f, 1.0f, 1.0f, 1.2f, 1.0f, 1.0f, 1.0f, 0.8f, 0.0f, 0.3f};
+static const float knob0[G_N] = {1.0f, 1.0f, 1.0f, 0.2f, 0.04f, 0.144f, 1.0f, 0.92f, 400.0f, 1.0f, 1.0f, 1.2f, 1.0f, 1.0f, 1.0f, 0.8f, 0.0f, 0.3f,
+                                 40.0f, 15.0f};
 static float knob[G_N];
 
 /* units: struct of arrays, by slot */
@@ -68,6 +83,17 @@ static int ufire[MAXU], umove[MAXU], ublock[MAXU], upass[MAXU];   /* upass: a pl
 static float urel[MAXU][MAXW], usalvot[MAXU][MAXW];
 static int usalvo[MAXU][MAXW], uwt[MAXU][MAXW], uprio[MAXU];
 static float udealt[MAXU];
+static int uflag[MAXU], uset[MAXU], ucause[MAXU];     /* flags; SET_TARGET slot; death cause 0 damage / 1 removed / 2 self-d */
+static uint8_t uvis[2][MAXU];                          /* visibility of each unit to team 0 / 1 (engine bits) */
+static uint8_t losg[2][3][LGN * LGN];                  /* per team: LOS, air LOS, radar */
+static int lgn = 192;
+/* events since the last gs_events call: kind (1 damage, 2 entered LOS, 3 left LOS, 4 entered radar, 5 left radar), a, b, value */
+typedef struct { int kind, a, b, team; float v; } Ev;
+static Ev evq[MAXE];
+static int n_ev;
+static void push_ev(int kind, int a, int b, int team, float v) {
+    if (n_ev < MAXE) { Ev *e = &evq[n_ev++]; e->kind = kind; e->a = a; e->b = b; e->team = team; e->v = v; }
+}
 static int n_units, frame_no;
 static int mapw = 12288, maph = 12288, gn = 96;
 static int head[2][GMAX * GMAX];
@@ -90,7 +116,9 @@ API void gs_reset(uint32_t seed, int w, int h) {
     memcpy(knob, knob0, sizeof(knob));      /* every world starts from the default knobs (gs_knob after this) */
     mapw = w; maph = h;
     gn = (w > h ? w : h) / CELL + 1; if (gn > GMAX) gn = GMAX;
-    n_units = 0; frame_no = 0; np = 0; n_dead = 0;
+    n_units = 0; frame_no = 0; np = 0; n_dead = 0; n_ev = 0;
+    lgn = (w > h ? w : h) / LOSC + 1; if (lgn > LGN) lgn = LGN;
+    memset(losg, 0, sizeof(losg));
     team_dealt[0] = team_dealt[1] = 0;
     memset(team_stat, 0, sizeof(team_stat));
 }
@@ -98,6 +126,12 @@ API float gs_team_stat(int t, int k) { return (t >= 0 && t < 2 && k >= 0 && k < 
 API void gs_knob(int k, float v) { if (k >= 0 && k < G_N) knob[k] = v; }
 API float gs_get_knob(int k) { return (k >= 0 && k < G_N) ? knob[k] : 0; }
 API void gs_def_unit(int id, const float *u) { if (id >= 0 && id < MAXD) memcpy(defs[id].u, u, sizeof(float) * U_N); }
+/* which 0 death explosion, 1 self-destruct: p = radius, edge, paralyzer, paralyzeTime */
+API void gs_def_explosion(int id, int which, const float *p, const float *dmg) {
+    if (id < 0 || id >= MAXD || which < 0 || which > 1) return;
+    memcpy(defs[id].ex[which], p, sizeof(float) * 4);
+    memcpy(defs[id].exdmg[which], dmg, sizeof(float) * NARM);
+}
 API void gs_def_weapon(int id, int slot, const float *w, const float *dmg) {
     if (id < 0 || id >= MAXD || slot < 0 || slot >= MAXW) return;
     memcpy(defs[id].w[slot], w, sizeof(float) * W_N);
@@ -113,6 +147,7 @@ API int gs_spawn(int def, int team, float x, float z, float heading) {
     udef[i] = def; uteam[i] = team; ualive[i] = 1; ucmd[i] = C_STOP; ucmdtgt[i] = -1; ueng[i] = -1; ukiller[i] = -1;
     ucx[i] = x; ucz[i] = z; ucx2[i] = x; ucz2[i] = z;
     ufire[i] = 2; umove[i] = 1; uprio[i] = i % 3; udealt[i] = 0; ublock[i] = 0; upass[i] = 0;
+    uflag[i] = 0; uset[i] = -1; ucause[i] = 0; uvis[0][i] = uvis[1][i] = 0;
     for (int k = 0; k < MAXW; k++) { urel[i][k] = frand() * d->w[k][W_RELOAD]; usalvo[i][k] = 0; usalvot[i][k] = 0; uwt[i][k] = -1; }
     if (d->u[U_FLY] > 0) uspd[i] = d->u[U_SPEED];          /* planes are flying when given */
     return i;
@@ -129,6 +164,40 @@ API void gs_states(int i, int fire, int move) {
 }
 API void gs_kill(int i) { if (i >= 0 && i < n_units && ualive[i]) { uhp[i] = 0; } }
 API void gs_teleport(int i, float x, float z) { if (i >= 0 && i < n_units) { ux[i] = x; uz[i] = z; } }
+/* a unit moved by world.lua: position and velocity (elmos / frame, for the shooters' lead) */
+API void gs_place(int i, float x, float z, float vx, float vz) {
+    if (i < 0 || i >= n_units) return;
+    ux[i] = x; uz[i] = z; uvx[i] = vx; uvz[i] = vz;
+    float s = sqrtf(vx * vx + vz * vz);
+    uspd[i] = s;
+    if (s > 0.01f) uhead[i] = atan2f(vz, vx);
+}
+API void gs_flags(int i, int f) { if (i >= 0 && i < n_units) uflag[i] = f; }
+API void gs_set_hp(int i, float hp) { if (i >= 0 && i < n_units && ualive[i]) uhp[i] = hp; }
+API void gs_set_target(int i, int t) { if (i >= 0 && i < n_units) uset[i] = t; }
+API int gs_stunned(int i) { return (i >= 0 && i < n_units && ualive[i] && upara[i] > defs[udef[i]].u[U_HP]) ? 1 : 0; }
+API int gs_vis(int team, int i) { return (team >= 0 && team < 2 && i >= 0 && i < n_units) ? uvis[team][i] : 0; }
+/* LOS / radar at a point for a team: kind 0 LOS, 1 air LOS, 2 radar */
+API int gs_pos_vis(int team, int kind, float x, float z) {
+    if (team < 0 || team > 1 || kind < 0 || kind > 2) return 0;
+    int cx = (int)(x / LOSC), cz = (int)(z / LOSC);
+    if (cx < 0 || cz < 0 || cx >= lgn || cz >= lgn) return 0;
+    return losg[team][kind][cz * lgn + cx];
+}
+/* remove a unit without damage (reclaimed, built over, upgraded); selfd = 1 explodes it as a self-destruct */
+static void die_explode(int i, int which);
+API void gs_remove(int i, int selfd) {
+    if (i < 0 || i >= n_units || !ualive[i]) return;
+    ualive[i] = 0; ucause[i] = selfd ? 2 : 1;
+    if (selfd) die_explode(i, 1);
+}
+API int gs_events(int *kind, int *a, int *b, int *team, float *v, int max) {
+    int n = n_ev < max ? n_ev : max;
+    for (int k = 0; k < n; k++) { kind[k] = evq[k].kind; a[k] = evq[k].a; b[k] = evq[k].b; team[k] = evq[k].team; v[k] = evq[k].v; }
+    if (n < n_ev) memmove(evq, evq + n, sizeof(Ev) * (n_ev - n));
+    n_ev -= n;
+    return n;
+}
 
 /* out: x, z, vx, vz, hp, maxhp, alive, team, def, para, heading, cmd, engage target, dealt */
 API void gs_unit(int i, float *o) {
@@ -154,7 +223,7 @@ static int cellx(float x) { int c = (int)(x / CELL); return c < 0 ? 0 : c >= gn 
 static void rebuild_grid(void) {
     for (int t = 0; t < 2; t++) for (int c = 0; c < gn * gn; c++) head[t][c] = -1;
     for (int i = n_units - 1; i >= 0; i--)
-        if (ualive[i]) { int c = cellx(uz[i]) * gn + cellx(ux[i]); unext[i] = head[uteam[i] & 1][c]; head[uteam[i] & 1][c] = i; }
+        if (ualive[i] && !(uflag[i] & F_HIDDEN)) { int c = cellx(uz[i]) * gn + cellx(ux[i]); unext[i] = head[uteam[i] & 1][c]; head[uteam[i] & 1][c] = i; }
 }
 static int is_air(int i) { return defs[udef[i]].u[U_FLY] > 0; }
 static float alt(int i) { return is_air(i) ? defs[udef[i]].u[U_ALT] : 0; }
@@ -254,7 +323,8 @@ static void steer(int i, float gx, float gz, float want_speed) {
 
 static void move_unit(int i) {
     Def *d = &defs[udef[i]];
-    if (d->u[U_STATIC] > 0 || d->u[U_SPEED] <= 0) { uvx[i] = uvz[i] = 0; return; }
+    if (uflag[i] & (F_EXT | F_HIDDEN)) return;                 /* world.lua moves it (gs_place) */
+    if (d->u[U_STATIC] > 0 || d->u[U_SPEED] <= 0 || (uflag[i] & F_INERT)) { uvx[i] = uvz[i] = 0; return; }
     float maxs = d->u[U_SPEED];
     if (upara[i] > d->u[U_HP]) { maxs = 0; if (d->u[U_FLY] > 0 && d->u[U_HOVER] <= 0) maxs = d->u[U_SPEED]; }
     int e = ueng[i];
@@ -300,7 +370,7 @@ static void separate(void) {
     float k = knob[G_SEP], sp = knob[G_SPACING];
     if (k <= 0) return;
     for (int i = 0; i < n_units; i++) {
-        if (!ualive[i] || is_air(i)) continue;
+        if (!ualive[i] || is_air(i) || (uflag[i] & (F_EXT | F_HIDDEN | F_INERT))) continue;
         Def *di = &defs[udef[i]];
         if (di->u[U_STATIC] > 0) continue;
         float ri = di->u[U_RADIUS] * sp;
@@ -318,7 +388,7 @@ static void separate(void) {
                         if (d2 >= rr * rr) continue;
                         float d = sqrtf(d2);
                         if (d < 0.01f) { dx = (float)((i * 7 + j * 3) % 11) - 5.0f; dz = (float)((i * 5 + j * 7) % 11) - 5.0f; d = sqrtf(dx * dx + dz * dz) + 0.01f; }
-                        float push = (rr - d) * k * (dj->u[U_STATIC] > 0 ? 1.0f : 0.5f);
+                        float push = (rr - d) * k * ((dj->u[U_STATIC] > 0 || (uflag[j] & (F_EXT | F_INERT))) ? 1.0f : 0.5f);
                         ux[i] += dx / d * push; uz[i] += dz / d * push;
                     }
                 }
@@ -327,13 +397,17 @@ static void separate(void) {
 }
 
 /* ---- damage -------------------------------------------------------------------------------------------------------- */
+static int g_events = 0;              /* gs_game_mode: queue damage events */
 static void hurt(int j, int owner, float dmg, int para, float para_time) {
     if (!ualive[j] || dmg <= 0) return;
     float mhp = defs[udef[j]].u[U_HP];
+    if (g_events) push_ev(1, j, owner, para, dmg);
     if (para) {
+        /* the engine: stunned while paralyze damage > max hp; capped so one hit stuns for at most paralyzeTime */
         upara[j] += dmg;
-        float cap = mhp * (1.0f + para_time / 10.0f);
-        if (upara[j] > cap) upara[j] = cap;
+        float cap = mhp * (1.0f + para_time / knob[G_EMP_DECLINE]);
+        if (upara[j] > cap && cap > upara[j] - dmg) upara[j] = cap;
+        else if (upara[j] > cap) upara[j] -= dmg;
         return;
     }
     float d = dmg < uhp[j] ? dmg : uhp[j];
@@ -343,15 +417,20 @@ static void hurt(int j, int owner, float dmg, int para, float para_time) {
 }
 
 static float g_scale = 1.0f;          /* damage share of this impact (a beam's frames) */
+static void explode_at(float x, float z, int air, float rad, float edge, const float *dm, int para, float para_time,
+                       int owner, int team, int direct);
 static void explode(float x, float z, int air, int def, int wi, int owner, int team, int direct) {
-    const float *w = defs[def].w[wi], *dm = defs[def].dmg[wi];
-    float rad = w[W_AOE], edge = w[W_EDGE];
-    int para = w[W_PARA] > 0;
+    const float *w = defs[def].w[wi];
+    explode_at(x, z, air, w[W_AOE], w[W_EDGE], defs[def].dmg[wi], w[W_PARA] > 0, w[W_PARA_TIME], owner, team, direct);
+}
+static void explode_at(float x, float z, int air, float rad, float edge, const float *dm, int para, float para_time,
+                       int owner, int team, int direct) {
+    float w_para_time = para_time;
     float reach = rad + 64.0f;
     int c0x = cellx(x - reach), c1x = cellx(x + reach), c0z = cellx(z - reach), c1z = cellx(z + reach);
     int hitDirect = 0;
     if (direct >= 0 && ualive[direct]) {          /* tracking missile / laser on target: the target takes the full hit */
-        hurt(direct, owner, dm[(int)defs[udef[direct]].u[U_ARMOR] & (NARM - 1)] * g_scale, para, w[W_PARA_TIME]);
+        hurt(direct, owner, dm[(int)defs[udef[direct]].u[U_ARMOR] & (NARM - 1)] * g_scale, para, w_para_time);
         hitDirect = 1;
     }
     if (rad <= 0 && hitDirect) return;
@@ -370,7 +449,7 @@ static void explode(float x, float z, int air, int def, int wi, int owner, int t
                     else if (dd < rad) { mod = (rad - dd) / (rad - dd * edge); mod *= knob[G_SPLASH]; }
                     else continue;
                     if (t == (team & 1)) mod *= knob[G_FF];
-                    hurt(j, owner, dm[(int)defs[udef[j]].u[U_ARMOR] & (NARM - 1)] * mod * g_scale, para, w[W_PARA_TIME]);
+                    hurt(j, owner, dm[(int)defs[udef[j]].u[U_ARMOR] & (NARM - 1)] * mod * g_scale, para, w_para_time);
                 }
     }
 }
@@ -433,6 +512,18 @@ static float shot_apex(int i, const float *w, int j) {
     float th = 0.5f * asinf(sn);
     if (w[W_HIGH] == 1) th = PI / 2 - th;
     return dd * tanf(th) / 4.0f;
+}
+
+/* a unit's death (which 0) or self-destruct (1) explosion: aircraft blow up where they crash, on the ground */
+static void die_explode(int i, int which) {
+    const float *e = defs[udef[i]].ex[which];
+    if (e[0] <= 0) return;
+    float x = ux[i], z = uz[i];
+    if (is_air(i)) { x += uvx[i] * 20.0f; z += uvz[i] * 20.0f; }
+    int was = ualive[i];
+    ualive[i] = 0;                         /* does not hit itself */
+    explode_at(x, z, 0, e[0], e[1], defs[udef[i]].exdmg[which], e[2] > 0, e[3], ukiller[i] >= 0 ? -1 : -1, uteam[i], -1);
+    ualive[i] = was;
 }
 
 /* ---- weapons ------------------------------------------------------------------------------------------------------- */
@@ -539,7 +630,7 @@ static void fire_shot(int i, int k, int j) {
 
 static void weapons(int i) {
     Def *d = &defs[udef[i]];
-    if (upara[i] > d->u[U_HP]) return;
+    if (upara[i] > d->u[U_HP] || (uflag[i] & (F_HIDDEN | F_INERT))) return;
     int nw = (int)d->u[U_NWEAP];
     for (int k = 0; k < nw; k++) {
         const float *w = d->w[k];
@@ -557,8 +648,9 @@ static void weapons(int i) {
         float r2 = w[W_RANGE] * w[W_RANGE];
         int j = uwt[i][k];
         /* the commanded / engaged target first, then keep the current one, else search (every 3rd frame) */
-        int e = ueng[i];
-        if (e >= 0 && ualive[e] && weapon_ok(w, e) && wdist2(i, w, e) <= r2) j = e;
+        int e = ueng[i], st = uset[i];
+        if (st >= 0 && ualive[st] && !(uflag[st] & F_HIDDEN) && weapon_ok(w, st) && wdist2(i, w, st) <= r2) j = st;
+        else if (e >= 0 && ualive[e] && !(uflag[e] & F_HIDDEN) && weapon_ok(w, e) && wdist2(i, w, e) <= r2) j = e;
         else if (!(j >= 0 && ualive[j] && weapon_ok(w, j) && wdist2(i, w, j) <= r2 && !is_bad(w, j))) {
             if ((frame_no + uprio[i]) % 3 != 0) continue;
             j = nearest_enemy(i, w[W_RANGE], w);
@@ -610,6 +702,55 @@ static void land_projectiles(void) {
     np = k;
 }
 
+/* ---- line of sight -------------------------------------------------------------------------------------------------- */
+static void stamp(uint8_t *g, float x, float z, float r) {
+    if (r <= 0) return;
+    int c0x = (int)((x - r) / LOSC), c1x = (int)((x + r) / LOSC), c0z = (int)((z - r) / LOSC), c1z = (int)((z + r) / LOSC);
+    if (c0x < 0) c0x = 0; if (c0z < 0) c0z = 0; if (c1x >= lgn) c1x = lgn - 1; if (c1z >= lgn) c1z = lgn - 1;
+    float r2 = r * r;
+    for (int cz = c0z; cz <= c1z; cz++) {
+        float dz = (cz + 0.5f) * LOSC - z;
+        for (int cx = c0x; cx <= c1x; cx++) {
+            float dx = (cx + 0.5f) * LOSC - x;
+            if (dx * dx + dz * dz <= r2) g[cz * lgn + cx] = 1;
+        }
+    }
+}
+static void update_los(void) {
+    memset(losg, 0, sizeof(losg));
+    for (int i = 0; i < n_units; i++) {
+        if (!ualive[i] || (uflag[i] & (F_HIDDEN | F_INERT))) continue;
+        const float *u = defs[udef[i]].u;
+        int t = uteam[i] & 1;
+        stamp(losg[t][0], ux[i], uz[i], u[U_SIGHT]);
+        stamp(losg[t][1], ux[i], uz[i], u[U_AIRSIGHT] > u[U_SIGHT] ? u[U_AIRSIGHT] : u[U_SIGHT]);
+        stamp(losg[t][2], ux[i], uz[i], u[U_RADAR]);
+    }
+    for (int i = 0; i < n_units; i++) {
+        if (!ualive[i]) continue;
+        int cx = (int)(ux[i] / LOSC), cz = (int)(uz[i] / LOSC);
+        if (cx < 0) cx = 0; if (cz < 0) cz = 0; if (cx >= lgn) cx = lgn - 1; if (cz >= lgn) cz = lgn - 1;
+        int c = cz * lgn + cx, air = is_air(i);
+        for (int t = 0; t < 2; t++) {
+            uint8_t old = uvis[t][i], nv;
+            if ((uteam[i] & 1) == t) nv = 15;
+            else if (uflag[i] & F_HIDDEN) nv = 0;
+            else {
+                int los = losg[t][air ? 1 : 0][c], rad = losg[t][2][c];
+                nv = (uint8_t)((los ? 1 : 0) | (rad ? 2 : 0));
+                /* the engine's typed-blip rule: seen in LOS (4) and on radar ever since (8) */
+                if (los) nv |= 12;
+                else if (rad && (old & 12) == 12) nv |= 12;
+                if ((old & 1) != (nv & 1)) push_ev((nv & 1) ? 2 : 3, i, -1, t, 0);
+                if ((old & 2) != (nv & 2)) push_ev((nv & 2) ? 4 : 5, i, -1, t, 0);
+            }
+            uvis[t][i] = nv;
+        }
+    }
+}
+
+API void gs_game_mode(int on) { g_events = on; }
+
 /* ---- one frame ----------------------------------------------------------------------------------------------------- */
 static void step1(void) {
     frame_no++;
@@ -631,13 +772,16 @@ static void step1(void) {
         if (!ualive[i]) continue;
         Def *d = &defs[udef[i]];
         if (upara[i] > 0) {
-            float pt = 1.0f;
-            for (int k = 0; k < (int)d->u[U_NWEAP]; k++) if (d->w[k][W_PARA_TIME] > pt) pt = d->w[k][W_PARA_TIME];
-            upara[i] -= d->u[U_HP] / (10.0f * 30.0f);   /* paralysis wears off over ~10 s of max hp */
+            upara[i] -= d->u[U_HP] / (knob[G_EMP_DECLINE] * 30.0f);     /* the engine: max hp / EMP_DECLINE per second */
             if (upara[i] < 0) upara[i] = 0;
         }
-        if (uhp[i] <= 0) { ualive[i] = 0; if (n_dead < MAXU) dead_q[n_dead++] = i; }
+        if (uhp[i] <= 0) {
+            ualive[i] = 0; ucause[i] = 0;
+            if (n_dead < MAXU) dead_q[n_dead++] = i;
+            if (g_events) die_explode(i, 0);
+        }
     }
+    if (g_events && frame_no % (int)knob[G_LOS_EVERY] == 0) update_los();
 }
 
 API void gs_step(int frames) { for (int f = 0; f < frames; f++) step1(); }
