@@ -1,0 +1,609 @@
+/* gamesim/core.c -- game_sim's combat core: units, movement, weapons, damage (phase 1).
+ *
+ * Grown from proto.c: struct-of-arrays, per-team bucket grid, ring search, slot-order loops, one Park-Miller RNG, so a
+ * seed repeats exactly.  Defs come from gamesim/defs.json through gamesim/core.py (Python, ctypes) or gamesim/core.lua
+ * (LuaJIT FFI): unit and weapon defs are passed as float arrays, the layouts are the U_* / W_* enums below.
+ *
+ * Per frame: bucket grid -> engage targets (FIGHT / ATTACK, every 3rd frame per unit) -> steering + movement +
+ * separation -> weapons (reload, salvo, auto-target, fire) -> projectile arrivals (damage by armour class, splash with
+ * edge falloff, paralysis) -> deaths.
+ *
+ * Hit model: every shot aims at the target's position led by its velocity over the flight time, the lead scaled as the
+ * engine does: mix(predictSpeedMod, 1, predictBoost) with predictSpeedMod uniform in [0, 2] for a unit with no experience
+ * (CWeapon::GetLeadVec), so slow shells at a moving target miss by up to speed x flight time; plus a random error of distance x (sprayAngle + accuracy, or movingAccuracy while the shooter
+ * moves) inside a disc.  Hitscan weapons land the same frame; projectiles land at the aim point after their flight time,
+ * so a target that turns, stops or is pushed in between is missed by that much against its radius.  A shot that is not
+ * aimed at the sky collides with the first enemy along its path (the engine's projectile collision): flat shots (rockets,
+ * lasers, beams) anywhere on the line, arcing shells only where their height along the arc is below the unit's, so a
+ * shot into a blob rarely misses everything.  Friends are in the path too (PATH_FF): a shot from the back of a blob hits the
+ * friend in front of it, as in the real arena, where 40 Rockos lost 22 of their own to their rockets against aircraft-only AA.
+ * BLOCK (off) instead stops a unit firing through friends (an idealised avoidFriendly).  Tracking missiles
+ * land on the target.  Bombs fall from the plane's position along its velocity.
+ *
+ * Build: python gamesim/build.py   (MSVC cl on Windows, cc elsewhere)
+ */
+#include <math.h>
+#include <stdint.h>
+#include <string.h>
+
+#ifdef _WIN32
+#define API __declspec(dllexport)
+#else
+#define API __attribute__((visibility("default")))
+#endif
+
+#define MAXU 8192
+#define MAXD 1024                 /* unit defs */
+#define MAXW 6                    /* weapons per unit */
+#define NARM 16                   /* armour classes */
+#define CELL 128
+#define GMAX 128                  /* buckets a side at most (12288 / 128 = 96) */
+#define MAXP 131072               /* pending impacts */
+#define PI 3.14159265f
+
+enum { U_HP, U_SPEED, U_ACC, U_DEC, U_TURN, U_RADIUS, U_SIGHT, U_AIRSIGHT, U_RADAR, U_FLY, U_HOVER, U_ALT, U_ARMOR,
+       U_STATIC, U_NWEAP, U_COST, U_N };
+enum { W_RANGE, W_RELOAD, W_SALVO, W_SALVO_DELAY, W_PROJ, W_AOE, W_EDGE, W_SPEED, W_START_SPEED, W_ACCEL, W_KIND,
+       W_TRACKS, W_HIGH, W_SPRAY, W_ACC, W_MOVACC, W_CAN_AIR, W_CAN_GROUND, W_BAD_AIR, W_BAD_GROUND, W_PARA,
+       W_PARA_TIME, W_HEIGHTMOD, W_PREDICT_BOOST, W_N };
+enum { K_HITSCAN, K_BALLISTIC, K_MISSILE, K_STARBURST, K_BOMB, K_LASER, K_FLAME, K_NONE };
+enum { C_STOP, C_MOVE, C_FIGHT, C_ATTACK, C_PATROL };
+/* global knobs (gs_knob): calibration factors */
+enum { G_SPRAY, G_SPLASH, G_SPACING, G_SEP, G_AIR_TURN, G_GRAVITY, G_FF, G_STOP_FRAC, G_ENGAGE_PAD, G_LEAD_ERR, G_LINE, G_UNIT_H,
+       G_BLOCK, G_AIR_PASS, G_PATH_FF, G_N };
+
+typedef struct { float u[U_N]; float w[MAXW][W_N]; float dmg[MAXW][NARM]; } Def;
+
+static Def defs[MAXD];
+static float knob[G_N] = { 1.0f, 1.0f, 1.0f, 0.2f, 0.04f, 0.144f, 1.0f, 0.92f, 400.0f, 1.0f, 1.0f, 1.2f, 0.0f, 1.0f, 1.0f };
+
+/* units: struct of arrays, by slot */
+static float ux[MAXU], uz[MAXU], uvx[MAXU], uvz[MAXU], uhead[MAXU], uspd[MAXU], uhp[MAXU], upara[MAXU];
+static float ucx[MAXU], ucz[MAXU], ucx2[MAXU], ucz2[MAXU];   /* order point (patrol: second point) */
+static int udef[MAXU], uteam[MAXU], ualive[MAXU], ucmd[MAXU], ucmdtgt[MAXU], ueng[MAXU], unext[MAXU], ukiller[MAXU];
+static int ufire[MAXU], umove[MAXU], ublock[MAXU], upass[MAXU];   /* upass: a plane extending past its target */   /* ublock: frames left that a friend blocked this unit's shot */          /* fire state 0 hold / 1 return / 2 at will; move state 0 hold / 1 manoeuvre / 2 roam */
+static float urel[MAXU][MAXW], usalvot[MAXU][MAXW];
+static int usalvo[MAXU][MAXW], uwt[MAXU][MAXW], uprio[MAXU];
+static float udealt[MAXU];
+static int n_units, frame_no;
+static int mapw = 12288, maph = 12288, gn = 96;
+static int head[2][GMAX * GMAX];
+static uint32_t rng = 1;
+static float team_dealt[2];
+static float team_stat[2][8];             /* shots fired, blocked by a friend, landed on a unit (direct), landed on nothing, path hits */
+
+/* deaths since the last gs_deaths call */
+static int dead_q[MAXU], n_dead;
+
+/* pending impacts */
+typedef struct { int at, owner, team, def, wi, tgt, air, track; float x, z, x0, z0, apex; } Proj;
+static Proj proj[MAXP];
+static int np;
+
+static float frand(void) { rng = (uint32_t)(((uint64_t)rng * 48271u) % 2147483647u); return (float)rng / 2147483647.0f; }
+
+API void gs_reset(uint32_t seed, int w, int h) {
+    rng = seed ? seed : 1;
+    mapw = w; maph = h;
+    gn = (w > h ? w : h) / CELL + 1; if (gn > GMAX) gn = GMAX;
+    n_units = 0; frame_no = 0; np = 0; n_dead = 0;
+    team_dealt[0] = team_dealt[1] = 0;
+    memset(team_stat, 0, sizeof(team_stat));
+}
+API float gs_team_stat(int t, int k) { return (t >= 0 && t < 2 && k >= 0 && k < 8) ? team_stat[t][k] : 0; }
+API void gs_knob(int k, float v) { if (k >= 0 && k < G_N) knob[k] = v; }
+API float gs_get_knob(int k) { return (k >= 0 && k < G_N) ? knob[k] : 0; }
+API void gs_def_unit(int id, const float *u) { if (id >= 0 && id < MAXD) memcpy(defs[id].u, u, sizeof(float) * U_N); }
+API void gs_def_weapon(int id, int slot, const float *w, const float *dmg) {
+    if (id < 0 || id >= MAXD || slot < 0 || slot >= MAXW) return;
+    memcpy(defs[id].w[slot], w, sizeof(float) * W_N);
+    memcpy(defs[id].dmg[slot], dmg, sizeof(float) * NARM);
+}
+
+API int gs_spawn(int def, int team, float x, float z, float heading) {
+    if (n_units >= MAXU) return -1;
+    int i = n_units++;
+    Def *d = &defs[def];
+    ux[i] = x; uz[i] = z; uvx[i] = uvz[i] = 0; uhead[i] = heading; uspd[i] = 0;
+    uhp[i] = d->u[U_HP]; upara[i] = 0;
+    udef[i] = def; uteam[i] = team; ualive[i] = 1; ucmd[i] = C_STOP; ucmdtgt[i] = -1; ueng[i] = -1; ukiller[i] = -1;
+    ucx[i] = x; ucz[i] = z; ucx2[i] = x; ucz2[i] = z;
+    ufire[i] = 2; umove[i] = 1; uprio[i] = i % 3; udealt[i] = 0; ublock[i] = 0; upass[i] = 0;
+    for (int k = 0; k < MAXW; k++) { urel[i][k] = frand() * d->w[k][W_RELOAD]; usalvo[i][k] = 0; usalvot[i][k] = 0; uwt[i][k] = -1; }
+    if (d->u[U_FLY] > 0) uspd[i] = d->u[U_SPEED];          /* planes are flying when given */
+    return i;
+}
+API void gs_order(int i, int cmd, float x, float z, int tgt) {
+    if (i < 0 || i >= n_units || !ualive[i]) return;
+    if (cmd == C_PATROL) { ucx2[i] = ux[i]; ucz2[i] = uz[i]; }
+    ucmd[i] = cmd; ucx[i] = x; ucz[i] = z; ucmdtgt[i] = tgt; ueng[i] = -1;
+}
+API void gs_states(int i, int fire, int move) {
+    if (i < 0 || i >= n_units) return;
+    if (fire >= 0) ufire[i] = fire;
+    if (move >= 0) umove[i] = move;
+}
+API void gs_kill(int i) { if (i >= 0 && i < n_units && ualive[i]) { uhp[i] = 0; } }
+API void gs_teleport(int i, float x, float z) { if (i >= 0 && i < n_units) { ux[i] = x; uz[i] = z; } }
+
+/* out: x, z, vx, vz, hp, maxhp, alive, team, def, para, heading, cmd, engage target, dealt */
+API void gs_unit(int i, float *o) {
+    if (i < 0 || i >= n_units) { o[6] = 0; return; }
+    o[0] = ux[i]; o[1] = uz[i]; o[2] = uvx[i]; o[3] = uvz[i]; o[4] = uhp[i]; o[5] = defs[udef[i]].u[U_HP];
+    o[6] = (float)ualive[i]; o[7] = (float)uteam[i]; o[8] = (float)udef[i]; o[9] = upara[i]; o[10] = uhead[i];
+    o[11] = (float)ucmd[i]; o[12] = (float)ueng[i]; o[13] = udealt[i];
+}
+API int gs_count(void) { return n_units; }
+API int gs_frame(void) { return frame_no; }
+API float gs_team_dealt(int t) { return (t >= 0 && t < 2) ? team_dealt[t] : 0; }
+/* slots that died since the last call (killer slot in ks, -1 if none) */
+API int gs_deaths(int *out, int *ks, int max) {
+    int n = n_dead < max ? n_dead : max;
+    for (int k = 0; k < n; k++) { out[k] = dead_q[k]; ks[k] = ukiller[dead_q[k]]; }
+    if (n < n_dead) memmove(dead_q, dead_q + n, sizeof(int) * (n_dead - n));
+    n_dead -= n;
+    return n;
+}
+
+/* ---- grid ---------------------------------------------------------------------------------------------------------- */
+static int cellx(float x) { int c = (int)(x / CELL); return c < 0 ? 0 : c >= gn ? gn - 1 : c; }
+static void rebuild_grid(void) {
+    for (int t = 0; t < 2; t++) for (int c = 0; c < gn * gn; c++) head[t][c] = -1;
+    for (int i = n_units - 1; i >= 0; i--)
+        if (ualive[i]) { int c = cellx(uz[i]) * gn + cellx(ux[i]); unext[i] = head[uteam[i] & 1][c]; head[uteam[i] & 1][c] = i; }
+}
+static int is_air(int i) { return defs[udef[i]].u[U_FLY] > 0; }
+static float alt(int i) { return is_air(i) ? defs[udef[i]].u[U_ALT] : 0; }
+
+/* can weapon w of unit i shoot unit j, and how far is it for that weapon (squared, with heightMod) */
+static int weapon_ok(const float *w, int j) {
+    return is_air(j) ? w[W_CAN_AIR] > 0 : w[W_CAN_GROUND] > 0;
+}
+static float wdist2(int i, const float *w, int j) {
+    float dx = ux[j] - ux[i], dz = uz[j] - uz[i], dy = (alt(j) - alt(i)) * w[W_HEIGHTMOD];
+    return dx * dx + dz * dz + dy * dy;
+}
+static int is_bad(const float *w, int j) { return is_air(j) ? w[W_BAD_AIR] > 0 : w[W_BAD_GROUND] > 0; }
+
+/* nearest enemy of i within r that weapon w (or, w == NULL, any weapon of i) can shoot; bad targets only if nothing else */
+static int any_weapon_ok(int i, int j) {
+    Def *d = &defs[udef[i]];
+    for (int k = 0; k < (int)d->u[U_NWEAP]; k++) if (weapon_ok(d->w[k], j)) return 1;
+    return 0;
+}
+static int nearest_enemy(int i, float r, const float *w) {
+    int *h = head[1 - (uteam[i] & 1)], best = -1, bestBad = -1;
+    float bd = r * r, bdb = r * r;
+    int cx = cellx(ux[i]), cz = cellx(uz[i]), rc = (int)(r / CELL) + 1;
+    for (int ring = 0; ring <= rc; ring++) {
+        float inner = (ring - 1) * (float)CELL;
+        if (best >= 0 && inner > 0 && inner * inner > bd) break;
+        for (int z = cz - ring; z <= cz + ring; z++) {
+            if (z < 0 || z >= gn) continue;
+            int edge = (z == cz - ring || z == cz + ring);
+            for (int x = cx - ring; x <= cx + ring; x += (edge || ring == 0) ? 1 : 2 * ring) {
+                if (x >= 0 && x < gn)
+                    for (int j = h[z * gn + x]; j >= 0; j = unext[j]) {
+                        if (w ? !weapon_ok(w, j) : !any_weapon_ok(i, j)) continue;
+                        float d = w ? wdist2(i, w, j) : (ux[j] - ux[i]) * (ux[j] - ux[i]) + (uz[j] - uz[i]) * (uz[j] - uz[i]);
+                        if (w && is_bad(w, j)) { if (d < bdb || (d == bdb && j < bestBad)) { bdb = d; bestBad = j; } }
+                        else if (d < bd || (d == bd && j < best)) { bd = d; best = j; }
+                    }
+                if (ring == 0) break;
+            }
+        }
+    }
+    return best >= 0 ? best : bestBad;
+}
+
+static float max_range(int i, int air_target) {
+    Def *d = &defs[udef[i]];
+    float r = 0;
+    for (int k = 0; k < (int)d->u[U_NWEAP]; k++) {
+        const float *w = d->w[k];
+        if ((air_target < 0 || (air_target ? w[W_CAN_AIR] : w[W_CAN_GROUND]) > 0) && w[W_RANGE] > r) r = w[W_RANGE];
+    }
+    return r;
+}
+
+/* ---- engage targets (FIGHT, PATROL, ATTACK) ------------------------------------------------------------------------ */
+static void update_engage(int i) {
+    int c = ucmd[i];
+    if (c == C_ATTACK) { ueng[i] = (ucmdtgt[i] >= 0 && ualive[ucmdtgt[i]]) ? ucmdtgt[i] : -1; if (ueng[i] < 0) ucmd[i] = C_STOP; return; }
+    if (c != C_FIGHT && c != C_PATROL && c != C_STOP) { ueng[i] = -1; return; }
+    if (ufire[i] < 2) { ueng[i] = -1; return; }
+    float r = max_range(i, -1);
+    if (r <= 0) { ueng[i] = -1; return; }
+    if (c == C_STOP) {          /* idle: chase only with roam / manoeuvre, a short way */
+        if (umove[i] == 0) { ueng[i] = -1; return; }
+        r += 100.0f * umove[i];
+    } else r += knob[G_ENGAGE_PAD] * (umove[i] * umove[i]) / 4.0f;
+    int e = ueng[i];
+    if (e >= 0 && ualive[e]) {
+        float dx = ux[e] - ux[i], dz = uz[e] - uz[i];
+        if (dx * dx + dz * dz <= r * r) return;     /* keep it */
+    }
+    ueng[i] = nearest_enemy(i, r, NULL);
+}
+
+/* ---- movement ------------------------------------------------------------------------------------------------------ */
+static float wrap(float a) { while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI; return a; }
+
+static void steer(int i, float gx, float gz, float want_speed) {
+    Def *d = &defs[udef[i]];
+    float dx = gx - ux[i], dz = gz - uz[i];
+    int fly = d->u[U_FLY] > 0, hover = d->u[U_HOVER] > 0;
+    float turn = fly && d->u[U_TURN] <= 0 ? knob[G_AIR_TURN] : d->u[U_TURN];
+    if (dx * dx + dz * dz > 1.0f) {
+        float want = atan2f(dz, dx), diff = wrap(want - uhead[i]);
+        if (diff > turn) diff = turn; else if (diff < -turn) diff = -turn;
+        uhead[i] = wrap(uhead[i] + diff);
+        float rest = fabsf(wrap(want - uhead[i]));
+        if (!fly || hover) { float f = cosf(rest); want_speed *= f > 0 ? f : 0; }
+    }
+    if (fly && !hover) want_speed = d->u[U_SPEED];           /* planes never stop */
+    float acc = d->u[U_ACC] > 0 ? d->u[U_ACC] : 0.1f, dec = d->u[U_DEC] > 0 ? d->u[U_DEC] : acc * 2;
+    if (uspd[i] < want_speed) { uspd[i] += acc; if (uspd[i] > want_speed) uspd[i] = want_speed; }
+    else if (uspd[i] > want_speed) { uspd[i] -= dec; if (uspd[i] < want_speed) uspd[i] = want_speed; }
+    uvx[i] = cosf(uhead[i]) * uspd[i]; uvz[i] = sinf(uhead[i]) * uspd[i];
+}
+
+static void move_unit(int i) {
+    Def *d = &defs[udef[i]];
+    if (d->u[U_STATIC] > 0 || d->u[U_SPEED] <= 0) { uvx[i] = uvz[i] = 0; return; }
+    float maxs = d->u[U_SPEED];
+    if (upara[i] > d->u[U_HP]) { maxs = 0; if (d->u[U_FLY] > 0 && d->u[U_HOVER] <= 0) maxs = d->u[U_SPEED]; }
+    int e = ueng[i];
+    if (e >= 0 && ualive[e]) {
+        float dx = ux[e] - ux[i], dz = uz[e] - uz[i], dist = sqrtf(dx * dx + dz * dz);
+        float r = max_range(i, is_air(e)) * knob[G_STOP_FRAC];
+        if (d->u[U_FLY] > 0 && d->u[U_HOVER] <= 0) {
+            /* plane: fly through the target, keep going until it is a turn plus a run-in away, then turn back */
+            float turn = d->u[U_TURN] > 0 ? d->u[U_TURN] : knob[G_AIR_TURN];
+            float ext = (2.0f * maxs / turn + 300.0f + alt(i) * 2.5f) * knob[G_AIR_PASS];
+            float ahead = uvx[i] * dx + uvz[i] * dz;
+            if (upass[i]) { if (dist > ext) upass[i] = 0; }
+            else if (ahead < 0 && dist < ext * 0.5f) upass[i] = 1;
+            if (upass[i]) steer(i, ux[i] + uvx[i] * 10.0f, uz[i] + uvz[i] * 10.0f, maxs);
+            else steer(i, ux[e], uz[e], maxs);
+        } else if (ublock[i] > 0 && dist > 1) {
+            /* in range but a friend is in the way (the engine's TryTarget fails): keep moving, stepping to one side, so a blob
+               spreads into a firing line */
+            float side = (i & 1) ? 1.0f : -1.0f, px = -dz / dist * side, pz = dx / dist * side;
+            float off = dist * 0.6f;
+            steer(i, ux[i] + dx / dist * 40.0f + px * off, uz[i] + dz / dist * 40.0f + pz * off, maxs);
+        } else if (dist > r) steer(i, ux[e], uz[e], maxs);
+        else steer(i, ux[e], uz[e], 0);
+        return;
+    }
+    if (ucmd[i] == C_MOVE || ucmd[i] == C_FIGHT || ucmd[i] == C_PATROL) {
+        float dx = ucx[i] - ux[i], dz = ucz[i] - uz[i];
+        float arrive = d->u[U_RADIUS] * 2 + 16;
+        if (dx * dx + dz * dz <= arrive * arrive) {
+            if (ucmd[i] == C_PATROL) { float tx = ucx[i], tz = ucz[i]; ucx[i] = ucx2[i]; ucz[i] = ucz2[i]; ucx2[i] = tx; ucz2[i] = tz; }
+            else ucmd[i] = C_STOP;
+            steer(i, ucx[i], ucz[i], 0);
+        } else steer(i, ucx[i], ucz[i], maxs);
+        return;
+    }
+    /* stopped: planes circle where they are */
+    if (d->u[U_FLY] > 0 && d->u[U_HOVER] <= 0) steer(i, ucx[i], ucz[i], maxs);
+    else steer(i, ux[i], uz[i], 0);
+}
+
+/* ground units (both teams) push each other apart: a blob takes space */
+static void separate(void) {
+    float k = knob[G_SEP], sp = knob[G_SPACING];
+    if (k <= 0) return;
+    for (int i = 0; i < n_units; i++) {
+        if (!ualive[i] || is_air(i)) continue;
+        Def *di = &defs[udef[i]];
+        if (di->u[U_STATIC] > 0) continue;
+        float ri = di->u[U_RADIUS] * sp;
+        int cx = cellx(ux[i]), cz = cellx(uz[i]);
+        for (int t = 0; t < 2; t++)
+            for (int z = cz - 1; z <= cz + 1; z++) {
+                if (z < 0 || z >= gn) continue;
+                for (int x = cx - 1; x <= cx + 1; x++) {
+                    if (x < 0 || x >= gn) continue;
+                    for (int j = head[t][z * gn + x]; j >= 0; j = unext[j]) {
+                        if (j == i || is_air(j)) continue;
+                        Def *dj = &defs[udef[j]];
+                        float rr = ri + dj->u[U_RADIUS] * sp;
+                        float dx = ux[i] - ux[j], dz = uz[i] - uz[j], d2 = dx * dx + dz * dz;
+                        if (d2 >= rr * rr) continue;
+                        float d = sqrtf(d2);
+                        if (d < 0.01f) { dx = (float)((i * 7 + j * 3) % 11) - 5.0f; dz = (float)((i * 5 + j * 7) % 11) - 5.0f; d = sqrtf(dx * dx + dz * dz) + 0.01f; }
+                        float push = (rr - d) * k * (dj->u[U_STATIC] > 0 ? 1.0f : 0.5f);
+                        ux[i] += dx / d * push; uz[i] += dz / d * push;
+                    }
+                }
+            }
+    }
+}
+
+/* ---- damage -------------------------------------------------------------------------------------------------------- */
+static void hurt(int j, int owner, float dmg, int para, float para_time) {
+    if (!ualive[j] || dmg <= 0) return;
+    float mhp = defs[udef[j]].u[U_HP];
+    if (para) {
+        upara[j] += dmg;
+        float cap = mhp * (1.0f + para_time / 10.0f);
+        if (upara[j] > cap) upara[j] = cap;
+        return;
+    }
+    float d = dmg < uhp[j] ? dmg : uhp[j];
+    uhp[j] -= dmg;
+    if (owner >= 0) { udealt[owner] += d; if (uteam[owner] != uteam[j]) team_dealt[uteam[owner] & 1] += d; }
+    if (uhp[j] <= 0 && ukiller[j] < 0) ukiller[j] = owner;
+}
+
+static void explode(float x, float z, int air, int def, int wi, int owner, int team, int direct) {
+    const float *w = defs[def].w[wi], *dm = defs[def].dmg[wi];
+    float rad = w[W_AOE], edge = w[W_EDGE];
+    int para = w[W_PARA] > 0;
+    float reach = rad + 64.0f;
+    int c0x = cellx(x - reach), c1x = cellx(x + reach), c0z = cellx(z - reach), c1z = cellx(z + reach);
+    int hitDirect = 0;
+    if (direct >= 0 && ualive[direct]) {          /* tracking missile / laser on target: the target takes the full hit */
+        hurt(direct, owner, dm[(int)defs[udef[direct]].u[U_ARMOR] & (NARM - 1)], para, w[W_PARA_TIME]);
+        hitDirect = 1;
+    }
+    if (rad <= 0 && hitDirect) return;
+    for (int t = 0; t < 2; t++) {
+        if (t == (team & 1) && knob[G_FF] <= 0) continue;
+        for (int cz = c0z; cz <= c1z; cz++)
+            for (int cx = c0x; cx <= c1x; cx++)
+                for (int j = head[t][cz * gn + cx]; j >= 0; j = unext[j]) {
+                    if (j == direct && hitDirect) continue;
+                    if (j == owner || is_air(j) != air || !ualive[j]) continue;
+                    float r = defs[udef[j]].u[U_RADIUS];
+                    float dx = ux[j] - x, dz = uz[j] - z, dd = sqrtf(dx * dx + dz * dz) - r;
+                    if (dd < 0) dd = 0;
+                    float mod;
+                    if (dd <= 0) mod = 1.0f;
+                    else if (dd < rad) { mod = (rad - dd) / (rad - dd * edge); mod *= knob[G_SPLASH]; }
+                    else continue;
+                    if (t == (team & 1)) mod *= knob[G_FF];
+                    hurt(j, owner, dm[(int)defs[udef[j]].u[U_ARMOR] & (NARM - 1)] * mod, para, w[W_PARA_TIME]);
+                }
+    }
+}
+
+/* the first enemy ground unit of `team`'s foe along the shot from (x0, z0) to (x1, z1): within its radius of the line, where the
+   shot's height (a parabola with apex `apex`, 0 = flat) is below the unit's height.  -1 if none.  Fraction along the line in *sf. */
+static int line_units(float x0, float z0, float x1, float z1, int tsel, float apex, float *sf, int skip, float smax) {
+    float lx = x1 - x0, lz = z1 - z0, L2 = lx * lx + lz * lz;
+    if (L2 < 1) return -1;
+    float pad = 64.0f;
+    int c0x = cellx((x0 < x1 ? x0 : x1) - pad), c1x = cellx((x0 > x1 ? x0 : x1) + pad);
+    int c0z = cellx((z0 < z1 ? z0 : z1) - pad), c1z = cellx((z0 > z1 ? z0 : z1) + pad);
+    int *h = head[tsel & 1], best = -1;
+    float bs = 2.0f;
+    for (int cz = c0z; cz <= c1z; cz++)
+        for (int cx = c0x; cx <= c1x; cx++)
+            for (int j = h[cz * gn + cx]; j >= 0; j = unext[j]) {
+                if (j == skip || is_air(j)) continue;
+                float px = ux[j] - x0, pz = uz[j] - z0, sp = (px * lx + pz * lz) / L2;
+                if (sp < 0 || sp > smax || sp >= bs) continue;
+                float r = defs[udef[j]].u[U_RADIUS];
+                float qx = px - sp * lx, qz = pz - sp * lz;
+                if (qx * qx + qz * qz > r * r) continue;
+                if (apex > 0 && 4.0f * apex * sp * (1.0f - sp) > r * knob[G_UNIT_H]) continue;
+                bs = sp; best = j;
+            }
+    if (sf) *sf = bs;
+    return best;
+}
+/* the first unit along a shot: the foe's, or (PATH_FF) a friend's if one is nearer the shooter; `owner` never hits itself */
+static int line_hit(float x0, float z0, float x1, float z1, int team, float apex, float *sf, int owner) {
+    if (knob[G_LINE] <= 0) return -1;
+    float sfoe = 2, sfr = 2;
+    int foe = line_units(x0, z0, x1, z1, 1 - (team & 1), apex, &sfoe, owner, 1.0f);
+    if (knob[G_PATH_FF] <= 0) { if (sf) *sf = sfoe; return foe; }
+    int fr = line_units(x0, z0, x1, z1, team & 1, apex, &sfr, owner, 1.0f);
+    if (fr >= 0 && (foe < 0 || sfr < sfoe)) { if (sf) *sf = sfr; return fr; }
+    if (sf) *sf = sfoe;
+    return foe;
+}
+/* is a friend of unit i in the way of a shot at unit j (flat / arcing as above)? */
+static int friend_in_way(int i, int j, float apex) {
+    if (knob[G_BLOCK] <= 0 || apex < 0) return 0;
+    float dx = ux[j] - ux[i], dz = uz[j] - uz[i], d = sqrtf(dx * dx + dz * dz);
+    if (d < 1) return 0;
+    float r = defs[udef[j]].u[U_RADIUS];
+    float smax = 1.0f - r / d;          /* up to the target's near edge */
+    return line_units(ux[i], uz[i], ux[j], uz[j], uteam[i], apex, NULL, i, smax) >= 0;
+}
+static float shot_apex(int i, const float *w, int j) {
+    int kind = (int)w[W_KIND];
+    if (is_air(j) || kind == K_BOMB || kind == K_STARBURST) return -1.0f;
+    if (kind != K_BALLISTIC) return 0;
+    float v = w[W_SPEED] > 0.1f ? w[W_SPEED] : 0.1f, g = knob[G_GRAVITY], ex = ux[j] - ux[i], ez = uz[j] - uz[i];
+    float dd = sqrtf(ex * ex + ez * ez), sn = dd * g / (v * v);
+    if (sn > 1) sn = 1;
+    float th = 0.5f * asinf(sn);
+    if (w[W_HIGH] == 1) th = PI / 2 - th;
+    return dd * tanf(th) / 4.0f;
+}
+
+/* ---- weapons ------------------------------------------------------------------------------------------------------- */
+static float flight_frames(const float *w, float dist, float h) {
+    int kind = (int)w[W_KIND];
+    float v = w[W_SPEED] > 0.1f ? w[W_SPEED] : 0.1f;
+    switch (kind) {
+    case K_HITSCAN: return 0;
+    case K_BALLISTIC: {
+        float g = knob[G_GRAVITY], s = dist * g / (v * v);
+        if (s > 1) s = 1;
+        float th = 0.5f * asinf(s);
+        if (w[W_HIGH] == 1) th = PI / 2 - th;
+        float c = cosf(th);
+        return dist / (v * (c > 0.05f ? c : 0.05f));
+    }
+    case K_MISSILE: case K_STARBURST: {
+        float v0 = w[W_START_SPEED] > 0 ? w[W_START_SPEED] : v, a = w[W_ACCEL];
+        float t;
+        if (a > 0 && v0 < v) {
+            float ta = (v - v0) / a, da = (v0 + v) * 0.5f * ta;
+            t = dist <= da ? (-v0 + sqrtf(v0 * v0 + 2 * a * dist)) / a : ta + (dist - da) / v;
+        } else t = dist / v;
+        if (kind == K_STARBURST) t += 30.0f + 300.0f / v;   /* vertical launch and turn over */
+        return t;
+    }
+    case K_BOMB: return sqrtf(2.0f * (h > 1 ? h : 1) / knob[G_GRAVITY]);
+    default: return dist / v;
+    }
+}
+
+static void fire_shot(int i, int k, int j) {
+    Def *d = &defs[udef[i]];
+    const float *w = d->w[k];
+    int kind = (int)w[W_KIND];
+    float dx = ux[j] - ux[i], dz = uz[j] - uz[i], dist = sqrtf(dx * dx + dz * dz);
+    float h = alt(i) - alt(j);
+    float t = flight_frames(w, dist, h);
+    float tx, tz;
+    int air = is_air(j), track = w[W_TRACKS] > 0 && kind != K_BOMB;
+    if (kind == K_BOMB) {
+        tx = ux[i] + uvx[i] * t; tz = uz[i] + uvz[i] * t;
+    } else if (kind == K_HITSCAN || track) {
+        tx = ux[j]; tz = uz[j];
+    } else {
+        /* lead: aim where the target will be after the flight time (two passes: the led point's own flight time), scaled by the
+           engine's per-shot predict multiplier: mix(U(0, 2), 1, predictBoost) */
+        float pb = w[W_PREDICT_BOOST];
+        float mult = pb + (1.0f - pb) * (1.0f + (frand() * 2.0f - 1.0f) * knob[G_LEAD_ERR]);
+        tx = ux[j] + uvx[j] * t; tz = uz[j] + uvz[j] * t;
+        float ex = tx - ux[i], ez = tz - uz[i];
+        t = flight_frames(w, sqrtf(ex * ex + ez * ez), h);
+        tx = ux[j] + uvx[j] * t * mult; tz = uz[j] + uvz[j] * t * mult;
+    }
+    int moving = uspd[i] > 0.05f;
+    float err = (w[W_SPRAY] + (moving ? w[W_MOVACC] : w[W_ACC])) * knob[G_SPRAY];
+    if (err > 0 && !track) {
+        float r, a;
+        r = sqrtf(frand()); a = frand() * 2 * PI;
+        float ad = kind == K_BOMB ? 200.0f : dist;
+        tx += cosf(a) * r * err * ad; tz += sinf(a) * r * err * ad;
+    }
+    /* the shot's height profile for path collision: flat for rockets / lasers / beams / flames, a parabola for shells; bombs
+       and shots at aircraft do not collide on the way */
+    float apex = -1.0f;
+    if (!air && kind != K_BOMB && kind != K_STARBURST) {
+        apex = 0;
+        if (kind == K_BALLISTIC) {
+            float v = w[W_SPEED] > 0.1f ? w[W_SPEED] : 0.1f, g = knob[G_GRAVITY], ex = tx - ux[i], ez = tz - uz[i];
+            float dd = sqrtf(ex * ex + ez * ez), sn = dd * g / (v * v);
+            if (sn > 1) sn = 1;
+            float th = 0.5f * asinf(sn);
+            if (w[W_HIGH] == 1) th = PI / 2 - th;
+            apex = dd * tanf(th) / 4.0f;
+        }
+    }
+    int at = frame_no + (int)(t + 0.5f);
+    if (at <= frame_no) {
+        int direct = kind == K_HITSCAN && err <= 0 ? j : -1;
+        if (apex >= 0) { float sf; int lh = line_hit(ux[i], uz[i], tx, tz, uteam[i], apex, &sf, i); if (lh >= 0) { tx = ux[lh]; tz = uz[lh]; direct = lh; } }
+        explode(tx, tz, air, udef[i], k, i, uteam[i], direct);
+        return;
+    }
+    if (np >= MAXP) return;
+    Proj *p = &proj[np++];
+    p->at = at; p->owner = i; p->team = uteam[i]; p->def = udef[i]; p->wi = k; p->tgt = j; p->air = air; p->track = track;
+    p->x = tx; p->z = tz; p->x0 = ux[i]; p->z0 = uz[i]; p->apex = track ? -1.0f : apex;
+}
+
+static void weapons(int i) {
+    Def *d = &defs[udef[i]];
+    if (upara[i] > d->u[U_HP]) return;
+    int nw = (int)d->u[U_NWEAP];
+    for (int k = 0; k < nw; k++) {
+        const float *w = d->w[k];
+        if (w[W_KIND] == K_NONE) continue;
+        if (urel[i][k] > 0) urel[i][k] -= 1;
+        if (usalvo[i][k] > 0) {                      /* a salvo in progress */
+            usalvot[i][k] -= 1;
+            if (usalvot[i][k] > 0) continue;
+            int j = uwt[i][k];
+            if (j >= 0 && ualive[j]) for (int p = 0; p < (int)w[W_PROJ]; p++) fire_shot(i, k, j);
+            usalvo[i][k]--; usalvot[i][k] = w[W_SALVO_DELAY];
+            continue;
+        }
+        if (urel[i][k] > 0 || ufire[i] == 0) continue;
+        float r2 = w[W_RANGE] * w[W_RANGE];
+        int j = uwt[i][k];
+        /* the commanded / engaged target first, then keep the current one, else search (every 3rd frame) */
+        int e = ueng[i];
+        if (e >= 0 && ualive[e] && weapon_ok(w, e) && wdist2(i, w, e) <= r2) j = e;
+        else if (!(j >= 0 && ualive[j] && weapon_ok(w, j) && wdist2(i, w, j) <= r2 && !is_bad(w, j))) {
+            if ((frame_no + uprio[i]) % 3 != 0) continue;
+            j = nearest_enemy(i, w[W_RANGE], w);
+        }
+        uwt[i][k] = j;
+        if (j < 0) continue;
+        if (wdist2(i, w, j) > r2) continue;
+        if (w[W_KIND] == K_BOMB) {
+            /* bombs: release when the fall carries them onto the target */
+            float t = flight_frames(w, 0, alt(i));
+            float bx = ux[i] + uvx[i] * t - ux[j], bz = uz[i] + uvz[i] * t - uz[j];
+            float lim = w[W_AOE] + defs[udef[j]].u[U_RADIUS] + 24.0f;
+            if (bx * bx + bz * bz > lim * lim) continue;
+        }
+        if (w[W_TRACKS] <= 0 && friend_in_way(i, j, shot_apex(i, w, j))) { team_stat[uteam[i] & 1][1] += 1; ublock[i] = 15; continue; }
+        team_stat[uteam[i] & 1][0] += 1;
+        for (int p = 0; p < (int)w[W_PROJ]; p++) fire_shot(i, k, j);
+        urel[i][k] = w[W_RELOAD];
+        usalvo[i][k] = (int)w[W_SALVO] - 1; usalvot[i][k] = w[W_SALVO_DELAY];
+    }
+}
+
+static void land_projectiles(void) {
+    int k = 0;
+    for (int p = 0; p < np; p++) {
+        Proj *q = &proj[p];
+        if (q->at > frame_no) { if (k != p) proj[k] = *q; k++; continue; }
+        float x = q->x, z = q->z;
+        int direct = -1;
+        if (q->track && q->tgt >= 0 && ualive[q->tgt]) { x = ux[q->tgt]; z = uz[q->tgt]; direct = q->tgt; }
+        else if (q->apex >= 0) {
+            float sf; int lh = line_hit(q->x0, q->z0, x, z, q->team, q->apex, &sf, q->owner);
+            if (lh >= 0) { x = ux[lh]; z = uz[lh]; direct = lh; team_stat[q->team & 1][4] += 1; }
+        }
+        team_stat[q->team & 1][direct >= 0 ? 2 : 3] += 1;
+        explode(x, z, q->air, q->def, q->wi, (q->owner >= 0 && ualive[q->owner]) ? q->owner : -1, q->team, direct);
+    }
+    np = k;
+}
+
+/* ---- one frame ----------------------------------------------------------------------------------------------------- */
+static void step1(void) {
+    frame_no++;
+    rebuild_grid();
+    for (int i = 0; i < n_units; i++)
+        if (ualive[i] && (frame_no + uprio[i]) % 3 == 0) update_engage(i);
+    for (int i = 0; i < n_units; i++) if (ualive[i]) { move_unit(i); if (ublock[i] > 0) ublock[i]--; }
+    for (int i = 0; i < n_units; i++) if (ualive[i]) { ux[i] += uvx[i]; uz[i] += uvz[i]; }
+    separate();
+    for (int i = 0; i < n_units; i++) {
+        if (!ualive[i]) continue;
+        if (ux[i] < 0) ux[i] = 0; else if (ux[i] > mapw) ux[i] = (float)mapw;
+        if (uz[i] < 0) uz[i] = 0; else if (uz[i] > maph) uz[i] = (float)maph;
+    }
+    rebuild_grid();
+    for (int i = 0; i < n_units; i++) if (ualive[i]) weapons(i);
+    land_projectiles();
+    for (int i = 0; i < n_units; i++) {
+        if (!ualive[i]) continue;
+        Def *d = &defs[udef[i]];
+        if (upara[i] > 0) {
+            float pt = 1.0f;
+            for (int k = 0; k < (int)d->u[U_NWEAP]; k++) if (d->w[k][W_PARA_TIME] > pt) pt = d->w[k][W_PARA_TIME];
+            upara[i] -= d->u[U_HP] / (10.0f * 30.0f);   /* paralysis wears off over ~10 s of max hp */
+            if (upara[i] < 0) upara[i] = 0;
+        }
+        if (uhp[i] <= 0) { ualive[i] = 0; if (n_dead < MAXU) dead_q[n_dead++] = i; }
+    }
+}
+
+API void gs_step(int frames) { for (int f = 0; f < frames; f++) step1(); }

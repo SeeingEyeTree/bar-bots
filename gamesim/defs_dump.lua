@@ -59,7 +59,7 @@ local UNIT_KEYS = { "name", "id", "health", "speed", "turnRate", "maxAcc", "maxD
     "techLevel", "maxSlope", "humanName" }
 
 local WEAPON_KEYS = { "name", "id", "type", "range", "reload", "salvoSize", "salvoDelay", "projectiles",
-    "areaOfEffect", "edgeEffectiveness", "projectilespeed", "startvelocity", "weaponacceleration", "accuracy",
+    "edgeEffectiveness", "projectilespeed", "startvelocity", "weaponacceleration", "accuracy",
     "sprayAngle", "movingAccuracy", "targetMoveError", "leadLimit", "leadBonus", "predictBoost", "beamtime",
     "beamTTL", "impactOnly", "noSelfDamage", "paralyzer", "damageAreaOfEffect", "craterAreaOfEffect",
     "interceptor", "targetable", "stockpile", "stockpileTime", "metalCost", "energyCost", "waterWeapon",
@@ -81,6 +81,9 @@ function widget:GameFrame()
             local u = Pick(ud, UNIT_KEYS)
             u.moveDef = ud.moveDef and Pick(ud.moveDef, { "name", "family", "maxSlope", "depth", "crushStrength" }) or nil
             u.customParams = ud.customParams
+            -- the wreck it leaves (metal for reclaim / resurrect)
+            local fd = (FeatureDefNames or {})[ud.corpse or ud.wreckName or ""]
+            if fd then u.wreck = Pick(fd, { "name", "metal", "energy", "maxHealth", "reclaimTime", "resurrectable" }) end
             u.weapons = {}
             for wi, w in ipairs(ud.weapons or {}) do
                 local wd = WeaponDefs[w.weaponDef]

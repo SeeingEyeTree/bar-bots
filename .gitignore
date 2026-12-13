@@ -36,3 +36,7 @@ knowledge/sessions/akumar_fmp_2026-10-28/
 # Replays kept from sessions (python replay_cleanup.py keep <name>) + the harness manifest
 replays/
 gamesim/*.so
+gamesim/*.dll
+gamesim/_build/
+gamesim/__pycache__/
+__pycache__/
