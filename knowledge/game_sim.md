@@ -182,3 +182,22 @@ duels 78.3%, mixed 82.0%).
 **First pairing, CORE_v5 v CORE_T1G (4 seeds, 20 min):** 1 v5 win, 2 T1G, 1 tie (real games 10 / 11 / 14 / 15: v5 won all).
 v5's bomber waves now land (wave 4: 24 bombers killed 1.1k eco + 8.6k army) but mostly on the army they cross, not on eco
 (real game 12: 29 bombers, 47.6k eco). Real ground-truth games of this pairing on the current BAR: `gamesim/real/`.
+
+## Step 4: first calibration against real games (2026-12-13, BAR test-32235, close spawns, 20 min)
+Real games played on this PC for ground truth (`gamesim/real/*.json`, `bot_testing.py --server single --save-result ...`).
+`python gamesim/curves.py` compares the curves; the sim runs with `gamesim/unitdefs_current.lua` (today's BAR).
+
+| pairing | real | sim (4 seeds) | match |
+|---|---|---|---|
+| CORE_v5 v CORE_T1G | 2 phi ties (252k / 230k, 339k / 328k) | v5 2 (one commander kill), T1G 2 | yes: close in both; income / army / losses in the same ranges |
+| CORE_T1G v frozen/CORE_1121 | T1G 1 (445k / 197k), 1 tie | CORE_1121 4 | **no** |
+
+(The November notes had CORE_v5 beating CORE_T1G and CORE_T1G beating CORE_1121 every game; on today's BAR the real games
+are closer than that.)  Fog matches: LOS / radar / explored fractions and remembered enemy value at 5 / 10 / 15 min are in the
+real games' ranges.
+
+**Where the second pairing parts:** armies at 8:00 are 20-35% bigger in the sim than in the real games, for every bot (eco_sim's
+known optimism, ~1.3x), so early raids hit harder: CORE_T1G's eco lost by 12:00 is 3.7-11.4k in the sim vs 0.1-5.1k real, and its
+income falls behind (10:00: 194-322 vs 438-470 real; 20:00: 381-805 vs 1438-3008).  Next: calibrate eco_sim's build pace on the
+real games' [SNAP] / tracker rows (`eco_sim.py calibrate`), then re-run both pairings; then more pairings (DEFENCE_BOT,
+CORE_ROWS_ECO are archived: freeze or restore them first).
