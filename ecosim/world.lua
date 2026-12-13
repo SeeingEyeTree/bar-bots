@@ -6,6 +6,8 @@
 --
 -- Driven by ecosim/runner.lua: W.Init(P, defs), then per frame W.ApplyOrders(frame) and every P.STEP frames W.Step().
 -- Engine callins go out through W.callin(name, ...), set by the runner.
+-- game_sim (ecosim/game_runner.lua) sets the W.on* / W.exec* / W.can* / W.isStunned hooks below; eco_sim leaves them nil, so its
+-- games are unchanged (gamesim/order_check.py).
 
 local W = {}
 local P
@@ -356,6 +358,7 @@ local function TeamList(t)
     return T.list
 end
 W.TeamList = TeamList
+W.HashMoveUnit = function(u) HashMove(u) end
 
 local function Storages(T)
     T.mStor = P.BASE_M_STORAGE + T.unitStorM
@@ -393,6 +396,7 @@ local function NewUnit(defID, team, x, z, facing, beingBuilt, builderID)
         Occupy(u)          -- a factory has canMove = true in its UnitDef, so it never blocked placement here: things were built on labs (2026-10-30)
     end
     if beingBuilt then W.frames[id] = true; u.fk = HashAdd(W.frameHash, u) end
+    if W.onNew then W.onNew(u) end
     return u
 end
 
@@ -444,6 +448,7 @@ end
 
 function W.Kill(u, reason, attackerID)
     if not W.units[u.id] then return end
+    if W.onKill then W.onKill(u, reason, attackerID) end
     if u.built then UnfinishEcon(u) end
     Unoccupy(u)
     if u.under and not u.built then          -- an unfinished upgrade frame: the mex beneath blocks its square again
@@ -532,9 +537,9 @@ W.PStr = PStr
 -- changed nothing (CLAUDE.md "Checking a refactor").
 local orderDump = os.getenv and os.getenv("ECOSIM_ORDER_DUMP")
 local orderDumpFile
-function W.GiveOrder(id, cmd, params, opts)
+function W.GiveOrder(id, cmd, params, opts, team)
     local u = W.units[id]
-    if not u or u.team ~= W.myTeam then return false end
+    if not u or u.team ~= (team or W.myTeam) then return false end
     if orderDump then
         orderDumpFile = orderDumpFile or io.open(orderDump, "w")
         local o = NormOpts(opts)
@@ -607,6 +612,7 @@ local function ApplyOrder(o)
         return
     end
     if STATE_CMDS[cmd] or cmd >= 30000 then
+        if W.onStateCmd then W.onStateCmd(u, cmd, params, opts) end
         if cmd == CMD.ONOFF then u.active = (params[1] or 1) ~= 0 end
         -- BAR builder priority gadget (GameCMD.PRIORITY): {0} low = passive (gets what the stall rule leaves), {1} high = served first
         if cmd == P.CMD_PRIORITY and u.isBuilder and P.PRIORITY and not (u.d.customParams and u.d.customParams.iscommander) then
@@ -716,6 +722,7 @@ local function Pop(u, why)
     table.remove(u.cmds, 1)
     ClearWork(u)
 end
+W.PopCmd = function(u, why) Pop(u, why) end
 
 -- move u toward (x, z), stopping at distance `stop`; returns true when within stop
 local function MoveToward(u, x, z, stop, dt)
@@ -909,6 +916,7 @@ end
 local function ExecLoad(u, c, dt)
     local t = W.units[c.params[1] or -1]
     if (u.d.transportCapacity or 0) <= 0 or u.cargo or not t or t.carriedBy or t.id == u.id then Pop(u, "cannot load"); return end
+    if W.canLoad and not W.canLoad(u, t) then Pop(u, "cannot load"); return end
     if not MoveToward(u, t.x, t.z, 24, dt) then u.state = "move"; return end
     Unoccupy(t)
     ClearWork(t)
@@ -961,6 +969,7 @@ local function ExecUnit(u, dt)
         return
     end
     local id = c.id
+    if W.execCombat and W.execCombat(u, c, dt) then return end
     if id < 0 then
         if not u.isBuilder then Pop(u); return end
         ExecBuild(u, c, dt)
@@ -1084,7 +1093,7 @@ function W.Step(nframes)
     local demands = {}
     for i = 1, #ids do
         local u = units[ids[i]]
-        if u and u.built and not u.carriedBy then         -- a unit in a transport does nothing
+        if u and u.built and not u.carriedBy and not (W.isStunned and W.isStunned(u)) then   -- a unit in a transport (or stunned) does nothing
             if u.fq then ExecFactory(u, dt)
             elseif #u.cmds > 0 or not u.idleNotified then ExecUnit(u, dt) end
             -- engine idle behaviour of static builders (maneuver move state): a nano whose orders give it nothing

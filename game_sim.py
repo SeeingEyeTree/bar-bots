@@ -1,4 +1,12 @@
-"""game_sim.py -- a stripped-down BAR that plays fights (and later whole bot-vs-bot games) fast.  Plan: knowledge/game_sim.md.
+"""game_sim.py -- a stripped-down BAR that plays fights and whole bot-vs-bot games fast.  Plan: knowledge/game_sim.md.
+
+    python game_sim.py run --bot1 CORE_v5 --bot2 CORE_T1G --seeds 1-4 --minutes 20      # games: result.json per seed
+    python game_sim.py run --bot1 CORE_v5 --bot2 CORE_v5 --set1 heavy_push.ONE_GROUP=false --seeds 1-8
+
+`run` plays the two bots' real widgets (every .lua in the folder, as the harness loads them, plus the headless stats widget
+and the stats tracker) in ecosim/game_runner.lua: eco_sim's economy + gamesim/core.c's combat, LOS and radar.  Each seed
+writes <out>/s<N>/team0.log, team1.log and result.json in bot_testing.py's MatchResult shape (bot_score.py, match_summary.py,
+find_weakness.py read it).  Spawns: the real games' "close" preset (bot_testing.CLOSE_STARTPOS); --start far / "x0,z0;x1,z1".
 
     python game_sim.py arena                         # replay every level-1 arena duel in the core, compare with the real engine
     python game_sim.py arena --kinds duel,mixed --limit 300 --knob SPRAY=1.2 --knob SPLASH=0.8
@@ -310,6 +318,138 @@ def report(real, sim, show=15):
             "surv_med_err": statistics.median(errs) if errs else None}
 
 
+# ── games ────────────────────────────────────────────────────────────────────
+
+def _lua_table(lua, v):
+    if isinstance(v, dict):
+        t = lua.table()
+        for k, x in v.items():
+            t[k] = _lua_table(lua, x)
+        return t
+    if isinstance(v, (list, tuple)):
+        t = lua.table()
+        for i, x in enumerate(v, 1):
+            t[i] = _lua_table(lua, x)
+        return t
+    return v
+
+
+def _parse_set(items):
+    """module.KEY=value (JSON value, else the string) -> {module: {KEY: value}}."""
+    out = {}
+    for kv in items or []:
+        k, v = kv.split("=", 1)
+        mod, key = k.split(".", 1)
+        try:
+            v = json.loads(v)
+        except ValueError:
+            pass
+        out.setdefault(mod, {})[key] = v
+    return out
+
+
+def game(cfg):
+    """One game in this process.  cfg: bot1, bot2, seed, minutes, set1, set2, knobs, start, out.  Writes the logs + result.json."""
+    import lupa.luajit21 as L
+    import bot_testing as bt
+    import repo_layout as RL
+    t0 = time.time()
+    root = str(ROOT).replace("\\", "/") + "/"
+    end_frame = int(cfg["minutes"] * 1800)
+    stats_src = (bt.STATS_WIDGET.replace("__ADJ_SECS__", "1e9").replace("__END_FRAME__", str(end_frame))
+                 .replace("__ECO_WEIGHT__", "60").replace("__QUIT_AFTER_END__", "false"))
+    tracker = (ROOT / "metalbot_stats_tracker.lua").read_text(encoding="utf-8")
+    widgets, names = {}, {}
+    for team, spec in ((0, cfg["bot1"]), (1, cfg["bot2"])):
+        d = ROOT / RL.resolve_bot(spec)
+        names[team] = d.name
+        ws = [{"name": "headless_stats.lua", "src": stats_src}, {"name": "metalbot_stats_tracker.lua", "src": tracker}]
+        for f in sorted(d.glob("*.lua")):
+            ws.append({"name": f"{RL.resolve_bot(spec)}/{f.name}", "src": f.read_text(encoding="utf-8")})
+        widgets[team] = ws
+    start = cfg.get("start") or "close"
+    sp = {"close": bt.CLOSE_STARTPOS, "far": bt.FAR_STARTPOS}.get(start, start)
+    (x0, z0), (x1, z1) = [tuple(float(v) for v in p.split(",")) for p in sp.split(";")]
+    defs = core.Defs("current")
+    lua = L.LuaRuntime(unpack_returned_tuples=True)
+    run = lua.execute(f'return dofile("{root}ecosim/game_runner.lua")')
+    args = {"root": root, "dll": str(core.lib()._name).replace("\\", "/"), "bots": {0: names[0], 1: names[1]},
+            "widgets": widgets, "end_frame": end_frame, "seed": cfg["seed"], "defs": defs.table(),
+            "set": {0: cfg.get("set1") or {}, 1: cfg.get("set2") or {}}, "knobs": cfg.get("knobs") or {},
+            "start": [[x0, z0], [x1, z1]]}
+    import eco_sim
+    res = eco_sim.lua2py(run(_lua_table(lua, args)))
+    wall = time.time() - t0
+    # per-team logs in the infolog's line format (the harness parsers read them)
+    p = {0: [], 1: []}
+    for fr, line in res.get("log", []):
+        s_ = f"[t=00:00:00.000000][f={int(fr):07d}] {line}"
+        if line.startswith("<T0> "):
+            p[0].append(s_)
+        elif line.startswith("<T1> "):
+            p[1].append(s_)
+        else:
+            p[0].append(s_); p[1].append(s_)
+    out = Path(cfg["out"])
+    out.mkdir(parents=True, exist_ok=True)
+    texts = {t: "\n".join(p[t]) + "\n" for t in (0, 1)}
+    for t in (0, 1):
+        (out / f"team{t}.log").write_text(texts[t], encoding="utf-8")
+    r = bt._parse_logs(texts[0], texts[1], names[0], names[1], wall)
+    d = r.to_dict()
+    d["game_sim"] = {"seed": cfg["seed"], "minutes": cfg["minutes"], "over": res.get("over"), "last_frame": res.get("last_frame"),
+                     "prof": res.get("prof"), "errors": res.get("errors"), "missing": res.get("missing"),
+                     "timeline": res.get("timeline"), "set1": cfg.get("set1"), "set2": cfg.get("set2"), "knobs": cfg.get("knobs")}
+    (out / "result.json").write_text(json.dumps(d, indent=1), encoding="utf-8")
+    pf = d.get("phi_final") or {}
+    return {"seed": cfg["seed"], "winner": d.get("winner"), "method": d.get("winner_method"), "wall": round(wall, 1),
+            "frames": res.get("last_frame"), "errors": len(res.get("errors") or []),
+            "phi": [pf.get("phi0"), pf.get("phi1")] if pf else None, "out": str(out)}
+
+
+def _game_job(cfg):
+    try:
+        return game(cfg)
+    except Exception as ex:
+        import traceback
+        return {"seed": cfg["seed"], "crash": repr(ex), "trace": traceback.format_exc()[-3000:]}
+
+
+def seeds_of(spec):
+    out = []
+    for part in str(spec).split(","):
+        if "-" in part:
+            a, b = part.split("-"); out += list(range(int(a), int(b) + 1))
+        else:
+            out.append(int(part))
+    return out
+
+
+def cmd_run(a):
+    knobs = {}
+    for kv in a.knob or []:
+        k, v = kv.split("="); knobs[k.upper()] = float(v)
+    core.lib()
+    tag = a.tag or f"{Path(a.bot1).name}_vs_{Path(a.bot2).name}"
+    base = ROOT / "gamesim" / "runs" / tag
+    cfgs = [{"bot1": a.bot1, "bot2": a.bot2, "seed": s, "minutes": a.minutes, "set1": _parse_set(a.set1), "set2": _parse_set(a.set2),
+             "knobs": knobs, "start": a.start, "out": str(base / f"s{s}")} for s in seeds_of(a.seeds)]
+    print(f"{len(cfgs)} game(s): {a.bot1} v {a.bot2}, {a.minutes} min -> {base}")
+    t0 = time.time()
+    if len(cfgs) == 1 or a.jobs <= 1:
+        rows = [_game_job(c) for c in cfgs]
+    else:
+        with ProcessPoolExecutor(min(a.jobs, len(cfgs))) as ex:
+            rows = list(ex.map(_game_job, cfgs))
+    for r in rows:
+        if "crash" in r:
+            print(f"  seed {r['seed']}: CRASH {r['crash']}\n{r['trace']}")
+        else:
+            print(f"  seed {r['seed']}: winner {r['winner']} ({r['method']})  phi {r['phi']}  frames {r['frames']}  "
+                  f"Lua errors {r['errors']}  {r['wall']} s")
+    print(f"all done in {time.time() - t0:.0f} s")
+
+
 def cmd_arena(a):
     knobs = {}
     for kv in a.knob or []:
@@ -369,6 +509,18 @@ def main():
     p.add_argument("--detail", action="store_true", help="one line per fight: winner real|sim, reason, secs, survivors, damage dealt")
     p.add_argument("--unit", default="", help="only fights with this unit on either side")
     p.set_defaults(fn=cmd_arena)
+    p = sub.add_parser("run")
+    p.add_argument("--bot1", required=True)
+    p.add_argument("--bot2", required=True)
+    p.add_argument("--seeds", default="1")
+    p.add_argument("--minutes", type=float, default=20)
+    p.add_argument("--set1", action="append", help="module.KEY=value for bot1 (JSON value)")
+    p.add_argument("--set2", action="append", help="module.KEY=value for bot2")
+    p.add_argument("--knob", action="append")
+    p.add_argument("--start", default="close")
+    p.add_argument("--tag")
+    p.add_argument("--jobs", type=int, default=4)
+    p.set_defaults(fn=cmd_run)
     p = sub.add_parser("fit")
     p.add_argument("--kinds", default="duel")
     p.add_argument("--level", type=int, default=1)
