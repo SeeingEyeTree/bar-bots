@@ -152,3 +152,33 @@ held-out half (77.6% -> 76.8%), so what is left is mechanism, not tuning.
 beam / laser / missile units (Termite, Can, Sumo, Sok, Karganeth) and Starbursts in the real engine. Unmodelled candidates: turret
 turn / aim time, real pathing round blockers, the crash damage of dying planes, `mygravity` on cannons (not in the dump),
 Starburst flight. Level 2 (behaviours) and the eco / static scenarios are not compared yet.
+
+## Step 3: two bots in one game (2026-12-13)
+`python game_sim.py run --bot1 A --bot2 B --seeds 1-4 --minutes 20 [--set1 module.KEY=v] [--set2 ...] [--knob NAME=v]`
+-> `gamesim/runs/<tag>/s<N>/{team0.log, team1.log, result.json}`. result.json is bot_testing's MatchResult (via
+`bot_testing._parse_logs` on the two team logs), so `bot_score.py`, `match_summary.py`, `find_weakness.py` read it; plus a
+`game_sim` block (timings, errors, per-team counters). `python gamesim/curves.py <result.json ...>` prints income / army / lost /
+eco lost per team at 5-20 min for sim and real results side by side.
+- **What runs:** each team gets every `.lua` of its bot folder (as the harness loads them) + the headless stats widget +
+  `metalbot_stats_tracker.lua`, in its own environment (`Spring`, `WG`, `VFS`, globals). `ecosim/game_runner.lua`.
+- **Who owns what:** `ecosim/world.lua` keeps the economy, builders, buildings, factories and transports (unchanged; guarded
+  hooks `W.onNew / onKill / execCombat / onStateCmd / canLoad / isStunned`, nil in eco_sim). The core holds every unit: it moves
+  the mobile non-builders (MOVE / FIGHT / PATROL / ATTACK unit or position / GUARD, fire and move states, SET_TARGET), fires
+  every weapon (commanders and defences too), applies damage, EMP and death explosions, and keeps per-team LOS / air LOS / radar.
+- **Fog:** single_client.py's shim rules, from the core's LOS (enemy only when seen; blip type only if seen in LOS and on radar
+  since; blip positions off by up to 48; health etc. in LOS only; resources / commands own-team only).
+- **Transports:** world.lua's load / unload; carried units are hidden in the core and move with the transport; cargo dies with
+  its transport; an enemy can be lifted only while stunned (kidnap); mass check against transportMass.
+- **EMP:** the engine rule (see core.c). Spy self-destruct = `spybombx` (180 radius, 20 s).
+- **Not modelled:** wrecks / reclaim fields / resurrection, repair, shields, cloak, jammers, D-gun, nukes, terrain.
+- **Gate:** `python gamesim/order_check.py check` identical after every world.lua change (4 eco_sim scenarios).
+- **Speed:** a 20-min CORE_v5 v CORE_T1G game ~100 s alone, 4 in parallel ~140 s each; the bots' Lua is ~80% of it.
+
+Bugs found by playing whole games (each fixed): bombers had no attack-ground (bomb_run's points are positions); hold fire
+blocked commanded targets; STOP sent idle planes to the (0, 0) corner; the dying unit was gone during UnitDestroyed, so
+bomb_run never credited a kill; ground weapons hit aircraft far too well (AIR_HIT 0.5, BADAIR_HIT 0.3 from the arena:
+duels 78.3%, mixed 82.0%).
+
+**First pairing, CORE_v5 v CORE_T1G (4 seeds, 20 min):** 1 v5 win, 2 T1G, 1 tie (real games 10 / 11 / 14 / 15: v5 won all).
+v5's bomber waves now land (wave 4: 24 bombers killed 1.1k eco + 8.6k army) but mostly on the army they cross, not on eco
+(real game 12: 29 bombers, 47.6k eco). Real ground-truth games of this pairing on the current BAR: `gamesim/real/`.

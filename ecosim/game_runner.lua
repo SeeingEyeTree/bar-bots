@@ -28,7 +28,8 @@ return function(args)
     dofile(root .. "ecosim/determinism.lua")()
 
     local W = dofile(root .. "ecosim/world.lua")
-    local D = dofile(root .. "ecosim/unitdefs.lua")
+    -- the bots' UnitDefs: eco_sim's table, or (args.unitdefs) one dumped from the BAR the real games run now
+    local D = dofile(args.unitdefs or (root .. "ecosim/unitdefs.lua"))
     local defsById, defsByName = {}, {}
     for _, d in pairs(D.units) do defsById[d.id] = d; defsByName[d.name] = d end
     W.Init(P, defsById)

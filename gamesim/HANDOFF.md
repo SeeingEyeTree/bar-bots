@@ -30,7 +30,10 @@ What prompted it:
 - **2026-12-13 (Windows PC session): steps 0 and 1 done, step 2 at 77% winner agreement** (target 85%). Results, what the real fights
   showed and the open list: `knowledge/game_sim.md`, "Steps 0-2 results".  Run it: `python game_sim.py arena [--detail] [--unit X]`,
   `python game_sim.py fit`.  Knobs (`--knob NAME=v`) are the G_* enum in `gamesim/core.c`; defaults in `knob0`.
-- Next: finish step 2 (the open list) or accept ~77% and start step 3.
+- **Step 3 done (same day):** `python game_sim.py run --bot1 A --bot2 B --seeds 1-4 --minutes 20`; transports and EMP modelled
+  (user: "EMP and transports are the only thing that I would say matter"; FMP only).  knowledge/game_sim.md "Step 3".
+- **Now: step 4.** Real games of a pairing on this PC (`bot_testing.py --server single --save-result gamesim/real/<x>.json`),
+  compared with `python gamesim/curves.py`.  First pairing CORE_v5 v CORE_T1G does not match yet (sim 1-2-1, real v5 won).
 
 ## Step 0: port eco_sim's determinism fixes from MetalBot (game_sim depends on them)
 bar-bots' `ecosim/` does not have them: its runner has no sorted `pairs` and no `jit.off()`.

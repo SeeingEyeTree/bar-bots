@@ -377,6 +377,9 @@ def game(cfg):
             "widgets": widgets, "end_frame": end_frame, "seed": cfg["seed"], "defs": defs.table(),
             "set": {0: cfg.get("set1") or {}, 1: cfg.get("set2") or {}}, "knobs": cfg.get("knobs") or {},
             "start": [[x0, z0], [x1, z1]]}
+    cur = ROOT / "gamesim" / "unitdefs_current.lua"          # the bots' UnitDefs from today's BAR (eco_sim.py defs <real result> --out ...)
+    if cfg.get("unitdefs", "current") == "current" and cur.exists():
+        args["unitdefs"] = str(cur).replace("\\", "/")
     import eco_sim
     res = eco_sim.lua2py(run(_lua_table(lua, args)))
     wall = time.time() - t0
@@ -433,7 +436,7 @@ def cmd_run(a):
     tag = a.tag or f"{Path(a.bot1).name}_vs_{Path(a.bot2).name}"
     base = ROOT / "gamesim" / "runs" / tag
     cfgs = [{"bot1": a.bot1, "bot2": a.bot2, "seed": s, "minutes": a.minutes, "set1": _parse_set(a.set1), "set2": _parse_set(a.set2),
-             "knobs": knobs, "start": a.start, "out": str(base / f"s{s}")} for s in seeds_of(a.seeds)]
+             "knobs": knobs, "start": a.start, "unitdefs": a.unitdefs, "out": str(base / f"s{s}")} for s in seeds_of(a.seeds)]
     print(f"{len(cfgs)} game(s): {a.bot1} v {a.bot2}, {a.minutes} min -> {base}")
     t0 = time.time()
     if len(cfgs) == 1 or a.jobs <= 1:
@@ -525,6 +528,8 @@ def main():
     p.add_argument("--start", default="close")
     p.add_argument("--tag")
     p.add_argument("--jobs", type=int, default=4)
+    p.add_argument("--unitdefs", default="current", choices=["current", "eco"],
+                   help="the bots' UnitDefs: today's BAR (gamesim/unitdefs_current.lua) or eco_sim's ecosim/unitdefs.lua")
     p.set_defaults(fn=cmd_run)
     p = sub.add_parser("fit")
     p.add_argument("--kinds", default="duel")
