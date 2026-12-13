@@ -399,12 +399,12 @@ def game(cfg):
     d = r.to_dict()
     d["game_sim"] = {"seed": cfg["seed"], "minutes": cfg["minutes"], "over": res.get("over"), "last_frame": res.get("last_frame"),
                      "prof": res.get("prof"), "errors": res.get("errors"), "missing": res.get("missing"),
-                     "timeline": res.get("timeline"), "set1": cfg.get("set1"), "set2": cfg.get("set2"), "knobs": cfg.get("knobs")}
+                     "timeline": res.get("timeline"), "stat": res.get("stat"), "set1": cfg.get("set1"), "set2": cfg.get("set2"), "knobs": cfg.get("knobs")}
     (out / "result.json").write_text(json.dumps(d, indent=1), encoding="utf-8")
     pf = d.get("phi_final") or {}
     return {"seed": cfg["seed"], "winner": d.get("winner"), "method": d.get("winner_method"), "wall": round(wall, 1),
             "frames": res.get("last_frame"), "errors": len(res.get("errors") or []),
-            "phi": [pf.get("phi0"), pf.get("phi1")] if pf else None, "out": str(out)}
+            "phi": [pf.get("phi0"), pf.get("phi1")] if pf else None, "out": str(out), "stat": res.get("stat")}
 
 
 def _game_job(cfg):
@@ -447,6 +447,11 @@ def cmd_run(a):
         else:
             print(f"  seed {r['seed']}: winner {r['winner']} ({r['method']})  phi {r['phi']}  frames {r['frames']}  "
                   f"Lua errors {r['errors']}  {r['wall']} s")
+            for t in ("0", "1"):
+                st = (r.get("stat") or {}).get(t) or (r.get("stat") or {}).get(int(t)) or {}
+                if st:
+                    print(f"      team {t}: lifts {st.get('lifts')} (enemy {st.get('enemy_lifts')}), cargo lost {st.get('cargo_lost')}, "
+                          f"EMP hits {st.get('para_hits')}, units stunned {st.get('stuns')} (killed while stunned {st.get('stunned_kills')})")
     print(f"all done in {time.time() - t0:.0f} s")
 
 

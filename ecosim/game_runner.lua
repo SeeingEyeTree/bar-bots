@@ -93,6 +93,10 @@ return function(args)
         if IsCom(d) then comms[u.team] = comms[u.team] + 1 end
     end
 
+    -- what game_sim.py reports about transports and EMP, per team (the team that acts)
+    local stat = { [0] = { lifts = 0, enemy_lifts = 0, cargo_lost = 0, para_hits = 0, stuns = 0, stunned_kills = 0 },
+                   [1] = { lifts = 0, enemy_lifts = 0, cargo_lost = 0, para_hits = 0, stuns = 0, stunned_kills = 0 } }
+    local stunnedNow = {}
     local deathVis = {}
     W.onKill = function(u, reason)
         local s = slot[u.id]
@@ -102,10 +106,16 @@ return function(args)
         end
         cunits[u.id], extunits[u.id] = nil, nil
         if IsCom(u.d) then comms[u.team] = comms[u.team] - 1 end
+        if stunnedNow[u.id] then
+            local tr = u.carriedBy and units[u.carriedBy]
+            local by = tr and tr.team or (1 - u.team)
+            stat[by].stunned_kills = stat[by].stunned_kills + 1
+            stunnedNow[u.id] = nil
+        end
         if u.cargo then                          -- a transport's cargo dies with it
             local cg = units[u.cargo]
             u.cargo = nil
-            if cg then W.Kill(cg, "transport died") end
+            if cg then stat[u.team].cargo_lost = stat[u.team].cargo_lost + 1; W.Kill(cg, "transport died") end
         end
     end
     W.isStunned = function(u) local s = slot[u.id]; return s and C.stunned(s) end
@@ -151,7 +161,7 @@ return function(args)
                     if #p < 3 then
                         local t = slot[p[1] or -1]
                         if t and units[p[1]] then C.order(s, C.ATTACK, 0, 0, t) else W.PopCmd(u, "no target"); return end
-                    else C.order(s, C.FIGHT, p[1], p[3], -1) end
+                    else C.order(s, C.ATTACK, p[1], p[3], -1) end       -- ATTACK on a position
                 elseif id == CMD.GUARD then
                     local g = units[p[1] or -1]
                     if g then C.order(s, C.FIGHT, g.x, g.z, -1) else W.PopCmd(u, "guard gone"); return end
@@ -501,6 +511,11 @@ return function(args)
                 local aid = b >= 0 and lid[b] or nil
                 local au = aid and units[aid]
                 local para = team ~= 0
+                if para and au then
+                    local st = stat[au.team]
+                    st.para_hits = st.para_hits + 1
+                    if not stunnedNow[id] and C.stunned(a) then stunnedNow[id] = true; st.stuns = st.stuns + 1 end
+                end
                 CallTeam(u.team, "UnitDamaged", id, u.defID, u.team, v, para, -1, -1, aid, au and au.defID, au and au.team)
                 local other = 1 - u.team
                 if teams[other].vis(id) == 3 then
@@ -537,13 +552,20 @@ return function(args)
     end
 
     -- world -> core after every economy step: builders / transports moved, cargo hidden, frames gain hp as they are built
+    local function NoteLift(u)
+        local tr = units[u.carriedBy]
+        if not tr then return end
+        local st = stat[tr.team]
+        st.lifts = st.lifts + 1
+        if tr.team ~= u.team then st.enemy_lifts = st.enemy_lifts + 1 end
+    end
     local function SyncToCore(STEP)
         for id in pairs(extunits) do
             local u = units[id]
             if u then
                 local s = slot[id]
                 if u.carriedBy then
-                    if not u.chidden then u.chidden = true; C.flags(s, Flags(u)) end
+                    if not u.chidden then u.chidden = true; C.flags(s, Flags(u)); NoteLift(u) end
                 else
                     if u.chidden then u.chidden = nil; C.flags(s, Flags(u)) end
                     C.place(s, u.x, u.z, (u.x - (u.lx or u.x)) / STEP, (u.z - (u.lz or u.z)) / STEP)
@@ -556,7 +578,7 @@ return function(args)
             if u then
                 local s = slot[id]
                 if u.carriedBy then
-                    if not u.chidden then u.chidden = true; C.flags(s, Flags(u)) end
+                    if not u.chidden then u.chidden = true; C.flags(s, Flags(u)); NoteLift(u) end
                     local tr = units[u.carriedBy]
                     if tr then u.x, u.z = tr.x, tr.z; W.HashMoveUnit(u) end
                 elseif u.chidden then
@@ -598,6 +620,7 @@ return function(args)
     end
 
     -- ── main loop ───────────────────────────────────────────────────────────
+    local traceDef = os.getenv and os.getenv("GAMESIM_TRACE")
     local END = args.end_frame or 36000
     local STEP = P.STEP
     local wall0 = os.clock()
@@ -628,6 +651,20 @@ return function(args)
             prof.sync = prof.sync + os.clock() - t0
         end
         W.callin("GameFrame", frame)
+        if traceDef and frame % 30 == 0 then
+            -- GAMESIM_TRACE=<unit name>: once a second, every such unit's head command, the core's command, position and targets
+            local n = 0
+            for _, id in ipairs(W.TeamList(0)) do
+                local u = units[id]
+                if u and u.d.name == traceDef and slot[id] and n < 3 then
+                    n = n + 1
+                    local o = C.unit(slot[id])
+                    local c = u.cmds[1]
+                    W.Log(string.format("[GTRACE] %d %s cmd %s {%s} n=%d | core cmd %d eng %d hp %.0f at %.0f,%.0f v %.1f,%.1f", id, u.d.name,
+                        c and c.id or "-", c and W.PStr(c.params) or "", #u.cmds, o[11], o[12] >= 0 and (lid[o[12]] or -1) or -1, o[4], o[0], o[1], o[2], o[3]))
+                end
+            end
+        end
         if frame % P.SAMPLE_EVERY == 0 then Sample(frame) end
         -- deathmode com: a team with no commander left has lost (the stats widget self-destructs both at END_FRAME)
         if frame > 30 and frame < END then
@@ -654,7 +691,7 @@ return function(args)
     table.sort(missing)
     return {
         args = { bots = args.bots, seed = args.seed, end_frame = END, knobs = args.knobs or {} },
-        log = log, errors = errors, missing = missing, timeline = timeline, over = over, last_frame = W.frame,
+        log = log, errors = errors, missing = missing, timeline = timeline, over = over, last_frame = W.frame, stat = stat,
         prof = { wall = os.clock() - wall0, callin0 = prof.callin[0], callin1 = prof.callin[1], core = prof.core,
                  step = prof.step, orders = prof.orders, sync = prof.sync, orders_given = W.ordersGiven or 0 },
     }

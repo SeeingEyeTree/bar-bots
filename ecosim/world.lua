@@ -466,7 +466,10 @@ function W.Kill(u, reason, attackerID)
     if u.capFree then T.armyFree = T.armyFree - 1 else T.count = T.count - 1 end
     u.dead = true
     if u.cat ~= "army" then Event("destroyed", { id = u.id, name = u.d.name, reason = reason, x = u.x, z = u.z }) end
+    -- game_sim: the engine's dying unit is still readable during UnitDestroyed (bomb_run credits kills by its position)
+    if W.game then W.units[u.id] = u end
     W.callin("UnitDestroyed", u.id, u.defID, u.team, attackerID, nil, nil)     -- attackerID: stress_recovery.py kills "as the enemy"
+    if W.game then W.units[u.id] = nil end
 end
 
 local function Finish(t)

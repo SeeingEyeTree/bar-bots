@@ -61,7 +61,7 @@ enum { K_HITSCAN, K_BALLISTIC, K_MISSILE, K_STARBURST, K_BOMB, K_LASER, K_FLAME,
 enum { C_STOP, C_MOVE, C_FIGHT, C_ATTACK, C_PATROL };
 /* global knobs (gs_knob): calibration factors */
 enum { G_SPRAY, G_SPLASH, G_SPACING, G_SEP, G_AIR_TURN, G_GRAVITY, G_FF, G_STOP_FRAC, G_ENGAGE_PAD, G_LEAD_ERR, G_LINE, G_UNIT_H,
-       G_BLOCK, G_AIR_PASS, G_PATH_FF, G_MUZZLE, G_BEAM_SPREAD, G_SIDESTEP, G_EMP_DECLINE, G_LOS_EVERY, G_N };
+       G_BLOCK, G_AIR_PASS, G_PATH_FF, G_MUZZLE, G_BEAM_SPREAD, G_SIDESTEP, G_EMP_DECLINE, G_LOS_EVERY, G_AIR_HIT, G_BADAIR_HIT, G_N };
 enum { F_HIDDEN = 1, F_INERT = 2, F_EXT = 4 };
 #define LOSC 64                   /* LOS cell, elmos */
 #define LGN 200                   /* LOS cells a side at most */
@@ -72,7 +72,7 @@ typedef struct { float u[U_N]; float w[MAXW][W_N]; float dmg[MAXW][NARM]; float 
 
 static Def defs[MAXD];
 static const float knob0[G_N] = {1.0f, 1.0f, 1.0f, 0.2f, 0.04f, 0.144f, 1.0f, 0.92f, 400.0f, 1.0f, 1.0f, 1.2f, 1.0f, 1.0f, 1.0f, 0.8f, 0.0f, 0.3f,
-                                 40.0f, 15.0f};
+                                 40.0f, 15.0f, 0.5f, 0.3f};
 static float knob[G_N];
 
 /* units: struct of arrays, by slot */
@@ -155,6 +155,7 @@ API int gs_spawn(int def, int team, float x, float z, float heading) {
 API void gs_order(int i, int cmd, float x, float z, int tgt) {
     if (i < 0 || i >= n_units || !ualive[i]) return;
     if (cmd == C_PATROL) { ucx2[i] = ux[i]; ucz2[i] = uz[i]; }
+    if (cmd == C_STOP) { x = ux[i]; z = uz[i]; }        /* STOP: an idle plane circles where it is, not at the point given */
     ucmd[i] = cmd; ucx[i] = x; ucz[i] = z; ucmdtgt[i] = tgt; ueng[i] = -1;
 }
 API void gs_states(int i, int fire, int move) {
@@ -282,7 +283,10 @@ static float max_range(int i, int air_target) {
 /* ---- engage targets (FIGHT, PATROL, ATTACK) ------------------------------------------------------------------------ */
 static void update_engage(int i) {
     int c = ucmd[i];
-    if (c == C_ATTACK) { ueng[i] = (ucmdtgt[i] >= 0 && ualive[ucmdtgt[i]]) ? ucmdtgt[i] : -1; if (ueng[i] < 0) ucmd[i] = C_STOP; return; }
+    if (c == C_ATTACK) {
+        if (ucmdtgt[i] < 0) { ueng[i] = -1; return; }                    /* ATTACK on a position: kept until done */
+        ueng[i] = ualive[ucmdtgt[i]] ? ucmdtgt[i] : -1; if (ueng[i] < 0) ucmd[i] = C_STOP; return;
+    }
     if (c != C_FIGHT && c != C_PATROL && c != C_STOP) { ueng[i] = -1; return; }
     if (ufire[i] < 2) { ueng[i] = -1; return; }
     float r = max_range(i, -1);
@@ -328,9 +332,11 @@ static void move_unit(int i) {
     float maxs = d->u[U_SPEED];
     if (upara[i] > d->u[U_HP]) { maxs = 0; if (d->u[U_FLY] > 0 && d->u[U_HOVER] <= 0) maxs = d->u[U_SPEED]; }
     int e = ueng[i];
-    if (e >= 0 && ualive[e]) {
-        float dx = ux[e] - ux[i], dz = uz[e] - uz[i], dist = sqrtf(dx * dx + dz * dz);
-        float r = max_range(i, is_air(e)) * knob[G_STOP_FRAC];
+    int gnd = ucmd[i] == C_ATTACK && ucmdtgt[i] < 0;
+    if ((e >= 0 && ualive[e]) || gnd) {
+        float ex = gnd ? ucx[i] : ux[e], ez = gnd ? ucz[i] : uz[e];
+        float dx = ex - ux[i], dz = ez - uz[i], dist = sqrtf(dx * dx + dz * dz);
+        float r = max_range(i, gnd ? 0 : is_air(e)) * knob[G_STOP_FRAC];
         if (d->u[U_FLY] > 0 && d->u[U_HOVER] <= 0) {
             /* plane: fly through the target, keep going until it is a turn plus a run-in away, then turn back */
             float turn = d->u[U_TURN] > 0 ? d->u[U_TURN] : knob[G_AIR_TURN];
@@ -339,15 +345,15 @@ static void move_unit(int i) {
             if (upass[i]) { if (dist > ext) upass[i] = 0; }
             else if (ahead < 0 && dist < ext * 0.5f) upass[i] = 1;
             if (upass[i]) steer(i, ux[i] + uvx[i] * 10.0f, uz[i] + uvz[i] * 10.0f, maxs);
-            else steer(i, ux[e], uz[e], maxs);
+            else steer(i, ex, ez, maxs);
         } else if (ublock[i] > 0 && dist > 1 && knob[G_SIDESTEP] > 0) {
             /* in range but a friend is in the way (the engine's TryTarget fails): keep moving, stepping to one side, so a blob
                spreads into a firing line */
             float side = (i & 1) ? 1.0f : -1.0f, px = -dz / dist * side, pz = dx / dist * side;
             float off = dist * 0.6f * knob[G_SIDESTEP];
             steer(i, ux[i] + dx / dist * 40.0f + px * off, uz[i] + dz / dist * 40.0f + pz * off, maxs);
-        } else if (dist > r) steer(i, ux[e], uz[e], maxs);
-        else steer(i, ux[e], uz[e], 0);
+        } else if (dist > r) steer(i, ex, ez, maxs);
+        else steer(i, ex, ez, 0);
         return;
     }
     if (ucmd[i] == C_MOVE || ucmd[i] == C_FIGHT || ucmd[i] == C_PATROL) {
@@ -555,28 +561,37 @@ static float flight_frames(const float *w, float dist, float h) {
     }
 }
 
-static void fire_shot(int i, int k, int j) {
+/* a shot at target unit j (j >= 0), or at the ground point (gx, gz) when j < 0 (ATTACK on a position) */
+static void fire_at(int i, int k, int j, float gx, float gz) {
     Def *d = &defs[udef[i]];
     const float *w = d->w[k];
     int kind = (int)w[W_KIND];
-    float dx = ux[j] - ux[i], dz = uz[j] - uz[i], dist = sqrtf(dx * dx + dz * dz);
-    float h = alt(i) - alt(j);
+    float jx = j >= 0 ? ux[j] : gx, jz = j >= 0 ? uz[j] : gz, jvx = j >= 0 ? uvx[j] : 0, jvz = j >= 0 ? uvz[j] : 0;
+    float jrad = j >= 0 ? defs[udef[j]].u[U_RADIUS] : 0;
+    float dx = jx - ux[i], dz = jz - uz[i], dist = sqrtf(dx * dx + dz * dz);
+    float h = alt(i) - (j >= 0 ? alt(j) : 0);
     float t = flight_frames(w, dist, h);
     float tx, tz;
-    int air = is_air(j), track = w[W_TRACKS] > 0 && kind != K_BOMB;
+    int air = j >= 0 ? is_air(j) : 0, track = j >= 0 && w[W_TRACKS] > 0 && kind != K_BOMB;
+    if (air && !is_air(i)) {
+        /* ground -> air: real planes dodge (the arena: AA lands about half of what the sim did), and a weapon that only takes
+           aircraft as a bad target lands far less (Grunts / Raiders ~0 on bombers) */
+        float p = knob[G_AIR_HIT] * (w[W_BAD_AIR] > 0 ? knob[G_BADAIR_HIT] : 1.0f);
+        if (p < 1.0f && frand() > p) return;
+    }
     if (kind == K_BOMB) {
         tx = ux[i] + uvx[i] * t; tz = uz[i] + uvz[i] * t;
-    } else if (kind == K_HITSCAN || track) {
-        tx = ux[j]; tz = uz[j];
+    } else if (kind == K_HITSCAN || track || j < 0) {
+        tx = jx; tz = jz;
     } else {
         /* lead: aim where the target will be after the flight time (two passes: the led point's own flight time), scaled by the
            engine's per-shot predict multiplier: mix(U(0, 2), 1, predictBoost) */
         float pb = w[W_PREDICT_BOOST];
         float mult = pb + (1.0f - pb) * (1.0f + (frand() * 2.0f - 1.0f) * knob[G_LEAD_ERR]);
-        tx = ux[j] + uvx[j] * t; tz = uz[j] + uvz[j] * t;
+        tx = jx + jvx * t; tz = jz + jvz * t;
         float ex = tx - ux[i], ez = tz - uz[i];
         t = flight_frames(w, sqrtf(ex * ex + ez * ez), h);
-        tx = ux[j] + uvx[j] * t * mult; tz = uz[j] + uvz[j] * t * mult;
+        tx = jx + jvx * t * mult; tz = jz + jvz * t * mult;
     }
     int moving = uspd[i] > 0.05f;
     float err = (w[W_SPRAY] + (moving ? w[W_MOVACC] : w[W_ACC])) * knob[G_SPRAY];
@@ -601,7 +616,7 @@ static void fire_shot(int i, int k, int j) {
         }
     }
     int at = frame_no + (int)(t + 0.5f);
-    int bf = (kind == K_HITSCAN && knob[G_BEAM_SPREAD] > 0) ? (int)w[W_BEAM_FRAMES] : 1;   /* off: 74.5% vs 78.9% agreement */
+    int bf = (j >= 0 && kind == K_HITSCAN && knob[G_BEAM_SPREAD] > 0) ? (int)w[W_BEAM_FRAMES] : 1;   /* off: 74.5% vs 78.9% agreement */
     if (bf > 1 && at <= frame_no) {
         /* a beam: its damage arrives over bf frames, on the target while it lives; what is left when it dies is lost */
         for (int k2 = 1; k2 < bf && np < MAXP; k2++) {
@@ -612,8 +627,8 @@ static void fire_shot(int i, int k, int j) {
         g_scale = 1.0f / bf;
     }
     if (at <= frame_no) {
-        int direct = kind == K_HITSCAN && err <= 0 ? j : -1;
-        g_h0 = d->u[U_RADIUS] * knob[G_UNIT_H] * knob[G_MUZZLE]; g_h1 = defs[udef[j]].u[U_RADIUS] * knob[G_UNIT_H] * 0.5f;
+        int direct = (j >= 0 && kind == K_HITSCAN && err <= 0) ? j : -1;
+        g_h0 = d->u[U_RADIUS] * knob[G_UNIT_H] * knob[G_MUZZLE]; g_h1 = jrad * knob[G_UNIT_H] * 0.5f;
         if (apex >= 0) { float sf; int lh = (knob[G_BLOCK] > 0 && kind == K_HITSCAN) ? line_units(ux[i], uz[i], tx, tz, 1 - (uteam[i] & 1), apex, &sf, i, 1.0f)
                                                                                     : line_hit(ux[i], uz[i], tx, tz, uteam[i], apex, &sf, i); if (lh >= 0) { tx = ux[lh]; tz = uz[lh]; direct = lh; } }
         explode(tx, tz, air, udef[i], k, i, uteam[i], direct);
@@ -624,14 +639,24 @@ static void fire_shot(int i, int k, int j) {
     Proj *p = &proj[np++];
     p->at = at; p->owner = i; p->team = uteam[i]; p->def = udef[i]; p->wi = k; p->tgt = j; p->air = air; p->track = track;
     p->x = tx; p->z = tz; p->x0 = ux[i]; p->z0 = uz[i]; p->apex = track ? -1.0f : apex;
-    p->h0 = d->u[U_RADIUS] * knob[G_UNIT_H] * knob[G_MUZZLE]; p->h1 = defs[udef[j]].u[U_RADIUS] * knob[G_UNIT_H] * 0.5f;
+    p->h0 = d->u[U_RADIUS] * knob[G_UNIT_H] * knob[G_MUZZLE]; p->h1 = jrad * knob[G_UNIT_H] * 0.5f;
     p->scale = 1.0f;
+}
+static void fire_shot(int i, int k, int j) { fire_at(i, k, j, 0, 0); }
+
+/* is the attack-ground point (ucx, ucz) in reach of weapon w (2D, the ground) */
+static int ground_ok(int i, const float *w) {
+    if (w[W_CAN_GROUND] <= 0) return 0;
+    float dx = ucx[i] - ux[i], dz = ucz[i] - uz[i], dy = alt(i) * w[W_HEIGHTMOD];
+    return dx * dx + dz * dz + dy * dy <= w[W_RANGE] * w[W_RANGE];
 }
 
 static void weapons(int i) {
     Def *d = &defs[udef[i]];
     if (upara[i] > d->u[U_HP] || (uflag[i] & (F_HIDDEN | F_INERT))) return;
     int nw = (int)d->u[U_NWEAP];
+    int ground = ucmd[i] == C_ATTACK && ucmdtgt[i] < 0;      /* ATTACK on a position */
+    int hold = ufire[i] == 0;                                   /* hold fire: commanded targets only (the engine) */
     for (int k = 0; k < nw; k++) {
         const float *w = d->w[k];
         if (w[W_KIND] == K_NONE) continue;
@@ -640,17 +665,37 @@ static void weapons(int i) {
             usalvot[i][k] -= 1;
             if (usalvot[i][k] > 0) continue;
             int j = uwt[i][k];
-            if (j >= 0 && ualive[j]) for (int p = 0; p < (int)w[W_PROJ]; p++) fire_shot(i, k, j);
+            if (j == -2) for (int p = 0; p < (int)w[W_PROJ]; p++) fire_at(i, k, -1, ucx[i], ucz[i]);
+            else if (j >= 0 && ualive[j]) for (int p = 0; p < (int)w[W_PROJ]; p++) fire_shot(i, k, j);
             usalvo[i][k]--; usalvot[i][k] = w[W_SALVO_DELAY];
             continue;
         }
-        if (urel[i][k] > 0 || ufire[i] == 0) continue;
+        if (urel[i][k] > 0) continue;
         float r2 = w[W_RANGE] * w[W_RANGE];
+        if (ground) {
+            if (!ground_ok(i, w)) continue;
+            if (w[W_KIND] == K_BOMB) {
+                float t = flight_frames(w, 0, alt(i));
+                float bx = ux[i] + uvx[i] * t - ucx[i], bz = uz[i] + uvz[i] * t - ucz[i];
+                float lim = w[W_AOE] + 24.0f;
+                if (bx * bx + bz * bz > lim * lim) continue;
+            }
+            team_stat[uteam[i] & 1][0] += 1;
+            for (int p = 0; p < (int)w[W_PROJ]; p++) fire_at(i, k, -1, ucx[i], ucz[i]);
+            urel[i][k] = w[W_RELOAD];
+            usalvo[i][k] = (int)w[W_SALVO] - 1; usalvot[i][k] = w[W_SALVO_DELAY];
+            uwt[i][k] = -2;
+            /* a plane's bomb run on a position is one pass (the engine's air AI finishes the command after the drop) */
+            if (w[W_KIND] == K_BOMB && d->u[U_FLY] > 0) { ucmd[i] = C_STOP; ucx[i] = ux[i]; ucz[i] = uz[i]; }
+            continue;
+        }
         int j = uwt[i][k];
         /* the commanded / engaged target first, then keep the current one, else search (every 3rd frame) */
         int e = ueng[i], st = uset[i];
+        int commanded = ucmd[i] == C_ATTACK;
         if (st >= 0 && ualive[st] && !(uflag[st] & F_HIDDEN) && weapon_ok(w, st) && wdist2(i, w, st) <= r2) j = st;
-        else if (e >= 0 && ualive[e] && !(uflag[e] & F_HIDDEN) && weapon_ok(w, e) && wdist2(i, w, e) <= r2) j = e;
+        else if (e >= 0 && ualive[e] && !(uflag[e] & F_HIDDEN) && weapon_ok(w, e) && wdist2(i, w, e) <= r2 && (!hold || commanded)) j = e;
+        else if (hold) continue;
         else if (!(j >= 0 && ualive[j] && weapon_ok(w, j) && wdist2(i, w, j) <= r2 && !is_bad(w, j))) {
             if ((frame_no + uprio[i]) % 3 != 0) continue;
             j = nearest_enemy(i, w[W_RANGE], w);

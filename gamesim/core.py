@@ -24,7 +24,7 @@ WI = {k: i for i, k in enumerate(W)}
 MAXW, NARM = 6, 16
 K_HITSCAN, K_BALLISTIC, K_MISSILE, K_STARBURST, K_BOMB, K_LASER, K_FLAME, K_NONE = range(8)
 STOP, MOVE, FIGHT, ATTACK, PATROL = range(5)
-KNOBS = ["SPRAY", "SPLASH", "SPACING", "SEP", "AIR_TURN", "GRAVITY", "FF", "STOP_FRAC", "ENGAGE_PAD", "LEAD_ERR", "LINE", "UNIT_H", "BLOCK", "AIR_PASS", "PATH_FF", "MUZZLE", "BEAM_SPREAD", "SIDESTEP"]
+KNOBS = ["SPRAY", "SPLASH", "SPACING", "SEP", "AIR_TURN", "GRAVITY", "FF", "STOP_FRAC", "ENGAGE_PAD", "LEAD_ERR", "LINE", "UNIT_H", "BLOCK", "AIR_PASS", "PATH_FF", "MUZZLE", "BEAM_SPREAD", "SIDESTEP", "EMP_DECLINE", "LOS_EVERY", "AIR_HIT", "BADAIR_HIT"]
 KIND = {"BeamLaser": K_HITSCAN, "LightningCannon": K_HITSCAN, "Rifle": K_HITSCAN, "Melee": K_HITSCAN,
         "Cannon": K_BALLISTIC, "EmgCannon": K_BALLISTIC, "MissileLauncher": K_MISSILE, "StarburstLauncher": K_STARBURST,
         "AircraftBomb": K_BOMB, "LaserCannon": K_LASER, "Flame": K_FLAME, "TorpedoLauncher": K_NONE, "DGun": K_NONE,

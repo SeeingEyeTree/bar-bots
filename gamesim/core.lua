@@ -45,7 +45,7 @@ return function(path)
     end
     M.KNOBS = { SPRAY = 0, SPLASH = 1, SPACING = 2, SEP = 3, AIR_TURN = 4, GRAVITY = 5, FF = 6, STOP_FRAC = 7, ENGAGE_PAD = 8,
                 LEAD_ERR = 9, LINE = 10, UNIT_H = 11, BLOCK = 12, AIR_PASS = 13, PATH_FF = 14, MUZZLE = 15, BEAM_SPREAD = 16,
-                SIDESTEP = 17, EMP_DECLINE = 18, LOS_EVERY = 19 }
+                SIDESTEP = 17, EMP_DECLINE = 18, LOS_EVERY = 19, AIR_HIT = 20, BADAIR_HIT = 21 }
     M.STOP, M.MOVE, M.FIGHT, M.ATTACK, M.PATROL = 0, 1, 2, 3, 4
     M.F_HIDDEN, M.F_INERT, M.F_EXT = 1, 2, 4
 
