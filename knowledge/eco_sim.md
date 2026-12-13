@@ -99,7 +99,18 @@ in a sweep, `"phys": {"ARMY_UNCAPPED": true}`) keeps the army alive and ordered 
 is the uncapped army. CORE_v5, seed 1, 20 min: income at 20:00 was 1294 m/s off (cap hit, 176k metal wasted) and 2717 m/s on
 (2103 capped units at the end; 1288 uncapped army units at 18:00).
 
-## Same seed, same game: `--deterministic` (2026-11-27, KPF 36)
+## Same seed, same game: every run (2026-12-13, ported from MetalBot b10175c / 78624af)
+
+Every run now repeats exactly: `ecosim/runner.lua` gives widgets a `pairs` that passes number/boolean-keyed tables through and sorts
+every other table's keys (object keys by first sighting), and turns the JIT off (`jit.off()`: LuaJIT's address-hashed hot counters and
+compiled float bits parted ~1 run in 7). CORE_v5 seed 6 `--sink`, 20 min: 20 of 20 parallel runs identical (income 1785 at 20:00,
+43821 orders), ~16 s a game. Switches: `ECOSIM_NONDETERMINISTIC=1` (engine order), `ECOSIM_JIT=1`, `ECOSIM_PAIRS_STATS=1`,
+`ECOSIM_PAIRS_SHUFFLE=<n>` (+ `_SITE=<file:line>`: which loops' choices depend on visit order), `ECOSIM_STATE_DUMP=<file>`.
+`--deterministic` is a no-op. `GetUnitsInCylinder` / `InRectangle` / `InSphere` now honour `MY_UNITS` / `ALLY_UNITS` / `ENEMY_UNITS`,
+and `--set` reaches modules that read `M.CFG` at use time. Order-stream gate: `python gamesim/order_check.py save | check`.
+Numbers from before this change were played in a different (random) order: do not compare them with new runs.
+
+### History: `--deterministic` (2026-11-27, KPF 36)
 
 LuaJIT's `pairs` order changes per process, and with live armies (`--no-vacuum`) that splits two runs of one seed (CORE_v5 seed 1: at 9:20,
 574k vs 625k metal by 20:00). Vacuum runs matched exactly in 3 of 3. `--deterministic` (sweep base `"deterministic": true`) uses the fixed

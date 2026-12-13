@@ -192,16 +192,31 @@ function A.Install(W, P, defsById, defsByName, weaponDefs, root, simCfg)
         if not (u and v) then return nil end
         return math.sqrt((u.x - v.x) ^ 2 + (u.z - v.z) ^ 2)
     end
-    S.GetUnitsInCylinder = function(x, z, r, team)
-        if team and team < 0 then team = nil end
-        return W.UnitsInCylinder(x, z, r, team)
+    -- team < 0 is the engine's selector: -1 ALL_UNITS, -2 MY_UNITS, -3 ALLY_UNITS, -4 ENEMY_UNITS (ported from MetalBot 2026-12-13:
+    -- every negative value used to mean "all", so the flak element's ENEMY_UNITS query found our own aircraft and the trucks aimed at them)
+    local function TeamSel(ids, team)
+        if team ~= -4 then return ids end
+        local out = {}
+        for _, id in ipairs(ids) do
+            local u = units[id]
+            if u and u.ally ~= myTeam then out[#out + 1] = id end
+        end
+        return out
     end
-    S.GetUnitsInSphere = function(x, y, z, r, team) return W.UnitsInCylinder(x, z, r, team) end
+    local function TeamArg(team)
+        if team == -2 or team == -3 then return myTeam end
+        if team and team < 0 then return nil end
+        return team
+    end
+    S.GetUnitsInCylinder = function(x, z, r, team)
+        return TeamSel(W.UnitsInCylinder(x, z, r, TeamArg(team)), team)
+    end
+    S.GetUnitsInSphere = function(x, y, z, r, team) return S.GetUnitsInCylinder(x, z, r, team) end
     S.GetUnitsInRectangle = function(x0, z0, x1, z1, team)
         local cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
         local r = math.sqrt((x1 - x0) ^ 2 + (z1 - z0) ^ 2) / 2
         local out = {}
-        for _, id in ipairs(W.UnitsInCylinder(cx, cz, r, team)) do
+        for _, id in ipairs(TeamSel(W.UnitsInCylinder(cx, cz, r, TeamArg(team)), team)) do
             local u = units[id]
             if u.x >= x0 and u.x <= x1 and u.z >= z0 and u.z <= z1 then out[#out + 1] = id end
         end

@@ -14,34 +14,124 @@ return function(args)
     if args.sink then P.SINK.on = true end
     P.SEED = args.seed or 1
     math.randomseed(args.seed or 1)
-    if args.deterministic or (os.getenv and os.getenv("ECOSIM_ORDER_DUMP")) then
-        -- order dumps are diffed between two runs: make `pairs` visit keys in a fixed order (LuaJIT randomises string-hash
-        -- order per process, which otherwise changes tie-breaks between runs).  Slower; only for refactor checks.
-        -- KPF 36 (2026-11-27): eco_sim.py --deterministic turns it on without the dump, so the same seed gives the same game.
-        local rawpairs, rank = pairs, { number = 1, string = 2, boolean = 3 }
+    -- DETERMINISTIC ITERATION (ported from MetalBot 2026-12-13, on in every run).  LuaJIT seeds its string hash from OS randomness
+    -- per Lua state, and hashes table / function keys by address, so `pairs` visits string- and object-keyed tables in a different
+    -- order in every process.  Any loop that keeps "the first / best" with a tie, or acts in visit order, then makes a different
+    -- choice, and the run diverges (MetalBot: the same bot + seed gave income at 20:00 of 1709-2483).  A table whose keys are all
+    -- numbers / booleans already iterates the same way in every run (they hash by value): passed through untouched (fast).  Any
+    -- other table's keys are sorted (numbers < strings < booleans < the rest).  Table / function keys are ranked by when `pairs`
+    -- first met them.  ECOSIM_NONDETERMINISTIC=1 turns it off; ECOSIM_PAIRS_STATS=1 prints how many pairs() calls took which path.
+    -- (`--deterministic` / args.deterministic, KPF 36, is now the default and a no-op.)
+    -- JIT OFF: LuaJIT's hot counters are hashed by bytecode address and compiled code does not always give the interpreter's float
+    -- bits, so ~1 run in 7 parted from the rest; with the JIT off 40 of 40 runs were identical and a game ran faster (the bot's code
+    -- is branchy).  ECOSIM_JIT=1 turns it back on.
+    local function EnvOn(name) local v = os.getenv and os.getenv(name); return v ~= nil and v ~= "" and v ~= "0" end
+    if jit and not EnvOn("ECOSIM_JIT") then jit.off(); jit.flush() end
+    if not EnvOn("ECOSIM_NONDETERMINISTIC") then
+        local rawpairs, rawnext, type, sort = pairs, next, type, table.sort
+        local RANK = { number = 1, string = 2, boolean = 3 }
+        local seq, nseq = setmetatable({}, { __mode = "k" }), 0      -- object key -> first-seen number
+        local stats = EnvOn("ECOSIM_PAIRS_STATS") and { fast = 0, sorted = 0, objects = 0, sites = {}, calls = {} } or nil
+        -- ECOSIM_PAIRS_SHUFFLE=<n>: a different but repeatable order (sorted, then shuffled by a private generator seeded with n;
+        -- math.random is not touched).  ECOSIM_PAIRS_SHUFFLE_SITE=<file:line>[,...] limits it to pairs() calls made at those lines.
+        local shuffleSeed = os.getenv and tonumber(os.getenv("ECOSIM_PAIRS_SHUFFLE") or "")
+        local shuffleSites
+        if shuffleSeed and os.getenv("ECOSIM_PAIRS_SHUFFLE_SITE") then
+            shuffleSites = {}
+            for site in string.gmatch(os.getenv("ECOSIM_PAIRS_SHUFFLE_SITE"), "[^,]+") do shuffleSites[site] = true end
+        end
+        local rs = (shuffleSeed or 1) * 2654435761 % 2147483647
+        if rs == 0 then rs = 1 end
+        local function srand(n)                       -- Park-Miller, private to the shuffle
+            rs = rs * 16807 % 2147483647
+            return 1 + rs % n
+        end
+        local function CallSite()
+            local info = debug.getinfo(3, "Sl")
+            return info and (info.short_src .. ":" .. (info.currentline or 0)) or "?"
+        end
         local function less(a, b)
             local ta, tb = type(a), type(b)
-            if ta ~= tb then return (rank[ta] or 9) < (rank[tb] or 9) end
+            if ta ~= tb then return (RANK[ta] or 9) < (RANK[tb] or 9) end
             if ta == "number" or ta == "string" then return a < b end
-            return false
+            if ta == "boolean" then return (not a) and b end
+            return seq[a] < seq[b]
         end
-        pairs = function(t)
-            local mt = getmetatable(t)
-            if mt and mt.__pairs then return rawpairs(t) end
-            local keys, n, sortable = {}, 0, true
-            for k in rawpairs(t) do
-                n = n + 1; keys[n] = k
-                if type(k) ~= "number" and type(k) ~= "string" then sortable = false end
-            end
-            if not sortable then return rawpairs(t) end
-            table.sort(keys, less)
-            local i = 0
+        local function iter(keys)
+            local i, t = 0, keys.t
             return function()
                 i = i + 1
                 local k = keys[i]
                 if k == nil then return nil end
                 return k, t[k]
-            end, t, nil
+            end
+        end
+        pairs = function(t)
+            local mt = getmetatable(t)
+            if mt and mt.__pairs then return rawpairs(t) end
+            local keys, n, kind = nil, 0, 0           -- kind: 0 numbers / booleans only, 1 + strings, 2 + objects
+            for k in rawnext, t do
+                local tk = type(k)
+                if tk == "string" then
+                    if kind < 1 then kind = 1 end
+                elseif tk ~= "number" and tk ~= "boolean" then
+                    kind = 2
+                end
+                n = n + 1
+            end
+            if kind == 0 then
+                if stats then stats.fast = stats.fast + 1 end
+                return rawnext, t, nil
+            end
+            keys = { t = t }
+            local objs
+            n = 0
+            for k in rawnext, t do
+                n = n + 1; keys[n] = k
+                local tk = type(k)
+                if tk ~= "number" and tk ~= "string" and tk ~= "boolean" and not seq[k] then
+                    objs = objs or {}; objs[#objs + 1] = k
+                end
+            end
+            if objs then
+                -- unseen object keys get the next numbers in the order this walk met them (repeatable only if one is new per walk)
+                for _, k in ipairs(objs) do nseq = nseq + 1; seq[k] = nseq end
+                if stats then
+                    stats.objects = stats.objects + 1
+                    local info = debug.getinfo(2, "Sl")
+                    local site = info and (info.short_src .. ":" .. (info.currentline or 0)) or "?"
+                    stats.sites[site] = (stats.sites[site] or 0) + #objs
+                end
+            end
+            if stats then
+                stats.sorted = stats.sorted + 1
+                if n > 1 then local site = CallSite(); stats.calls[site] = (stats.calls[site] or 0) + 1 end
+            end
+            if kind == 1 then
+                local allStr = true
+                for i = 1, n do if type(keys[i]) ~= "string" then allStr = false; break end end
+                if allStr then sort(keys) else sort(keys, less) end
+            else
+                sort(keys, less)
+            end
+            if shuffleSeed and n > 1 and (not shuffleSites or shuffleSites[CallSite()]) then
+                for i = n, 2, -1 do local j = srand(i); keys[i], keys[j] = keys[j], keys[i] end
+            end
+            return iter(keys)
+        end
+        if stats then
+            ECOSIM_PAIRS_STATS_REPORT = function()
+                local rows = {}
+                for site, n in rawpairs(stats.sites) do rows[#rows + 1] = { site, n } end
+                sort(rows, function(a, b) return a[2] > b[2] end)
+                local out = { string.format("[PAIRS] fast %d, sorted %d, with new object keys %d", stats.fast, stats.sorted, stats.objects) }
+                for i = 1, math.min(25, #rows) do out[#out + 1] = string.format("[PAIRS]   %6d object keys first met at %s", rows[i][2], rows[i][1]) end
+                local crow = {}
+                for site, n in rawpairs(stats.calls) do crow[#crow + 1] = { site, n } end
+                sort(crow, function(a, b) return a[2] > b[2] end)
+                for i = 1, #crow do out[#out + 1] = string.format("[PAIRS-SITE] %d %s", crow[i][2], crow[i][1]) end
+                return table.concat(out, "\n")
+            end
         end
     end
 
@@ -183,6 +273,17 @@ return function(args)
     end
 
     for i = 1, #widgets do CallW(widgets[i], "Initialize") end
+    -- --set for a module that never went through BC.Apply (it reads M.CFG at use time, e.g. army_groups): written into its CFG table
+    for m, ov in pairs(setOv) do
+        if not applied[m] and modules[m] then
+            local parts = {}
+            for _, r in ipairs(modules[m]) do for k, v in pairs(ov) do r.CFG[k] = v end end
+            for k, v in pairs(ov) do parts[#parts + 1] = k .. "=" .. tostring(v) end
+            table.sort(parts)
+            applied[m] = true
+            W.Log("[SIM] override " .. m .. ".CFG: " .. table.concat(parts, " "))
+        end
+    end
     if args.patch then
         local ok, e = pcall(dofile, args.patch)
         if not ok then errors[#errors + 1] = { frame = 0, widget = "patch", err = tostring(e) } end
@@ -237,6 +338,7 @@ return function(args)
 
     -- ── main loop ───────────────────────────────────────────────────────────
     local END = args.end_frame or 36000
+    local stateDump = os.getenv and os.getenv("ECOSIM_STATE_DUMP") and io.open(os.getenv("ECOSIM_STATE_DUMP"), "w")
     local STEP = P.STEP
     local snapEvery = args.snap_every or 1800
     local wall0 = os.clock()
@@ -259,9 +361,22 @@ return function(args)
         W.callin("GameFrame", frame)
         if frame % P.SAMPLE_EVERY == 0 then Sample(frame) end
         if frame % snapEvery == 0 then Snap(frame) end
+        if stateDump and frame % 30 == 0 then
+            -- ECOSIM_STATE_DUMP=<file>: one line per second of every unit's id / position / build state / hp, to find where two runs part
+            local ids = {}
+            for id in pairs(W.units) do ids[#ids + 1] = id end
+            table.sort(ids)
+            local parts = { tostring(frame) }
+            for _, id in ipairs(ids) do
+                local u = W.units[id]
+                parts[#parts + 1] = string.format("%d:%.3f,%.3f,%.4f,%.2f", id, u.x or 0, u.z or 0, u.progress or 1, u.hp or u.health or 0)
+            end
+            stateDump:write(table.concat(parts, " "), "\n")
+        end
         if frame % 1800 == 0 then minuteWall[#minuteWall + 1] = os.clock() - wall0 end
         if #errors > 20 then break end
     end
+    if stateDump then stateDump:close() end
 
     -- overrides for modules that never went through BC.Apply: report them (they were not applied)
     local notApplied = {}
@@ -287,5 +402,6 @@ return function(args)
         prof = { wall = os.clock() - wall0, callin = prof.callin, step = prof.step, orders = prof.orders,
                  minute_wall = minuteWall, orders_given = W.ordersGiven or 0, scans = Spring and Spring.__scans },
     }
+    if ECOSIM_PAIRS_STATS_REPORT then io.stderr:write(ECOSIM_PAIRS_STATS_REPORT() .. "\n") end
     return result
 end

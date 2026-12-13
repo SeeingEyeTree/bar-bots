@@ -918,7 +918,7 @@ def main():
     p.add_argument("--army-uncapped", action="store_true",
                    help="armed mobile units take no unit-cap slot, so a --no-vacuum army cannot fill the cap (physics ARMY_UNCAPPED)")
     p.add_argument("--deterministic", action="store_true",
-                   help="fixed pairs() order, so the same seed gives the same game (KPF 36; slower)")
+                   help="no-op: every run is deterministic since 2026-12-13 (sorted pairs + JIT off, ecosim/runner.lua)")
     p.set_defaults(fn=cmd_run)
     p = sub.add_parser("sweep")
     p.add_argument("spec"); p.add_argument("--tag"); p.add_argument("--seeds"); p.add_argument("--jobs", type=int, default=6)
