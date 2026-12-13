@@ -148,6 +148,74 @@ def fight_batch(rows):
     return [fight(r) for r in rows]
 
 
+def fight_batch_k(arg):
+    """(rows, knobs): a batch under its own knobs (fit)."""
+    global _KNOBS
+    rows, _KNOBS = arg
+    return [fight(r) for r in rows]
+
+
+def score(rows, sims):
+    """(winner agreement, strength Spearman) without printing."""
+    by = {r["id"]: r for r in rows}
+    pairs = [(by[s["id"]], s) for s in sims if s["id"] in by]
+    agree = sum(1 for r, s in pairs if winner(r) == winner(s)) / max(1, len(pairs))
+    sc_r, sc_s = defaultdict(list), defaultdict(list)
+    for r, s in pairs:
+        if len(r["a"]["units"]) != 1 or len(r["b"]["units"]) != 1:
+            continue
+        na, nb = next(iter(r["a"]["units"])), next(iter(r["b"]["units"]))
+        sc_r[na].append(frac(r, "a") - frac(r, "b")); sc_r[nb].append(frac(r, "b") - frac(r, "a"))
+        sc_s[na].append(frac(s, "a") - frac(s, "b")); sc_s[nb].append(frac(s, "b") - frac(s, "a"))
+    names = sorted(k for k in sc_r if len(sc_r[k]) >= 3)
+    rho = spearman([statistics.mean(sc_r[k]) for k in names], [statistics.mean(sc_s[k]) for k in names]) if len(names) >= 3 else 0
+    return agree, rho
+
+
+def load_rows(kinds, level):
+    rows = []
+    for line in open(RESULTS, encoding="utf-8"):
+        r = json.loads(line)
+        if r.get("kind") in kinds and r.get("level") == level:
+            rows.append(r)
+    return rows
+
+
+def cmd_fit(a):
+    """Coordinate descent over a few knobs on half the fights (even ids), scored on the other half (held out)."""
+    rows = load_rows(set(a.kinds.split(",")), a.level)
+    train, test = rows[0::2], rows[1::2]          # alternate rows (ids all end in even numbers)
+    core.lib()
+    grid = {}
+    for spec in a.knobs.split(","):
+        k, vals = spec.split("=")
+        grid[k.upper()] = [float(v) for v in vals.split("/")]
+    best = {}
+    with ProcessPoolExecutor(a.jobs, initializer=_init, initargs=(a.defs, {})) as ex:
+        def run(rs, knobs):
+            chunks = [(rs[i::a.jobs], knobs) for i in range(a.jobs)]
+            return [s for part in ex.map(fight_batch_k, chunks) for s in part]
+
+        def obj(knobs):
+            ag, rho = score(train, run(train, knobs))
+            return ag + 0.05 * rho, ag, rho
+        cur = obj(best)
+        print(f"start (defaults): train agreement {cur[1]:.1%}, Spearman {cur[2]:.2f}")
+        for rnd in range(a.rounds):
+            for k, vals in grid.items():
+                for v in vals:
+                    trial = dict(best, **{k: v})
+                    res = obj(trial)
+                    mark = ""
+                    if res[0] > cur[0] + 1e-9:
+                        best, cur, mark = trial, res, "  <- kept"
+                    print(f"  round {rnd + 1} {k}={v:g}: train {res[1]:.1%} rho {res[2]:.2f}{mark}", flush=True)
+        ag0, rho0 = score(test, run(test, {}))
+        ag1, rho1 = score(test, run(test, best))
+    print(f"best knobs {best}")
+    print(f"held-out half ({len(test)} fights): defaults {ag0:.1%} / rho {rho0:.2f}  ->  fitted {ag1:.1%} / rho {rho1:.2f}")
+
+
 def winner(r):
     a, b = r["a"]["hpcost1"], r["b"]["hpcost1"]
     if a <= 0 and b <= 0:
@@ -301,6 +369,15 @@ def main():
     p.add_argument("--detail", action="store_true", help="one line per fight: winner real|sim, reason, secs, survivors, damage dealt")
     p.add_argument("--unit", default="", help="only fights with this unit on either side")
     p.set_defaults(fn=cmd_arena)
+    p = sub.add_parser("fit")
+    p.add_argument("--kinds", default="duel")
+    p.add_argument("--level", type=int, default=1)
+    p.add_argument("--knobs", default="SPACING=0.8/1.2,SEP=0.1/0.4,SPLASH=0.8/1.25,LEAD_ERR=0.7/1.4,STOP_FRAC=0.8/1.0,"
+                                       "ENGAGE_PAD=200/700,UNIT_H=0.9/1.6,MUZZLE=0.5/1.0,AIR_PASS=0.7/1.5")
+    p.add_argument("--rounds", type=int, default=2)
+    p.add_argument("--defs", default="arena", choices=["arena", "current"])
+    p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 4))
+    p.set_defaults(fn=cmd_fit)
     a = ap.parse_args()
     a.fn(a)
 

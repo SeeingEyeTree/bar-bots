@@ -17,7 +17,9 @@
  * lasers, beams) anywhere on the line, arcing shells only where their height along the arc is below the unit's, so a
  * shot into a blob rarely misses everything.  Friends are in the path too (PATH_FF): a shot from the back of a blob hits the
  * friend in front of it, as in the real arena, where 40 Rockos lost 22 of their own to their rockets against aircraft-only AA.
- * BLOCK (off) instead stops a unit firing through friends (an idealised avoidFriendly).  Tracking missiles
+ * BLOCK (on; user 2026-12-13: "units try not to shoot if their projectile will hit a friendly unit") stops a unit firing
+ * when a friend is on the line at that moment; it then keeps moving to find a line (ublock).  So friendly hits come only from
+ * friends that walk into a slow shot's path while it flies.  Tracking missiles
  * land on the target.  Bombs fall from the plane's position along its velocity.
  *
  * Build: python gamesim/build.py   (MSVC cl on Windows, cc elsewhere)
@@ -45,17 +47,18 @@ enum { U_HP, U_SPEED, U_ACC, U_DEC, U_TURN, U_RADIUS, U_SIGHT, U_AIRSIGHT, U_RAD
        U_STATIC, U_NWEAP, U_COST, U_N };
 enum { W_RANGE, W_RELOAD, W_SALVO, W_SALVO_DELAY, W_PROJ, W_AOE, W_EDGE, W_SPEED, W_START_SPEED, W_ACCEL, W_KIND,
        W_TRACKS, W_HIGH, W_SPRAY, W_ACC, W_MOVACC, W_CAN_AIR, W_CAN_GROUND, W_BAD_AIR, W_BAD_GROUND, W_PARA,
-       W_PARA_TIME, W_HEIGHTMOD, W_PREDICT_BOOST, W_N };
+       W_PARA_TIME, W_HEIGHTMOD, W_PREDICT_BOOST, W_BEAM_FRAMES, W_N };
 enum { K_HITSCAN, K_BALLISTIC, K_MISSILE, K_STARBURST, K_BOMB, K_LASER, K_FLAME, K_NONE };
 enum { C_STOP, C_MOVE, C_FIGHT, C_ATTACK, C_PATROL };
 /* global knobs (gs_knob): calibration factors */
 enum { G_SPRAY, G_SPLASH, G_SPACING, G_SEP, G_AIR_TURN, G_GRAVITY, G_FF, G_STOP_FRAC, G_ENGAGE_PAD, G_LEAD_ERR, G_LINE, G_UNIT_H,
-       G_BLOCK, G_AIR_PASS, G_PATH_FF, G_N };
+       G_BLOCK, G_AIR_PASS, G_PATH_FF, G_MUZZLE, G_BEAM_SPREAD, G_SIDESTEP, G_N };
 
 typedef struct { float u[U_N]; float w[MAXW][W_N]; float dmg[MAXW][NARM]; } Def;
 
 static Def defs[MAXD];
-static float knob[G_N] = { 1.0f, 1.0f, 1.0f, 0.2f, 0.04f, 0.144f, 1.0f, 0.92f, 400.0f, 1.0f, 1.0f, 1.2f, 0.0f, 1.0f, 1.0f };
+static const float knob0[G_N] = {1.0f, 1.0f, 1.0f, 0.2f, 0.04f, 0.144f, 1.0f, 0.92f, 400.0f, 1.0f, 1.0f, 1.2f, 1.0f, 1.0f, 1.0f, 0.8f, 0.0f, 0.3f};
+static float knob[G_N];
 
 /* units: struct of arrays, by slot */
 static float ux[MAXU], uz[MAXU], uvx[MAXU], uvz[MAXU], uhead[MAXU], uspd[MAXU], uhp[MAXU], upara[MAXU];
@@ -76,7 +79,7 @@ static float team_stat[2][8];             /* shots fired, blocked by a friend, l
 static int dead_q[MAXU], n_dead;
 
 /* pending impacts */
-typedef struct { int at, owner, team, def, wi, tgt, air, track; float x, z, x0, z0, apex; } Proj;
+typedef struct { int at, owner, team, def, wi, tgt, air, track; float x, z, x0, z0, apex, h0, h1, scale; } Proj;
 static Proj proj[MAXP];
 static int np;
 
@@ -84,6 +87,7 @@ static float frand(void) { rng = (uint32_t)(((uint64_t)rng * 48271u) % 214748364
 
 API void gs_reset(uint32_t seed, int w, int h) {
     rng = seed ? seed : 1;
+    memcpy(knob, knob0, sizeof(knob));      /* every world starts from the default knobs (gs_knob after this) */
     mapw = w; maph = h;
     gn = (w > h ? w : h) / CELL + 1; if (gn > GMAX) gn = GMAX;
     n_units = 0; frame_no = 0; np = 0; n_dead = 0;
@@ -266,11 +270,11 @@ static void move_unit(int i) {
             else if (ahead < 0 && dist < ext * 0.5f) upass[i] = 1;
             if (upass[i]) steer(i, ux[i] + uvx[i] * 10.0f, uz[i] + uvz[i] * 10.0f, maxs);
             else steer(i, ux[e], uz[e], maxs);
-        } else if (ublock[i] > 0 && dist > 1) {
+        } else if (ublock[i] > 0 && dist > 1 && knob[G_SIDESTEP] > 0) {
             /* in range but a friend is in the way (the engine's TryTarget fails): keep moving, stepping to one side, so a blob
                spreads into a firing line */
             float side = (i & 1) ? 1.0f : -1.0f, px = -dz / dist * side, pz = dx / dist * side;
-            float off = dist * 0.6f;
+            float off = dist * 0.6f * knob[G_SIDESTEP];
             steer(i, ux[i] + dx / dist * 40.0f + px * off, uz[i] + dz / dist * 40.0f + pz * off, maxs);
         } else if (dist > r) steer(i, ux[e], uz[e], maxs);
         else steer(i, ux[e], uz[e], 0);
@@ -338,6 +342,7 @@ static void hurt(int j, int owner, float dmg, int para, float para_time) {
     if (uhp[j] <= 0 && ukiller[j] < 0) ukiller[j] = owner;
 }
 
+static float g_scale = 1.0f;          /* damage share of this impact (a beam's frames) */
 static void explode(float x, float z, int air, int def, int wi, int owner, int team, int direct) {
     const float *w = defs[def].w[wi], *dm = defs[def].dmg[wi];
     float rad = w[W_AOE], edge = w[W_EDGE];
@@ -346,7 +351,7 @@ static void explode(float x, float z, int air, int def, int wi, int owner, int t
     int c0x = cellx(x - reach), c1x = cellx(x + reach), c0z = cellx(z - reach), c1z = cellx(z + reach);
     int hitDirect = 0;
     if (direct >= 0 && ualive[direct]) {          /* tracking missile / laser on target: the target takes the full hit */
-        hurt(direct, owner, dm[(int)defs[udef[direct]].u[U_ARMOR] & (NARM - 1)], para, w[W_PARA_TIME]);
+        hurt(direct, owner, dm[(int)defs[udef[direct]].u[U_ARMOR] & (NARM - 1)] * g_scale, para, w[W_PARA_TIME]);
         hitDirect = 1;
     }
     if (rad <= 0 && hitDirect) return;
@@ -365,13 +370,15 @@ static void explode(float x, float z, int air, int def, int wi, int owner, int t
                     else if (dd < rad) { mod = (rad - dd) / (rad - dd * edge); mod *= knob[G_SPLASH]; }
                     else continue;
                     if (t == (team & 1)) mod *= knob[G_FF];
-                    hurt(j, owner, dm[(int)defs[udef[j]].u[U_ARMOR] & (NARM - 1)] * mod, para, w[W_PARA_TIME]);
+                    hurt(j, owner, dm[(int)defs[udef[j]].u[U_ARMOR] & (NARM - 1)] * mod * g_scale, para, w[W_PARA_TIME]);
                 }
     }
 }
 
 /* the first enemy ground unit of `team`'s foe along the shot from (x0, z0) to (x1, z1): within its radius of the line, where the
-   shot's height (a parabola with apex `apex`, 0 = flat) is below the unit's height.  -1 if none.  Fraction along the line in *sf. */
+   shot's height is below the unit's (radius x UNIT_H).  The shot leaves at height h0 (the muzzle) and ends at h1 (the target's
+   middle), plus a parabola with apex `apex` (0 = flat).  -1 if none.  Fraction along the line in *sf. */
+static float g_h0, g_h1;
 static int line_units(float x0, float z0, float x1, float z1, int tsel, float apex, float *sf, int skip, float smax) {
     float lx = x1 - x0, lz = z1 - z0, L2 = lx * lx + lz * lz;
     if (L2 < 1) return -1;
@@ -389,7 +396,7 @@ static int line_units(float x0, float z0, float x1, float z1, int tsel, float ap
                 float r = defs[udef[j]].u[U_RADIUS];
                 float qx = px - sp * lx, qz = pz - sp * lz;
                 if (qx * qx + qz * qz > r * r) continue;
-                if (apex > 0 && 4.0f * apex * sp * (1.0f - sp) > r * knob[G_UNIT_H]) continue;
+                if (g_h0 + (g_h1 - g_h0) * sp + 4.0f * apex * sp * (1.0f - sp) > r * knob[G_UNIT_H]) continue;
                 bs = sp; best = j;
             }
     if (sf) *sf = bs;
@@ -413,6 +420,7 @@ static int friend_in_way(int i, int j, float apex) {
     if (d < 1) return 0;
     float r = defs[udef[j]].u[U_RADIUS];
     float smax = 1.0f - r / d;          /* up to the target's near edge */
+    g_h0 = defs[udef[i]].u[U_RADIUS] * knob[G_UNIT_H] * knob[G_MUZZLE]; g_h1 = r * knob[G_UNIT_H] * 0.5f;
     return line_units(ux[i], uz[i], ux[j], uz[j], uteam[i], apex, NULL, i, smax) >= 0;
 }
 static float shot_apex(int i, const float *w, int j) {
@@ -502,16 +510,31 @@ static void fire_shot(int i, int k, int j) {
         }
     }
     int at = frame_no + (int)(t + 0.5f);
+    int bf = (kind == K_HITSCAN && knob[G_BEAM_SPREAD] > 0) ? (int)w[W_BEAM_FRAMES] : 1;   /* off: 74.5% vs 78.9% agreement */
+    if (bf > 1 && at <= frame_no) {
+        /* a beam: its damage arrives over bf frames, on the target while it lives; what is left when it dies is lost */
+        for (int k2 = 1; k2 < bf && np < MAXP; k2++) {
+            Proj *p = &proj[np++];
+            p->at = frame_no + k2; p->owner = i; p->team = uteam[i]; p->def = udef[i]; p->wi = k; p->tgt = j; p->air = air;
+            p->track = 1; p->x = tx; p->z = tz; p->x0 = ux[i]; p->z0 = uz[i]; p->apex = -1; p->h0 = p->h1 = 0; p->scale = -1.0f / bf;
+        }
+        g_scale = 1.0f / bf;
+    }
     if (at <= frame_no) {
         int direct = kind == K_HITSCAN && err <= 0 ? j : -1;
-        if (apex >= 0) { float sf; int lh = line_hit(ux[i], uz[i], tx, tz, uteam[i], apex, &sf, i); if (lh >= 0) { tx = ux[lh]; tz = uz[lh]; direct = lh; } }
+        g_h0 = d->u[U_RADIUS] * knob[G_UNIT_H] * knob[G_MUZZLE]; g_h1 = defs[udef[j]].u[U_RADIUS] * knob[G_UNIT_H] * 0.5f;
+        if (apex >= 0) { float sf; int lh = (knob[G_BLOCK] > 0 && kind == K_HITSCAN) ? line_units(ux[i], uz[i], tx, tz, 1 - (uteam[i] & 1), apex, &sf, i, 1.0f)
+                                                                                    : line_hit(ux[i], uz[i], tx, tz, uteam[i], apex, &sf, i); if (lh >= 0) { tx = ux[lh]; tz = uz[lh]; direct = lh; } }
         explode(tx, tz, air, udef[i], k, i, uteam[i], direct);
+        g_scale = 1.0f;
         return;
     }
     if (np >= MAXP) return;
     Proj *p = &proj[np++];
     p->at = at; p->owner = i; p->team = uteam[i]; p->def = udef[i]; p->wi = k; p->tgt = j; p->air = air; p->track = track;
     p->x = tx; p->z = tz; p->x0 = ux[i]; p->z0 = uz[i]; p->apex = track ? -1.0f : apex;
+    p->h0 = d->u[U_RADIUS] * knob[G_UNIT_H] * knob[G_MUZZLE]; p->h1 = defs[udef[j]].u[U_RADIUS] * knob[G_UNIT_H] * 0.5f;
+    p->scale = 1.0f;
 }
 
 static void weapons(int i) {
@@ -550,7 +573,9 @@ static void weapons(int i) {
             float lim = w[W_AOE] + defs[udef[j]].u[U_RADIUS] + 24.0f;
             if (bx * bx + bz * bz > lim * lim) continue;
         }
-        if (w[W_TRACKS] <= 0 && friend_in_way(i, j, shot_apex(i, w, j))) { team_stat[uteam[i] & 1][1] += 1; ublock[i] = 15; continue; }
+        /* BLOCK 1: no weapon fires through a friend; 2: hitscan only (a beam's line is exact when it fires; a slow shot can
+           still hit a friend who walks into its path, PATH_FF) */
+        if (w[W_TRACKS] <= 0 && (knob[G_BLOCK] >= 2 ? w[W_KIND] == K_HITSCAN : 1) && friend_in_way(i, j, shot_apex(i, w, j))) { team_stat[uteam[i] & 1][1] += 1; ublock[i] = 15; continue; }
         team_stat[uteam[i] & 1][0] += 1;
         for (int p = 0; p < (int)w[W_PROJ]; p++) fire_shot(i, k, j);
         urel[i][k] = w[W_RELOAD];
@@ -565,8 +590,17 @@ static void land_projectiles(void) {
         if (q->at > frame_no) { if (k != p) proj[k] = *q; k++; continue; }
         float x = q->x, z = q->z;
         int direct = -1;
+        if (q->scale < 0) {                       /* a beam's later frame */
+            if (q->tgt >= 0 && ualive[q->tgt]) {
+                g_scale = -q->scale;
+                explode(ux[q->tgt], uz[q->tgt], q->air, q->def, q->wi, (q->owner >= 0 && ualive[q->owner]) ? q->owner : -1, q->team, q->tgt);
+                g_scale = 1.0f;
+            }
+            continue;
+        }
         if (q->track && q->tgt >= 0 && ualive[q->tgt]) { x = ux[q->tgt]; z = uz[q->tgt]; direct = q->tgt; }
         else if (q->apex >= 0) {
+            g_h0 = q->h0; g_h1 = q->h1;
             float sf; int lh = line_hit(q->x0, q->z0, x, z, q->team, q->apex, &sf, q->owner);
             if (lh >= 0) { x = ux[lh]; z = uz[lh]; direct = lh; team_stat[q->team & 1][4] += 1; }
         }

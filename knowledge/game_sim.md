@@ -112,3 +112,43 @@ Reused:
 - **Defs dump** (`gamesim/defs_dump.lua`): a widget that writes one `[DEFS] {json}` row per arm / cor / leg unit, with
   weapons and per-armour damages as the running engine has them. Copy it to `LuaUI/Widgets` and play any game for a few
   seconds. Then `python gamesim/defs_extract.py <infolog.txt>` writes `gamesim/defs.json`. Not yet run (needs the Windows PC).
+
+## Steps 0-2 results (2026-12-13, Windows PC)
+- **Step 0 (determinism):** MetalBot's sorted `pairs`, JIT off, team selectors and `--set` into CFG are in `ecosim/runner.lua` /
+  `spring_api.lua`. CORE_v5 seed 6 `--sink`, 20 min: 20 of 20 parallel runs identical. Order baselines:
+  `python gamesim/order_check.py save | check` (4 scenarios, `ecosim/_dump/`, git-ignored; saved on this PC).
+- **Step 1 (defs):** `gamesim/defs.json` = 475 units from BAR **test-32235** (the dump widget in a 1-min harness game: a scratch bot
+  folder = INACTIVE_BOT's `idle.lua` + `defs_dump.lua`, since every `.lua` in a bot folder is loaded and BAR's own widgets are stubbed).
+  The arena (2026-11-20) and eco_sim's `ecosim/unitdefs.lua` are **test-31620**: 68 units changed since (Pounder hp 1200 -> 1400,
+  speed 58 -> 46, cost 400 -> 320; Tremor hp 3000 -> 5000; Shiva, Goliath, Punisher; both mohos' hp / cost). `defs_arena_overlay.json`
+  (`python gamesim/defs_overlay.py`) puts the 31620 values back; `Defs("arena")` uses it. **eco_sim still runs on 31620 numbers.**
+- **Step 2 (combat core):** `gamesim/core.c` (MSVC Build Tools 2026 via `gamesim/build.py`; ctypes binding + def loader
+  `gamesim/core.py`). `python game_sim.py arena` replays every arena row with the referee's geometry: all 1971 level-1 duels in ~7 s.
+
+| step | duels: winner agreement | strength Spearman | survivors median error |
+|---|---|---|---|
+| first pass (nearest target, perfect lead, no collisions) | 62.5% (200) | 0.38 | 0.19 |
+| + engine lead error (predictSpeedMod U(0,2) mixed by predictBoost) | 68.0% | 0.33 | 0.16 |
+| + planes extend past their target (bombers got runs) | 74.0% | - | 0.16 |
+| + denser blobs, path collision with friends and foes | 78.3% | 0.74 | 0.12 |
+| + muzzle / target heights on the shot path | 78.9% | 0.74 | 0.12 |
+| + no firing through friends (user: "Grunts don't shoot if there is a grunt or other unit in front of them"), blocked units move forward / aside | **77.4%** | **0.69** | **0.12** |
+| mixed armies (200, never tuned on) | 77.5% | - | 0.18 |
+
+By kind (before the blocking rule): ground v ground 73.5%, air v ground 87%, air v air 94%. Fights the real engine won clearly
+(winner kept > 60%) agree 88%; close ones ~60%. Fight times match (median sim/real 1.04).
+
+**What the real fights showed** (from `--detail` and per-unit dps efficiency = damage dealt / (dps x mean alive x secs)):
+- Slow shells miss moving targets (Tremor vs Levelers 2.3k damage, vs Rockos 88k): the engine's random lead.
+- Damage counted by the referee is everything a side took: 40 Rockos vs 7 aircraft-only AA lost 22 of their own (their rockets
+  hit friends that moved into the path). PATH_FF models that for shots in flight.
+- Bombers need long passes (the release point is ~370 elmos ahead): they were at 5% of their dps before.
+- `beamtime_damage_reduction_multiplier` = 1 / beam frames; spreading beam damage over beamtime made agreement worse (BEAM_SPREAD off).
+
+**Fit:** `python game_sim.py fit` (coordinate descent on alternate rows, scored on the rest): no knob set beats the defaults on the
+held-out half (77.6% -> 76.8%), so what is left is mechanism, not tuning.
+
+**Open (target 85%):** most misses are ground fights where cannon units (Pounder, Shiva, Goliath, Thud, Garpike, Raider) beat big
+beam / laser / missile units (Termite, Can, Sumo, Sok, Karganeth) and Starbursts in the real engine. Unmodelled candidates: turret
+turn / aim time, real pathing round blockers, the crash damage of dying planes, `mygravity` on cannons (not in the dump),
+Starburst flight. Level 2 (behaviours) and the eco / static scenarios are not compared yet.

@@ -27,7 +27,10 @@ What prompted it:
     3000 vs 3000 units, deterministic.
   - **Defs dump widget:** `gamesim/defs_dump.lua` + `gamesim/defs_extract.py`.
   - The prototype is not the real core: one weapon, no orders.
-- Next: steps 0-4 below.
+- **2026-12-13 (Windows PC session): steps 0 and 1 done, step 2 at 77% winner agreement** (target 85%). Results, what the real fights
+  showed and the open list: `knowledge/game_sim.md`, "Steps 0-2 results".  Run it: `python game_sim.py arena [--detail] [--unit X]`,
+  `python game_sim.py fit`.  Knobs (`--knob NAME=v`) are the G_* enum in `gamesim/core.c`; defaults in `knob0`.
+- Next: finish step 2 (the open list) or accept ~77% and start step 3.
 
 ## Step 0: port eco_sim's determinism fixes from MetalBot (game_sim depends on them)
 bar-bots' `ecosim/` does not have them: its runner has no sorted `pairs` and no `jit.off()`.

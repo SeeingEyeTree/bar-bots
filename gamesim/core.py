@@ -18,13 +18,13 @@ HERE = Path(__file__).resolve().parent
 U = ["HP", "SPEED", "ACC", "DEC", "TURN", "RADIUS", "SIGHT", "AIRSIGHT", "RADAR", "FLY", "HOVER", "ALT", "ARMOR", "STATIC",
      "NWEAP", "COST"]
 W = ["RANGE", "RELOAD", "SALVO", "SALVO_DELAY", "PROJ", "AOE", "EDGE", "SPEED", "START_SPEED", "ACCEL", "KIND", "TRACKS", "HIGH",
-     "SPRAY", "ACC", "MOVACC", "CAN_AIR", "CAN_GROUND", "BAD_AIR", "BAD_GROUND", "PARA", "PARA_TIME", "HEIGHTMOD", "PREDICT_BOOST"]
+     "SPRAY", "ACC", "MOVACC", "CAN_AIR", "CAN_GROUND", "BAD_AIR", "BAD_GROUND", "PARA", "PARA_TIME", "HEIGHTMOD", "PREDICT_BOOST", "BEAM_FRAMES"]
 UI = {k: i for i, k in enumerate(U)}
 WI = {k: i for i, k in enumerate(W)}
 MAXW, NARM = 6, 16
 K_HITSCAN, K_BALLISTIC, K_MISSILE, K_STARBURST, K_BOMB, K_LASER, K_FLAME, K_NONE = range(8)
 STOP, MOVE, FIGHT, ATTACK, PATROL = range(5)
-KNOBS = ["SPRAY", "SPLASH", "SPACING", "SEP", "AIR_TURN", "GRAVITY", "FF", "STOP_FRAC", "ENGAGE_PAD", "LEAD_ERR", "LINE", "UNIT_H", "BLOCK", "AIR_PASS", "PATH_FF"]
+KNOBS = ["SPRAY", "SPLASH", "SPACING", "SEP", "AIR_TURN", "GRAVITY", "FF", "STOP_FRAC", "ENGAGE_PAD", "LEAD_ERR", "LINE", "UNIT_H", "BLOCK", "AIR_PASS", "PATH_FF", "MUZZLE", "BEAM_SPREAD", "SIDESTEP"]
 KIND = {"BeamLaser": K_HITSCAN, "LightningCannon": K_HITSCAN, "Rifle": K_HITSCAN, "Melee": K_HITSCAN,
         "Cannon": K_BALLISTIC, "EmgCannon": K_BALLISTIC, "MissileLauncher": K_MISSILE, "StarburstLauncher": K_STARBURST,
         "AircraftBomb": K_BOMB, "LaserCannon": K_LASER, "Flame": K_FLAME, "TorpedoLauncher": K_NONE, "DGun": K_NONE,
@@ -144,6 +144,7 @@ class Defs:
             wf[WI["PARA_TIME"]] = dm.get("paralyzeDamageTime", 0)
             wf[WI["HEIGHTMOD"]] = d.get("heightMod", 0.2)
             wf[WI["PREDICT_BOOST"]] = d.get("predictBoost", 0)
+            wf[WI["BEAM_FRAMES"]] = max(1, round(d.get("beamtime", 0) * 30)) if kind == K_HITSCAN else 1
             ws.append((wf, dmg))
             info["hurts_air"] |= can_air
             info["hurts_ground"] |= can_ground
