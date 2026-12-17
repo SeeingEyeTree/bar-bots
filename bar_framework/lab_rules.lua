@@ -20,7 +20,7 @@
 
 local M = {}
 
-M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "SPINE_CON_PRIO", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SPINE_DECOYS", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "BLOCK_AIR_STANCE", "RAMP_AIR_LABS", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "REZ_ORDERS", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "AIR_CONS_FIRST", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
+M.TUNABLES = { "SCOUTS_FIRST_ONCE", "SPINE_AIR_HOLD_S", "OFFSHOOT_ORDERS_ONLY", "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST", "ARMY_QUEUE_MIN", "AA_FLOOR_BASE", "AIR_SCOUTS_EARLY", "SPINE_CON_FIRST", "SPINE_CON_PRIO", "BUDGET_FREE_BANK", "BUDGET_FREE_FRAC", "AA_FLOOR_MAX", "AA_FLOOR_PER_BOMBER", "AIR_RUSH", "AIR_RUSH_DEPTH", "AIR_RUSH_MULT", "SINK", "SPINE_DECOYS", "SINK_DEPTH", "DECOY_UNIT", "DECOY_SPEND", "DECOY_METAL_RATE", "DECOY_MIN", "DECOY_PER_LAB", "DECOY_ORDER_TTL", "DECOY_FROM_SPINE", "DECOY_LAB_DEPTH", "AA_VALUE_RATIO", "AIRLAB_FIGHTERS", "AIR_ALARM_MIN", "AIR_ALARM_PER_BOMBER", "AIR_PRESSURE_FIGHTERS", "SPINE_AIR_LAB", "BLOCK_AIR_STANCE", "RAMP_AIR_LABS", "SPINE_AIR_FROM", "SPINE_AIR_DEMAND_S", "COVER_AIR_RAID", "AIR_ALARM_TTL", "BOMBER_TARGET", "BUDGET_CAP_SECONDS", "BUDGET_FREE_FILL", "DEFENDER_ENEMY_RATIO", "DEFENDER_MAX", "DEFENDER_TARGET", "DRAGON_FLOAT_OFF", "DRAGON_FLOAT_ON", "FIGHTER_MAX", "FIGHTER_TARGET", "GUARD_BASE", "GUARD_INCOME_SECS", "GUARD_MAX", "GUARD_PER_ENEMY", "GUARD_START_FRAME", "LAB_ORDER_GRACE", "ORDER_TTL", "RADAR_LATE_FRAME", "RADAR_TARGET", "RADAR_TARGET_LATE", "REZ_BASE", "REZ_MAX", "REZ_PER_ARMY", "REZ_START_FRAME", "REZ_DEMAND", "REZ_INCOME_PER_BOT", "REZ_OVERFLOW", "REZ_FLOOR_PAYS", "TICK_PHASE", "REZ_LAB_DEPTH", "SPAM_LAB_DEPTH", "SCOUT_LAB_DEPTH", "REZ_ORDERS", "SUPPORT_FROM_BUDGET", "SUPPORT_ORDERS", "PENDING_FIRST", "SCOUT_AHEAD", "SCOUT_TARGET", "SHURI_EARLY", "SHURI_EARLY_FRAME", "SHURI_LIFT_ALWAYS", "AIR_CONS_FIRST", "SHURI_MAX", "SHURI_RAMP_START", "SHURI_STEP", "SHURI_STEP_FRAMES", "SLOW_SHARE", "SPINE_ORDER_GRACE", "SUPPORT_PER_SCREEN", "T2AIRLAB_FIGHTERS", "T2_SCREEN_NAME", "T2_SLOW_SHARE", "T2_SUPPORT_NAME", "WING_BOMBER_MAX", "WING_BOMBER_SECS", "WING_ENERGY_FRAC", "WING_FIGHTER_MAX", "WING_FIGHTER_SECS", "WING_ON", "WING_START_FRAME" }
 
 -- COMPLEMENT (nil = off; 2026-11-25, CORE_v5, user: "find a spot where you can work in tigers without losing too much tempo.  The lab and nanos
 -- that need to be built are the cost.  If it can be paid start adding in a few tigers ... not a full swap, a complement to the t1 units"):
@@ -31,7 +31,7 @@ M.TUNABLES = { "VCHEAP_UNIT", "AA_STANDING", "AA_STANDING_FRAME", "SCOUTS_FIRST"
 -- MIN_INCOME (nil = 0; 2026-11-25, the Mammoth variant, user: "the tigers were a little bit too early and mammoths take even longer to pay off ...
 -- 600 m/s"): also wait for this metal income (off again under OFF_FRAC of it).
 -- PLAN_INCOME (nil = off): from this income (below MIN_INCOME) the lab is planned already, with no units asked (a T2 bot lab took ~3 min to stand).
-M.TABLE_OPTIONS = { "PUSH", "COMPLEMENT", "UNIT_ALLOW", "LAB_ORDERS", "AA_PICKS", "AA_FLOOR_PICKS", "ARMY_PICKS", "BLACKLIST", "NOT_SCOUTS", "GUARD_NAMES", "RAID", "RR", "AIR_AA_GATE" }
+M.TABLE_OPTIONS = { "SPINE_AIR_LABS", "PUSH", "COMPLEMENT", "UNIT_ALLOW", "LAB_ORDERS", "AA_PICKS", "AA_FLOOR_PICKS", "ARMY_PICKS", "BLACKLIST", "NOT_SCOUTS", "GUARD_NAMES", "RAID", "RR", "AIR_AA_GATE" }
 -- AIR_AA_GATE (nil = off; user 2026-10-29, the BM_akumar6 game: 24% of all metal went into Shurikens and Wasps that flew into 25-84 flak and
 -- Hawks -- 232 Shurikens killed, Wasps 84 -> 27): while the enemy's anti-air is large, no want may queue a stunner or an air raider (roles
 -- "stunner" / "raider": Shuriken, Wasp); the next want picks instead.  A live ground raid at home lifts it (the home answer keeps its stunners).
@@ -306,6 +306,13 @@ local FIGHTER_MAX = O("FIGHTER_MAX", 40)
 SQUAD.SPINE_AIR_LAB = O("SPINE_AIR_LAB", false)
 SQUAD.SPINE_AIR_FROM = O("SPINE_AIR_FROM", 3 * 60 * 30)
 SQUAD.SPINE_AIR_DEMAND_S = O("SPINE_AIR_DEMAND_S", 20)
+-- SQUAD.SPINE_AIR_LABS (2026-12-15, game t1g_31b: the fighter target was 150-320 fighters from 14:00, we had 3-23, one T1 air lab made fighters,
+-- Shurikens, transports and 8-16 scouts a minute; 116 Whirlwinds killed the commander at 18:46 with 14k banked and 11 of 18 labs idle):
+-- { PER = 2500, MAX = 6 } -- with SPINE_AIR_LAB on, the spine keeps max(1, ceil(unmet fighter value / PER)) T1 air labs (slot_spine SetLabMin),
+-- at most MAX, the count held SPINE_AIR_HOLD_S after the demand falls (no lab built and reclaimed on a flicker).  nil = one air lab (SetRequired).
+SQUAD.SPINE_AIR_LABS = O("SPINE_AIR_LABS", nil)
+SQUAD.SCOUTS_FIRST_ONCE = O("SCOUTS_FIRST_ONCE", false)   -- (a SQUAD field, not a local: the main chunk is at Lua's 200-local limit)
+SQUAD.SPINE_AIR_HOLD_S = O("SPINE_AIR_HOLD_S", 120)
 -- SQUAD.COVER_AIR_RAID (user 2026-11-08: Shurikens / Wasps were used far less than in DEFENCE_BOT): cover_defence threats that are only pushed out / cut off are not a raid
 -- (mb.raid holds the fight-mode ones), so no stunner / Wasp was queued for them.  With this on, the labs read mb.cover.value as a ground raid for the air answer
 SQUAD.COVER_AIR_RAID = O("COVER_AIR_RAID", false)
@@ -1388,6 +1395,9 @@ local function Describe(labID, labDefID, frame)
                   skip = leaving or not spGetUnitDefID(labID), liftedHold = false }
     if lab.skip then return lab end
     lab.held = CH.TileLabHeld(WG, labID)      -- owes the macro's air cons (or is the starter lab): the air-rush flush leaves it alone
+    -- AIR_CONS_FIRST (2026-12-15, user: "there is a lab that will always make air cons first"): a held air lab takes NO lab-order request
+    -- either (lab_orders: transports for the lift went ahead of the owed cons, game t1g_7: 18 air cons ordered, none built)
+    lab.consFirst = (AIR_CONS_FIRST and lab.held) or nil
     if lab.held and SQUAD.StarterLab() == labID then       -- the starter lab: rez bots between the macro's cons ("rez-starter")
         local p = GetArmyPicks(labDefID)
         lab.isStarter, lab.rezDef = true, p and p.rez
@@ -1409,6 +1419,22 @@ local function Describe(labID, labDefID, frame)
     -- SUPPORT: the spam lab makes the spam element's units and nothing else ("spam-lab" owns it)
     if SQUAD.SpamLabID() == labID then
         lab.isSpamLab, lab.only = true, "spam-lab"
+        return lab
+    end
+    -- OFFSHOOT_ORDERS_ONLY (2026-12-15, user: "the offshoots are good but you want to try and make as few units from them as you can.  You still
+    -- make them in case they are needed but the spine that expands towards the enemy should ... make all the units from there"): an offshoot
+    -- lattice's lab builds only lab_orders requests (the needs' guards / located needs, rez, scouts), never the stance / needs mass picks
+    local SPN0 = WG and WG.Spine
+    -- (2026-12-15, t1g_7: 7 offshoot labs idle with 12k metal banked from 13:00) -- only while metal does not float: the bank over 25% of
+    -- storage and over 15 s of income lets them build like any lab
+    local floatOff = false
+    if K.OFFSHOOT_ORDERS_ONLY then
+        local _, mCur, mSto, _, mInc = pcall(spGetTeamResources, myTeamID, "metal")
+        floatOff = (mCur or 0) > 0.25 * math.max(1, mSto or 0) and (mCur or 0) > 15 * math.max(1, mInc or 0)
+    end
+    if K.OFFSHOOT_ORDERS_ONLY and not floatOff and SPN0 and SPN0.IsOffshootLab and SPN0.IsOffshootLab(labID) then
+        lab.isOffshootLab, lab.only = true, "lo-urgent"
+        lab.also = { ["lo-high"] = true, ["lo-normal"] = true }
         return lab
     end
     -- SCOUT WING: a scout lab makes the wing's scouts and nothing else ("scout-lab" owns it)
@@ -1615,9 +1641,19 @@ RegisterWants = function()
     -- user 2026-10-26 (slimegirl game: "no scout"): the first AIR_SCOUTS_EARLY scouts are air scouts, ahead of any queue in any lab that can build one
     -- (outranks the air-con queue, the floors and the army).  C.scoutsHave counts scouts alive, building and ordered (Have), so labs do not over-order.
     -- SCOUTS_FIRST (user 2026-10-27): six ground scouts are the first units out of the vehicle plant -- inserted ahead of the queue every tick until N exist (alive + queued)
+    -- SCOUTS_FIRST_ONCE (2026-12-15, eco_sim: "scout-first" put 6 Rascals at the head of the first vehicle lab at 5:00 and 6 more in a spine lab at
+    -- 7:00 -- the shadows / approach posts took scouts out of the count -- while that lab was the only army lab): the rule orders SCOUTS_FIRST
+    -- scouts in all, once, then never again (the scout net's own want refills).  false = every tick while fewer exist.
     add{ name = "scout-first", prio = 142, mode = "ahead", grace = 15, noPending = true, ignorePending = true, why = "scout-first",
-         applies = function(lab) return SCOUTS_FIRST > 0 and C.scoutsHave < SCOUTS_FIRST and lab.canScout and not lab.isSink and not lab.isRezLab end,
-         pick = function(lab) if C.scoutsHave < SCOUTS_FIRST then return CheapestScout(lab.cache.scouts) end end }
+         applies = function(lab) return SCOUTS_FIRST > 0 and C.scoutsHave < SCOUTS_FIRST and lab.canScout and not lab.isSink and not lab.isRezLab
+                                        and not (SQUAD.SCOUTS_FIRST_ONCE and (SQUAD.sfOrdered or 0) >= SCOUTS_FIRST) end,
+         pick = function(lab)
+             if C.scoutsHave < SCOUTS_FIRST and not (SQUAD.SCOUTS_FIRST_ONCE and (SQUAD.sfOrdered or 0) >= SCOUTS_FIRST) then
+                 local d = CheapestScout(lab.cache.scouts)
+                 if d then SQUAD.sfOrdered = (SQUAD.sfOrdered or 0) + 1 end
+                 return d
+             end
+         end }
     add{ name = "air-scout-early", prio = 140, mode = "ahead", why = "air-scout",
          applies = function(lab)
              return AIR_SCOUTS_EARLY > 0 and not C.noSupport and C.scoutsHave < AIR_SCOUTS_EARLY and not lab.isSink and LabCanBuild(lab.defID, ROLES.Get("scout_air"))
@@ -1716,7 +1752,8 @@ RegisterWants = function()
          applies = function(lab)
              local SP = C.SP
              return SPINE_CON_FIRST and lab.isSpine and lab.t1Spine and SP and frame_now_ok(C.frame, lab.id)
-                    and ((SP.FirstConWanted and SP.FirstConWanted(lab.id)) or (SP.MissingConWanted and SP.MissingConWanted(lab.id, lab.defID)))   -- (+ a con type no spine con is: the T2 bot lab's con bot)
+                    and ((SP.FirstConWanted and SP.FirstConWanted(lab.id)) or (SP.MissingConWanted and SP.MissingConWanted(lab.id, lab.defID))
+                        or (SP.ConShort and SP.ConShort()))   -- (CON_SHORT_FIRST: lost cons come back ahead of the army)   -- (+ a con type no spine con is: the T2 bot lab's con bot)
          end,
          pick = function(lab)
              local d = C.SP.NextOrder(lab.id, lab.defID)
@@ -2260,7 +2297,28 @@ function widget:GameFrame(frame)
         -- (2026-11-30) heavy_push REZ LABS_PER: forward bot labs for the push's rez bots (WG.MetalBot.push.labWant, fresh within 10 s)
         if C.SP.SetLabMin then
             local p = WG and WG.MetalBot and WG.MetalBot.push
-            C.SP.SetLabMin((p and p.labWant and frame - (p.labF or -1e9) <= 300) and p.labWant or nil)
+            local lm = (p and p.labWant and frame - (p.labF or -1e9) <= 300) and p.labWant or nil
+            -- SPINE_AIR_LABS: T1 air labs in proportion to the unmet fighter value
+            local SAL = SQUAD.SPINE_AIR_LABS
+            if SAL and SQUAD.spineAir then
+                local unmet = math.max(0, (C.fighterWant or 0) - (C.fighterValue or 0))
+                local n = math.min(SAL.MAX or 6, math.max(1, math.ceil(unmet / math.max(1, SAL.PER or 2500))))
+                local h = SQUAD.airLabsHold
+                if not h or n >= h.n then SQUAD.airLabsHold = { n = n, f = frame }
+                elseif frame - h.f > SQUAD.SPINE_AIR_HOLD_S * 30 then SQUAD.airLabsHold = { n = n, f = frame } end
+                n = SQUAD.airLabsHold.n
+                if n ~= SQUAD.airLabsLogged then
+                    SQUAD.airLabsLogged = n
+                    Spring.Echo(string.format("[LabCtrl] %d:%02d spine T1 air labs wanted: %d (fighters %.0f / %.0f)", math.floor(frame / 1800),
+                        math.floor(frame / 30) % 60, n, C.fighterValue or 0, C.fighterWant or 0))
+                end
+                local merged = {}
+                for k, v in pairs(lm or {}) do merged[k] = v end
+                local ap = ROLES.Get("lab_t1_air")
+                merged[ap] = { n = math.max(n, (merged[ap] and merged[ap].n) or 0) }
+                lm = merged
+            end
+            C.SP.SetLabMin(lm)
         end
     end
     for labID, labDefID in pairs(labs) do

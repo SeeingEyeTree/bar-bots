@@ -21,6 +21,8 @@
 --   RT.Install(widget, WG, { NAME = "SUPREME", planner = {...}, logistics = {...}, opener = {...}, reclaim = {...}, labs = {...} })
 -- Options (2026-12-11, BANSHEE_DROP): OPENER = "<file in spots/>" picks another opener (default "opener"); army = { <module> = {...} }
 -- installs spots/army/army.lua (the army: its labs in S.labHold, its units reserved in tasks), ticked at 2 Hz (+ a 6 Hz fast tick).
+-- EXTRA = { "<file in spots/>", ... } (2026-12-15, DUEL_v2: "duel_eco"): more eco-side modules, each M.CFG set from cfg[<name>], built after
+-- the army as S[<name>] = mod.New(S), then Init(f) / Tick(f) (2 Hz) / Fast(f) (6 Hz) / UnitCreated / UnitFinished / UnitDestroyed if it has them.
 local BC  = VFS.Include("LuaUI/Widgets/bar_framework/bot_config.lua")
 local CAT = VFS.Include("LuaUI/Widgets/bar_framework/spots/catalog.lua")
 local MS  = VFS.Include("LuaUI/Widgets/bar_framework/spots/map_spots.lua")
@@ -53,6 +55,13 @@ function M.Install(widget, WG, cfg)
     BC.Apply("spots.reclaim", RC.CFG, cfg.reclaim, name)
     BC.Apply("spots.labs", LBS.CFG, cfg.labs, name)
     BC.Apply("spots.runtime", M.CFG, cfg.runtime, name)
+    if cfg.tasks then BC.Apply("spots.tasks", TK, cfg.tasks, name) end
+    local EXS = {}
+    for _, n in ipairs(cfg.EXTRA or {}) do
+        local m = VFS.Include("LuaUI/Widgets/bar_framework/spots/" .. n .. ".lua")
+        if m.CFG then BC.Apply("spots." .. n, m.CFG, cfg[n], name) end
+        EXS[#EXS + 1] = { name = n, mod = m }
+    end
     local C = M.CFG
 
     local S = { cfg = cfg, frame = 0, units = {}, byClass = {}, count = {}, res = {}, labHold = {}, wants = {},
@@ -274,6 +283,11 @@ function M.Install(widget, WG, cfg)
         O.Init()
         R.Init()
         if AR then A = AR.New(S); S.army = A; A.Init(frame) end
+        for _, e in ipairs(EXS) do
+            e.inst = e.mod.New(S)
+            S[e.name] = e.inst
+            if e.inst.Init then e.inst.Init(frame) end
+        end
         started = true
     end
 
@@ -300,6 +314,19 @@ function M.Install(widget, WG, cfg)
             if n % C.LOGI_TICK == 2 then safe("army.fast", A.Fast, n) end
             if n % 3 == 1 then safe("army.dodge", A.Dodge, n) end
         end
+        for _, e in ipairs(EXS) do
+            local m = e.inst
+            if m then
+                if m.Tick and n % C.TICK == 11 then safe(e.name, m.Tick, n) end
+                if m.Fast and n % C.LOGI_TICK == 3 then safe(e.name .. ".fast", m.Fast, n) end
+            end
+        end
+    end
+    local function extra(fn, ...)
+        for _, e in ipairs(EXS) do
+            local h = e.inst and e.inst[fn]
+            if h then safe(e.name .. "." .. fn, h, ...) end
+        end
     end
 
     function widget:UnitCreated(uid, defID, team, builderID)
@@ -307,6 +334,7 @@ function M.Install(widget, WG, cfg)
         T.UnitCreated(uid, defID, builderID)
         O.UnitCreated(uid, defID, builderID)
         if A then safe("army.created", A.UnitCreated, uid, defID, builderID) end
+        extra("UnitCreated", uid, defID, builderID)
     end
 
     function widget:UnitFinished(uid, defID, team)
@@ -314,11 +342,13 @@ function M.Install(widget, WG, cfg)
         T.UnitFinished(uid)
         O.UnitFinished(uid, defID)
         if A then safe("army.finished", A.UnitFinished, uid, defID) end
+        extra("UnitFinished", uid, defID)
     end
 
     function widget:UnitDestroyed(uid, defID, team, attackerID, attackerDefID, attackerTeam)
         if not started then return end
         if A then safe("army.destroyed", A.UnitDestroyed, uid, defID, team, attackerID, attackerDefID, attackerTeam) end
+        extra("UnitDestroyed", uid, defID, team, attackerID, attackerDefID, attackerTeam)
         if team ~= S.team then return end
         T.UnitDestroyed(uid)
     end

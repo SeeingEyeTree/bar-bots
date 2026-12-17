@@ -60,6 +60,11 @@ LC.ROW_CONS = 3          -- builders on each half of a grown row
 LC.GROW = false          -- true: a con with no free lane makes a new row (LC.GrowRow), see LC.NextConLane
 LC.PAUSED = false        -- set by the macro each tick while the share governor holds the eco pipeline paused (GOV_LINE): line builders start no new item
 LC.HELP_LANES = false    -- true: a builder whose lane is done guards a builder on a lane still being built
+-- LC.MOVE_ON (user 2026-12-15: "Insted of having line cons that finsh a lane have them start a new line, having them guard a line that is
+-- working is alsmost useless"): a builder whose lane is done takes the free lane whose first stop is NEAREST to it (growing a row if
+-- none is free); it guards (HELP_LANES) only when no lane is left.  LC.CAP_FULL (set by cap_mode's ECO_ONLY): no new row, no new item.
+LC.MOVE_ON = false
+LC.CAP_FULL = false
 LC.ROW_BOTH = true      -- true: a grown row is two lanes (east and west of the middle); false: one lane running east
 LC.ROW_MAX = nil         -- most rows GrowRow makes (nil = no limit)
 LC.ROW_COLS = 16         -- columns in each half of a grown row
@@ -192,7 +197,7 @@ function LC.Layout(comX, comZ, mapX, mapZ, starter, rotOverride)
 
     local function MakeLane(def)
         local lane = { id = def.id, name = def.name, z = def.z, nano = def.nano, rows = def.rows,
-                       slots = {}, stops = {}, done = false }
+                       slots = {}, stops = {}, done = false, dir = def.dir or 1, k0 = def.k0, cols = def.cols }
         -- Walk stops: the midpoint of each pair of slot columns (0,1) (2,3) ... (14,15), in order of x.
         -- A builder only ever moves from one stop to a later one.
         -- A row half (def.dir = -1 west / +1 east, def.cols columns) runs outward from the middle of the line: east columns 0, 1, 2 ..,
@@ -223,6 +228,8 @@ function LC.Layout(comX, comZ, mapX, mapZ, starter, rotOverride)
                 if def.dir and (wx < LC.MAP_MARGIN or wz < LC.MAP_MARGIN or wx > mapX - LC.MAP_MARGIN or wz > mapZ - LC.MAP_MARGIN) then
                     s.state = "dead"
                 end
+                -- LC.SLOT_FILTER(wx, wz) -> false: not a slot (an extension running into the nano columns, line_transition sets it)
+                if def.ext and LC.SLOT_FILTER and not LC.SLOT_FILTER(wx, wz) then s.state = "dead" end
                 lane.slots[#lane.slots + 1] = s
                 L.slots[#L.slots + 1] = s
             end
@@ -333,11 +340,31 @@ function LC.FanRows()
     return defs
 end
 
-local function GrowFan(crew)
+-- world -> b-frame (the inverse of LC.World)
+function LC.ToB(L, wx, wz) return Rotate(wx - L.anchorX, wz - L.anchorZ, (4 - (L.rot or 0)) % 4) end
+-- a fan row's first stop in the b-frame (column k0, the corridor)
+function LC.FanStart(d) return LC.X0 + 64 * d.k0, d.z end
+
+local function GrowFan(crew, wx, wz, pick)
     local L = crew.L
     crew.fanQueue = crew.fanQueue or LC.FanRows()
     while #crew.fanQueue > 0 do
-        local d = table.remove(crew.fanQueue, 1)
+        -- (2026-12-15, CON_LAB2) with a point: the row whose start is nearest to it; with pick: that row
+        local idx = 1
+        if pick then
+            idx = nil
+            for i, d in ipairs(crew.fanQueue) do if d == pick then idx = i end end
+            if not idx then return false end
+        elseif wx then
+            local bx, bz = LC.ToB(L, wx, wz)
+            local bd
+            for i, d in ipairs(crew.fanQueue) do
+                local sx, sz = LC.FanStart(d)
+                local dd = (sx - bx) ^ 2 + (sz - bz) ^ 2
+                if not bd or dd < bd then idx, bd = i, dd end
+            end
+        end
+        local d = table.remove(crew.fanQueue, idx)
         local top = 0
         for id in pairs(L.lanes) do if id > top then top = id end end
         local lane = L.makeLane({ id = top + 1, name = d.kind .. d.i, z = d.z, rows = d.rows, dir = d.dir, k0 = d.k0, cols = d.cols })
@@ -349,19 +376,27 @@ local function GrowFan(crew)
             LC.LANE_CONS[lane.id] = LC.ROW_CONS or 3
             Spring.Echo(string.format("[LN] fan row %s%d made (lane %d, %d live slots, %.0f from the lab%s; %d rows left)",
                 d.kind, d.i, lane.id, n, d.dist, d.enemy and ", enemy side" or "", #crew.fanQueue))
-            return true
+            return true, lane
         end
         Spring.Echo(string.format("[LN] fan row %s%d is off the map (%d live slots): skipped", d.kind, d.i, n))
+        if pick then return false end
     end
     crew.rowsExhausted = true
     Spring.Echo("[LN] fan: every row is open, the line stops growing")
     return false
 end
 
-function LC.GrowRow(crew)
+-- LC.MakeFanRow (CON_LAB2): make that fan row now (returns the lane, or nil)
+function LC.MakeFanRow(crew, d)
+    if crew.rowsExhausted or not crew.L.makeLane or not LC.FAN then return nil end
+    local ok, lane = GrowFan(crew, nil, nil, d)
+    return ok and lane or nil
+end
+
+function LC.GrowRow(crew, wx, wz)
     local L = crew.L
     if crew.rowsExhausted or not L.makeLane then return false end
-    if LC.FAN then return GrowFan(crew) end
+    if LC.FAN then return GrowFan(crew, wx, wz) end
     if LC.ROW_MAX and (crew.rowsGrown or 0) >= LC.ROW_MAX then return false end
     local i = (crew.rowsGrown or 0) + 1
     local zc = -408 - 176 * i
@@ -400,6 +435,52 @@ function LC.NextConLane(crew)
     return nil
 end
 
+-- LC.EXTEND (2026-12-15, user: "They can build the same line further out" / "1 is good"): a done lane grows a continuation of EXTEND_COLS
+-- columns past its far end, same corridor and rows, same builders per lane -- the con that finished it takes it with no walk (it is the
+-- nearest free lane).  Once per lane (an extension extends again when it is done).  false = off.
+LC.EXTEND = false
+LC.EXTEND_COLS = 16
+LC.SLOT_FILTER = nil
+function LC.ExtendLane(crew, lane)
+    if not LC.EXTEND or lane.extended or not crew.L.makeLane then return nil end
+    lane.extended = true
+    local dir = lane.dir or 1
+    local lastK
+    for _, sl in ipairs(lane.slots) do
+        if not lastK or (dir > 0 and sl.k > lastK) or (dir < 0 and sl.k < lastK) then lastK = sl.k end
+    end
+    if not lastK then return nil end
+    local top = 0
+    for id in pairs(crew.L.lanes) do if id > top then top = id end end
+    local nl = crew.L.makeLane({ id = top + 1, name = (lane.name or "lane") .. "+", z = lane.z, rows = lane.rows, dir = dir, k0 = lastK + dir,
+                                 cols = LC.EXTEND_COLS, ext = true })
+    local n = 0
+    for _, sl in ipairs(nl.slots) do if sl.state == "free" then n = n + 1 end end
+    if n < 4 then return nil end
+    LC.CON_LANES[#LC.CON_LANES + 1] = nl.id
+    LC.LANE_CONS[nl.id] = LC.LANE_CONS[lane.id] or 1
+    Spring.Echo(string.format("[LN] lane %d (%s) extended: lane %d, %d live slots past column %d", lane.id, lane.name or "?", nl.id, n, lastK))
+    return nl
+end
+
+-- LC.MOVE_ON: the free lane (or a newly grown row) whose first stop is nearest to (x, z)
+function LC.NearestFreeLane(crew, x, z)
+    local best, bd
+    local function Scan()
+        for _, id in ipairs(LC.CON_LANES) do
+            local lane = crew.L.lanes[id]
+            if lane and LC.LaneFree(crew, id) and not crew.lanesDone[id] and not (crew.reserved and crew.reserved[id]) then
+                local st = lane.stops and lane.stops[1]
+                local d = st and Dist(x, z, st.wx, st.wz) or 1e9
+                if not bd or d < bd then best, bd = id, d end
+            end
+        end
+    end
+    Scan()
+    if not best and LC.GROW and not LC.CAP_FULL and LC.GrowRow(crew, x, z) then Scan() end
+    return best, bd
+end
+
 function LC.RowsAvailable(crew)
     local n = 0
     for _, id in ipairs(LC.CON_LANES) do if LC.LaneFree(crew, id) and not crew.lanesDone[id] then n = n + 1 end end
@@ -429,6 +510,10 @@ end
 
 local function AddBuilder(crew, id, laneID, isCmdr, route)
     if crew.cons[id] then return end
+    if not laneID and not isCmdr and LC.MOVE_ON and not route then
+        local x, _, z = Spring.GetUnitPosition(id)
+        if x then laneID = LC.NearestFreeLane(crew, x, z) end      -- LC.MOVE_ON: the free lane nearest to where the con came out
+    end
     laneID = laneID or (isCmdr and 1 or LC.NextConLane(crew))
     local lane = laneID and crew.L.lanes[laneID]
     if not lane then return false end
@@ -461,6 +546,14 @@ end
 function LC.AddCon(crew, id, laneID, route) return AddBuilder(crew, id, laneID, false, route) end
 function LC.AddCommander(crew, id) return AddBuilder(crew, id, 1, true) end
 
+-- LC.QUEUE2 helpers (see PromoteNext below): a queued slot back to free, without a retry counted
+local function ResetSlot(s)
+    if s and s.state == "ordered" then s.state, s.owner, s.cls, s.defID = "free", nil, nil, nil end
+end
+local function DropNext(crew, c)
+    if c.next then ResetSlot(c.next); c.next = nil end
+end
+
 local function FreeSlot(crew, s)
     if s.state == "free" or s.state == "dead" or s.state == "starter" or s.state == "far" then return end
     if s.frameID then crew.byFrame[s.frameID] = nil end
@@ -473,6 +566,7 @@ function LC.Release(crew, id)
     local c = crew.cons[id]
     if not c then return end
     if c.target and c.target.state == "ordered" then FreeSlot(crew, c.target) end
+    DropNext(crew, c)
     crew.cons[id] = nil
     if crew.cmdr == id then crew.cmdr = nil end
 end
@@ -485,6 +579,7 @@ function LC.IsBuilder(crew, id) return crew.cons[id] ~= nil end
 function LC.Suspend(crew, id)
     local c = crew.cons[id]
     if not c or c.phase == "suspended" then return end
+    DropNext(crew, c)
     if c.target and c.target.state == "ordered" then FreeSlot(crew, c.target); c.target = nil end
     c.phase, c.hold = "suspended", nil
 end
@@ -516,6 +611,26 @@ local function IssueBuild(crew, c, s, cls)
     return true
 end
 
+-- LC.QUEUE2 (2026-12-15, user: "Make sure line cons have two things queued. So mex mex or wind wind ect just whatever is needed, so there is no
+-- pause waiting for the next order"): once a con's frame is up, the nearest free slot in its reach is queued behind it (shift), as c.next; when
+-- the frame finishes (or dies) c.next becomes the target at once, so the con never waits an order round trip between two items.  Only plain
+-- slots (no nanos, no storage); not while the con has jobs or a hold, the line is paused or the cap is full.
+LC.QUEUE2 = false
+-- c's target is done: the queued item (if still ours) becomes the target; else idle.  Returns true if it promoted.
+local function PromoteNext(crew, c)
+    local n = c.next
+    c.next = nil
+    if n and n.state == "ordered" and n.owner == c.id and not c.hold and not (c.jobs and #c.jobs > 0) and not c.preempt then
+        c.target, c.phase, n.orderFrame = n, "build", crew.frame
+        crew.q2n = (crew.q2n or 0) + 1
+        return true
+    end
+    ResetSlot(n)
+    c.target, c.phase = nil, "idle"
+    return false
+end
+LC.PromoteNext = PromoteNext
+
 -- Free spots of `list` (slots or nano spots) within `reach` of (x, z): the nearest one.
 local function Nearest(list, x, z, reach, wantLane)
     local best, bd = nil, math.huge
@@ -546,9 +661,10 @@ LC.WIND_E = 25
 local function TandemWantWind(crew, res)
     local pm, pw = 0, 0
     for _, c in pairs(crew.cons) do
-        local s = c.target
-        if s and (s.state == "ordered" or s.state == "building") then
-            if s.cls == "mex" then pm = pm + 1 elseif s.cls == "wind" then pw = pw + 1 end
+        for _, s in ipairs({ c.target or false, c.next or false }) do
+            if s and (s.state == "ordered" or s.state == "building") then
+                if s.cls == "mex" then pm = pm + 1 elseif s.cls == "wind" then pw = pw + 1 end
+            end
         end
     end
     local tau = LC.WIND_TAU
@@ -558,6 +674,30 @@ local function TandemWantWind(crew, res)
     local re = se / math.max(res.energyPullS or res.energyPull or 0, 1)
     if re < rm then return true, "tandem-e" end
     return false, "tandem-m"
+end
+
+-- LC.QUEUE2: queue the next slot behind the frame c is building (see PromoteNext)
+local function QueueNext(crew, c, res)
+    if c.next or c.hold or c.preempt or (c.jobs and #c.jobs > 0) or LC.PAUSED or LC.CAP_FULL then return end
+    local x, _, z = Spring.GetUnitPosition(c.id)
+    if not x then return end
+    local s = Nearest(c.lane.slots, x, z, ReachOf(c.id))
+    if not s or s.reserve == "estor" then return end
+    local wantWind = LC.WantWind(crew, res)
+    local order = wantWind and { "wind", "mex" } or { "mex", "wind" }
+    for _, cls in ipairs(order) do
+        local d = crew.defs[cls]
+        if d then
+            local bx, bz = crew.BP.SnapToBuildGrid(d.id, s.wx, s.wz, 0)
+            local by = Spring.GetGroundHeight(bx, bz) or 0
+            if Spring.TestBuildOrder(d.id, bx, by, bz, 0) ~= 0 then
+                Spring.GiveOrderToUnit(c.id, -d.id, { bx, by, bz, 0 }, { "shift" })
+                s.state, s.owner, s.cls, s.defID, s.orderFrame = "ordered", c.id, cls, d.id, crew.frame
+                c.next = s
+                return
+            end
+        end
+    end
 end
 
 function LC.WantWind(crew, res)
@@ -806,6 +946,7 @@ local function Step(crew, c, res)
     -- An urgent job (the vehicle lab) drops whatever the builder is on: a slot frame it was "stuck" on stays in the
     -- world for the nanos / a later visit, and the builder goes straight to the job.
     if c.preempt and c.phase ~= "job" then
+        DropNext(crew, c)
         local s = c.target
         if s and (s.state == "ordered" or s.state == "building") then
             if s.frameID then crew.byFrame[s.frameID] = nil end
@@ -894,15 +1035,31 @@ local function Step(crew, c, res)
                 return
             end
         elseif s.state == "building" then
+            if LC.QUEUE2 and not c.next then QueueNext(crew, c, res) end      -- LC.QUEUE2: the next item queued behind this frame
             return                       -- stay on the frame until it is finished
         else
-            c.target, c.phase = nil, "idle"
+            if c.next then
+                if PromoteNext(crew, c) then return end
+            else
+                c.target, c.phase = nil, "idle"
+            end
         end
     end
     if c.hold then return end        -- the macro wants this builder free (after the item it just finished)
     if StepJob(crew, c) then return end
     if LC.PAUSED and not c.cmdr and c.phase == "idle" then return end      -- LC.PAUSED (share governor): no new slot until the army has its share
-    if Decide(crew, c, res) then return end
+    if LC.CAP_FULL and c.phase == "idle" then return end                   -- LC.CAP_FULL (cap_mode ECO_ONLY): T1 eco is being culled, build none
+    if Decide(crew, c, res) then
+        -- (2026-12-15, user: "how much walk time"): a con's first build order on a lane, how long after it joined it -- the walk
+        if not c.firstF and not c.cmdr then
+            c.firstF = crew.frame
+            local w = (crew.frame - (c.joinFrame or crew.frame)) / 30
+            crew.walkN, crew.walkS = (crew.walkN or 0) + 1, (crew.walkS or 0) + w
+            Spring.Echo(string.format("[LN] %d:%02d con %d first build on lane %d %.0f s after it joined (%d cons, %.0f s walking in all)",
+                math.floor(crew.frame / 1800), math.floor(crew.frame / 30) % 60, c.id, c.lane.id, w, crew.walkN, crew.walkS))
+        end
+        return
+    end
     local stop = NextStop(crew, c)
     if stop then
         local x, _, z = Spring.GetUnitPosition(c.id)
@@ -933,6 +1090,24 @@ local function Step(crew, c, res)
             math.floor(crew.frame / 30) % 60, c.lane.id, c.lane.name, c.walks or 0,
             left > 0 and (", " .. left .. " slots left behind") or ""))
         if crew.onLaneDone then pcall(crew.onLaneDone, c.lane.id, c.id) end
+    end
+    -- LC.MOVE_ON: start a new lane (the nearest free one, or a new row) instead of guarding a lane that is still being built
+    if LC.MOVE_ON and not c.cmdr and crew.frame % 30 == 0 and not (c.nextLaneTry and crew.frame < c.nextLaneTry) then
+        if LC.EXTEND and not LC.CAP_FULL then LC.ExtendLane(crew, c.lane) end      -- LC.EXTEND: the same line further out first
+        local x, _, z = Spring.GetUnitPosition(c.id)
+        local id, d = nil, nil
+        if x then id, d = LC.NearestFreeLane(crew, x, z) end
+        if id then
+            local from = c.lane.id
+            crew.cons[c.id] = nil
+            if AddBuilder(crew, c.id, id, false, nil) then
+                Spring.Echo(string.format("[LN] %d:%02d con %d moves on from done lane %d to lane %d (%.0f away)", math.floor(crew.frame / 1800),
+                    math.floor(crew.frame / 30) % 60, c.id, from, id, d or 0))
+                return
+            end
+            crew.cons[c.id] = c
+        end
+        c.nextLaneTry = crew.frame + 300          -- (nothing free: look again in 10 s; guard meanwhile)
     end
     -- LC.HELP_LANES: a builder whose lane is done helps (guards) a builder on a lane that is still being built, instead of standing at the far end
     if LC.HELP_LANES and not c.cmdr and crew.frame % 30 == 0 then LC.GuardLeader(crew, c, true) end
@@ -973,6 +1148,13 @@ function LC.OnUnitCreated(crew, unitID, defID, builderID)
     if s and s.state == "ordered" and s.defID == defID then
         s.state, s.frameID = "building", unitID
         crew.byFrame[unitID] = s
+    elseif c and c.next and c.next.state == "ordered" and c.next.defID == defID and not (s and s.state == "building" and s.frameID
+           and Spring.GetUnitIsBeingBuilt(s.frameID)) then
+        -- LC.QUEUE2: the queued item went up before the crew saw the first one end
+        local n = c.next
+        c.next, c.target, c.phase = nil, n, "build"
+        n.state, n.frameID = "building", unitID
+        crew.byFrame[unitID] = n
     end
 end
 
@@ -991,8 +1173,18 @@ function LC.OnUnitFinished(crew, unitID, defID)
     elseif s.cls == "estor" then crew.nEstor = crew.nEstor + 1
     else crew.nNano = crew.nNano + 1 end
     for _, c in pairs(crew.cons) do
-        if c.target == s then c.target, c.phase = nil, "idle" end
+        if c.target == s then
+            if c.next then PromoteNext(crew, c) else c.target, c.phase = nil, "idle" end
+        end
     end
+end
+
+-- cap_mode ECO_ONLY: a T1 mex / wind culled for the unit cap is not rebuilt (its slot is "culled")
+function LC.MarkCulled(crew, unitID)
+    for _, o in ipairs(crew.L.slots) do
+        if o.unitID == unitID then o.noRebuild = true; o.culled = true; return true end
+    end
+    return false
 end
 
 function LC.OnUnitDestroyed(crew, unitID)
@@ -1004,7 +1196,9 @@ function LC.OnUnitDestroyed(crew, unitID)
     if s then
         FreeSlot(crew, s)
         for _, c in pairs(crew.cons) do
-            if c.target == s then c.target, c.phase = nil, "idle" end
+            if c.target == s then
+                if c.next then PromoteNext(crew, c) else c.target, c.phase = nil, "idle" end
+            end
         end
     end
     for _, list in ipairs({ crew.L.slots, crew.L.nanos }) do

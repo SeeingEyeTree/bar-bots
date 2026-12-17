@@ -34,6 +34,7 @@ function A.Install(W, P, defsById, defsByName, weaponDefs, root, simCfg)
     S.IsReplay = function() return false end
     S.IsCheatingEnabled = function() return false end
     S.GetTeamList = function(ally) if ally then return { ally } end return { 0, 1 } end
+    S.GetGaiaTeamID = function() return 2 end          -- (no Gaia units in the sim; the spots army's intel asks)
     S.GetAllyTeamList = function() return { 0, 1 } end
     S.GetTeamInfo = function(t) return t, 0, false, false, "cortex", t, 0, {} end
     S.GetTeamStartPosition = function(t) local s = P.START[t + 1]; if s then return s[1], P.GROUND_Y, s[2] end end
@@ -85,7 +86,16 @@ function A.Install(W, P, defsById, defsByName, weaponDefs, root, simCfg)
     end
     S.GetTeamRulesParam = function() return nil end
     S.GetUnitRulesParam = function() return nil end
-    S.GetGameRulesParam = function() return nil end
+    -- spots mode: the resource-spot finder's params (mex_count, mex_x<i> / mex_y<i> / mex_z<i> / mex_metal<i>, 1-based)
+    S.GetGameRulesParam = function(name)
+        local sp = P.SPOTS
+        if not sp or type(name) ~= "string" then return nil end
+        if name == "mex_count" then return #sp end
+        local k, i = name:match("^mex_(%a+)(%d+)$")
+        local s = i and sp[tonumber(i)]
+        if not s then return nil end
+        if k == "x" then return s[1] elseif k == "z" then return s[2] elseif k == "y" then return P.GROUND_Y elseif k == "metal" then return s[3] end
+    end
     S.GetModOptions = function() return { maxunits = tostring(P.MAX_UNITS) } end
     S.GetConfigInt = function(_, d) return d end
     S.GetConfigFloat = function(_, d) return d end
@@ -294,7 +304,7 @@ function A.Install(W, P, defsById, defsByName, weaponDefs, root, simCfg)
     GameCMD = setmetatable({}, { __index = function(_, k) return 30000 + (#tostring(k)) end })
 
     Game = { mapSizeX = P.MAP_X, mapSizeZ = P.MAP_Z, maxUnits = P.MAX_UNITS, gameSpeed = 30, windMin = P.WIND,
-             windMax = P.WIND, mapName = "Full Metal Plate 1.7", squareSize = 8, CustomCommands = {} }
+             windMax = P.WIND, mapName = P.MAP_NAME or "Full Metal Plate 1.7", squareSize = 8, CustomCommands = {} }
     UnitDefs = defsById
     UnitDefNames = defsByName
     WeaponDefs = weaponDefs

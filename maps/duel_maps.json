@@ -1,0 +1,10 @@
+{
+ "_note": "Normal (metal-spot) 1v1 maps for the duel family (bots/duel/). starts: the usual 1v1 spawns [team0, team1] (x, z), read from top-rated replays (2026-12-10: Comet Catcher, the median of 300 games' startPos). spots: the map_spots.py dump. wind: [min, max] from the [UMAP] state dump. bot_testing.py uses starts when --map names a map here and METALBOT_STARTPOS is not set; eco_sim.py --map uses all of it.",
+ "Comet Catcher Remake 1.8": {
+  "starts": [[900, 2530], [7260, 3610]],
+  "spots": "comet_catcher_remake_1.8.json",
+  "size": [8192, 6144],
+  "wind": [1, 4],
+  "ground_y": 237
+ }
+}

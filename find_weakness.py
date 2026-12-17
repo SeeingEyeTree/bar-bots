@@ -317,6 +317,85 @@ def bp_overbuilt(m):
                    "check eco_sim compare payback_s / bp_eco / bpt_* rows")
 
 
+# nc_bp_overbuilt (knowledge/tracking_log.md #21): the nano-column block's own build power (its nanos + the T1 air cons) against the eco it
+# has finished, from the always-on [NCBP] rows (bar_framework/line_transition/nano_cols/fronts.lua).  Flag a minute from 8:00 on where the
+# build power is over NC_BP_RATIO_MAX x the eco AND the nanos take over NC_PAYBACK_MAX s to put their own worth (FMP meq) into eco.
+NC_BP_RATIO_MAX, NC_PAYBACK_MAX, NC_BP_MIN_K = 2.0, 300, 2.0
+
+
+def nc_bp_overbuilt(m):
+    import re
+    lines = (m.r.get("bot_echo") or {}).get(str(m.team)) or []
+    rows = []
+    for l in lines:
+        g = re.search(r"\[NCBP\] (\d+):(\d+) nanos (\d+) \+ T1 air cons (\d+) = ([\d.]+)k .*eco built ([\d.]+)k .*ratio ([\d.]+) \| nano payback (none|\d+)", l)
+        if g:
+            pb = float("inf") if g.group(8) == "none" else float(g.group(8))
+            rows.append((int(g.group(1)), int(g.group(3)), int(g.group(4)), float(g.group(5)), float(g.group(6)), float(g.group(7)), pb))
+    bad = [r for r in rows if r[0] >= 8 and r[3] >= NC_BP_MIN_K and r[5] > NC_BP_RATIO_MAX and r[6] > NC_PAYBACK_MAX]   # (>= 2k of BP: a block just starting is not over-built)
+    if not bad:
+        return None
+    worst = max(bad, key=lambda r: r[3] - r[4])
+    ev = [f"{r[0]}:00 nanos {r[1]} + air cons {r[2]}: {r[3]:.1f}k build power vs {r[4]:.1f}k eco (x{r[5]:.1f}), nano payback "
+          + ("none" if r[6] == float("inf") else f"{r[6]:.0f} s") for r in bad[:6]]
+    sev = 40 + min(40, 8 * (worst[5] - NC_BP_RATIO_MAX))
+    return finding("nc_bp_overbuilt", sev, "Nano columns: build power over-built for the eco it finishes", ev,
+                   "LT_CFG NC_LEAN (PAYBACK_S: add nanos only while they pay back like the line cons) + AIR_CON_CAP; line cons pay back in ~35-120 s")
+
+
+# eco_bp_payback (2026-12-15, user: "If you check the nano cols pay back time is likly not very good. Can you have that as a flag, bp that is ment
+# for eco what is its pay back time"): the [NCBP] rows' "nano payback" -- the seconds the block's nanos (the build power meant for eco) take to
+# put their own worth (FMP meq) into finished eco over the last minute.  The line's bot cons run ~35-120 s.  A minute from 8:00 with at least
+# ECO_PB_MIN_NANOS nanos and a payback over ECO_PB_MAX_S (or none: no eco finished at all) is build power not paying.
+ECO_PB_MAX_S, ECO_PB_MIN_NANOS = 120, 10
+
+
+def eco_bp_payback(m):
+    import re
+    lines = (m.r.get("bot_echo") or {}).get(str(m.team)) or []
+    rows = []
+    for l in lines:
+        g = re.search(r"\[NCBP\] (\d+):\d+ nanos (\d+) .*nano payback (none|\d+)", l)
+        if g:
+            pb = float("inf") if g.group(3) == "none" else float(g.group(3))
+            rows.append((int(g.group(1)), int(g.group(2)), pb))
+    rows = [r for r in rows if r[0] >= 8 and r[1] >= ECO_PB_MIN_NANOS]
+    if not rows:
+        return None
+    bad = [r for r in rows if r[2] > ECO_PB_MAX_S]
+    if len(bad) < 3:
+        return None
+    fin = sorted(r[2] for r in rows if r[2] != float("inf"))
+    med = fin[len(fin) // 2] if fin else None
+    none = sum(1 for r in rows if r[2] == float("inf"))
+    ev = [f"{len(bad)} of {len(rows)} minutes from 8:00 with the block's nanos paying back over {ECO_PB_MAX_S} s ({none} with no eco finished "
+          f"at all); median payback {'-' if med is None else f'{med:.0f} s'} (the line's cons: ~35-120 s)",
+          "worst: " + ", ".join(f"{r[0]}:00 {r[1]} nanos {'none' if r[2] == float('inf') else f'{r[2]:.0f} s'}" for r in bad[:6])]
+    return finding("eco_bp_payback", 25 + min(50, 4 * len(bad)), "Eco build power does not pay back", ev,
+                   "add block nanos only where eco is being built (LT_CFG NC_T2_ONLY nano plan, NC_LEAN PAYBACK_S), or not at all")
+
+
+# nc_no_t2 (knowledge/tracking_log.md #22): the nano-column block still in T1 at NC_T2_BY_MIN (no mohos / fusions: games t1g_9 / t1g_10a,
+# a line bot con held the T2 air lab block it could not build).  From the [NCBP] rows' "t2 x labs done/planned".
+NC_T2_BY_MIN = 14
+
+
+def nc_no_t2(m):
+    import re
+    lines = (m.r.get("bot_echo") or {}).get(str(m.team)) or []
+    last = None
+    for l in lines:
+        g = re.search(r"\[NCBP\] (\d+):00 .*\| t2 (true|false) labs (\d+)/(\d+)", l)
+        if g and int(g.group(1)) >= NC_T2_BY_MIN:
+            last = (int(g.group(1)), g.group(2), int(g.group(3)), int(g.group(4)))
+            break
+    if not last or last[1] == "true":
+        return None
+    return finding("nc_no_t2", 55, "Nano columns never reached T2 (no mohos / fusions)",
+                   [f"{last[0]}:00 t2 false, T2 air labs done {last[2]} of {last[3]} planned"],
+                   "check the [NC] idle session / aborted rows: who holds the lab block (a con that cannot build coraap?), NC_T2_LAB_INCOME")
+
+
 # lab_underused (knowledge/tracking_log.md #2, KPF 27): T2 air labs built ahead of their use.  A lab rolls out one unit at a time, so a
 # second lab adds output only once the first is busy and fed (lab_util: lab + assisting BP vs the unit's build time / 2.5 s).
 LAB_UTIL_MIN = 0.5
@@ -360,6 +439,120 @@ def slow_builds(m):
     return finding("slow_builds", 15 + min(50, 3 * n6 + n / 10), "buildings and units take too long to go up", ev,
                    "chain new nanos within reach of standing ones, or fly build power in first; never start more frames than the "
                    "build power on them can finish in 20 s")
+
+
+def _build_grades(m):
+    """[TRK] build rows with the graded BUILDING times (tracker 2026-12-15): (last row, rows) or None for older results."""
+    rows = [r for r in m.by_kind.get("build", []) if "cum_b45" in r]
+    return (rows[-1], rows) if rows else None
+
+
+def _build_cats(rows, prefix):
+    cats = {}
+    for r in rows:
+        for k, v in r.items():
+            if k.startswith(prefix) and k[len(prefix):] != "m":         # (b45_m is the metal, not a category)
+                cats[k[len(prefix):]] = cats.get(k[len(prefix):], 0) + int(v)
+    return ", ".join(f"{c} {k}" for c, k in sorted(cats.items(), key=lambda kv: -kv[1])[:5]) or "-"
+
+
+def build_mistakes(m):
+    """Buildings that took over 45 s from placement to finished (user 2026-12-15: "more than 45 seconds is a mistake")."""
+    g = _build_grades(m)
+    if not g:
+        return None
+    last, rows = g
+    n, metal, total = int(last.get("cum_b45", 0)), float(last.get("cum_b45_m", 0)), max(1, int(last.get("cum_b", 0)))
+    if n < 3:
+        return None
+    worst = [r for r in rows if int(r.get("b45", 0)) > 0]
+    big = max(worst, key=lambda r: int(r.get("b45", 0))) if worst else last
+    first = worst[0] if worst else last
+    ev = [f"{n} of {total} buildings ({100 * n / total:.1f}%) took over 45 s ({metal:.0f} metal); first by {mmss(first['frame'])}",
+          "by category: " + _build_cats(rows, "b45_"),
+          f"worst window ending {mmss(big['frame'])}: {int(big.get('b45', 0))} over 45 s; slowest {big.get('worst', '-')}"]
+    return finding("build_mistakes", 30 + min(50, 10 * n / max(1, total / 100)), "buildings take over 45 s to go up (a mistake)", ev,
+                   "a frame nobody can finish soon should not be started: put the build power (3 cons / nanos in reach) on it, or wait")
+
+
+def build_questionable(m):
+    """Buildings that took 30-45 s (user 2026-12-15: "more than 30 is questionable ... You would want things to be less than 25")."""
+    g = _build_grades(m)
+    if not g:
+        return None
+    last, rows = g
+    total = max(1, int(last.get("cum_b", 0)))
+    n30, n45, n25 = int(last.get("cum_b30", 0)), int(last.get("cum_b45", 0)), int(last.get("cum_b25", 0))
+    n = n30 - n45
+    if n < 10 and n / total < 0.03:
+        return None
+    ev = [f"{n} of {total} buildings ({100 * n / total:.1f}%) took 30-45 s; {n25} ({100 * n25 / total:.1f}%) were over the 25 s target",
+          "by category (over 30 s): " + _build_cats(rows, "b30_"),
+          f"metal in builds over 30 s: {float(last.get('cum_b30_m', 0)):.0f}"]
+    return finding("build_questionable", 15 + min(35, 300 * n / total), "buildings take 30-45 s to go up (questionable; target < 25 s)", ev,
+                   "fine for a few big ones (fusions, T2 labs) -- check the categories; small ones (mex, wind, nano) should be < 25 s")
+
+
+# cons_idle (2026-12-15, user: "The spine is also way over making cons. There were 22 at 7:10 for no reason, way too much idle bp ... Do none of
+# the effecieny checks catch this stuff"): the con broker's [CB] rows every minute -- "pools: spine-ground N (idle M)" and "free X+Y".  A row
+# from 5:00 with CONS_IDLE_MIN or more idle (spine pool idle + free) and over CONS_IDLE_FRAC of all cons is a minute of build power bought
+# and not used.
+CONS_IDLE_MIN, CONS_IDLE_FRAC = 6, 0.2
+
+
+def cons_idle(m):
+    import re
+    lines = (m.r.get("bot_echo") or {}).get(str(m.team)) or []
+    bad = []
+    for l in lines:
+        g = re.search(r"\[CB\] (\d+):(\d+) cons T1\+T2: (.*)", l)
+        if not g or int(g.group(1)) < 5:
+            continue
+        body = g.group(3)
+        tot = sum(int(a) + int(b) for a, b in re.findall(r"[a-z0-9:]+ (\d+)\+(\d+)", body.split("|")[0]))
+        p = re.search(r"spine-ground (\d+) \(idle (\d+)\)", body)
+        fr = re.search(r"free (\d+)\+(\d+)", body)
+        spine, sidle = (int(p.group(1)), int(p.group(2))) if p else (0, 0)
+        free = (int(fr.group(1)) + int(fr.group(2))) if fr else 0
+        idle = sidle + free
+        if tot > 0 and idle >= CONS_IDLE_MIN and idle / tot > CONS_IDLE_FRAC:
+            bad.append((int(g.group(1)), int(g.group(2)), idle, tot, spine, sidle, free))
+    if len(bad) < 2:
+        return None
+    worst = max(bad, key=lambda b: b[2])
+    first = bad[0]
+    ev = [f"{len(bad)} minutes from 5:00 with >= {CONS_IDLE_MIN} cons idle (> {100 * CONS_IDLE_FRAC:.0f}% of all); first {first[0]}:{first[1]:02d} "
+          f"({first[2]} of {first[3]})",
+          f"worst {worst[0]}:{worst[1]:02d}: {worst[2]} of {worst[3]} cons idle -- spine pool {worst[4]} ({worst[5]} idle), free {worst[6]}"]
+    return finding("cons_idle", 30 + min(45, 3 * len(bad) + worst[2]), "Constructors bought and left idle", ev,
+                   "make cons for the work there is: the spine's con target (slot_spine CONS_* / GRID FLOAT_CONS, SHORT_CONS), "
+                   "SPINE_FROM_LINE / LANE_CON_TO_SPINE; send idle ones to the line (LANE_MOVE_ON)")
+
+
+# nanos_idle (2026-12-15, same): the global ledger's [GL] rows -- "nanos T bld B idle I paused P" every minute.  A row from 6:00 with at least
+# NANO_IDLE_MIN nanos and over NANO_IDLE_FRAC of them idle (not building, not paused by the broker).
+NANO_IDLE_MIN, NANO_IDLE_FRAC = 10, 0.25
+
+
+def nanos_idle(m):
+    import re
+    lines = (m.r.get("bot_echo") or {}).get(str(m.team)) or []
+    bad = []
+    for l in lines:
+        g = re.search(r"\[GL\] (\d+):(\d+) m (\d+)/(\d+) .*nanos (\d+) bld (\d+) idle (\d+) paused (\d+)", l)
+        if not g or int(g.group(1)) < 6:
+            continue
+        mm, ms, tot, bld, idle = int(g.group(3)), int(g.group(4)), int(g.group(5)), int(g.group(6)), int(g.group(7))
+        if tot >= NANO_IDLE_MIN and idle / tot > NANO_IDLE_FRAC:
+            bad.append((int(g.group(1)), int(g.group(2)), idle, tot, mm, ms))
+    if len(bad) < 2:
+        return None
+    worst = max(bad, key=lambda b: b[2] / max(1, b[3]))
+    ev = [f"{len(bad)} minutes from 6:00 with > {100 * NANO_IDLE_FRAC:.0f}% of the nanos idle (not building, not parked)",
+          f"worst {worst[0]}:{worst[1]:02d}: {worst[2]} of {worst[3]} idle with {worst[4]} of {worst[5]} metal banked",
+          "nanos are bought build power: idle ones mean the work is elsewhere (lab assists by REPAIR, NANO_LAB_REPAIR; FREE_ASSIST in a float)"]
+    return finding("nanos_idle", 25 + min(45, 3 * len(bad)), "Nanos standing idle", ev,
+                   "put nanos where the work is, or build fewer")
 
 
 def production_idle(m):
@@ -451,6 +644,31 @@ def army_scattered(m):
                     f"{w['dist_base']:.0f} from base)",
                     f"units lost: {c.get('lost_army_n', 0)} army"],
                    "unit_controller: rally/regroup before advancing")
+
+
+AFK_FRAC = 0.30        # army_afk: value share of the sampled army units AFK (neither engaged nor approaching for 5 s) in an army row
+AFK_MIN_ROWS = 3
+
+
+def army_afk(m):
+    """Army units doing nothing: not within 1.5x weapon range of an enemy and not moving toward one for 5 s+ (tracker afk_frac,
+    tracking_log #24; user 2026-12-16: "You can't keep units doing nothing for long periods of time they should always be moving
+    towards a fight or in a fight")."""
+    rows = [a for a in m.by_kind.get("army", []) if a["frame"] >= 6 * MIN and a.get("afk_n", 0) >= 20 and "afk_frac" in a]
+    if not rows:
+        return None
+    bad = [a for a in rows if a["afk_frac"] >= AFK_FRAC]
+    if len(bad) < AFK_MIN_ROWS:
+        return None
+    w = max(bad, key=lambda a: a["afk_frac"] * a.get("mv", 0))
+    mean = sum(a["afk_frac"] for a in rows) / len(rows)
+    shoot = sum(a.get("shoot_frac", 0) for a in rows) / len(rows)
+    return finding("army_afk", 40 + min(50, 3 * len(bad)),
+                   "Army units AFK: not in a fight and not moving toward one",
+                   [f"{len(bad)} of {len(rows)} army rows after 6:00 with >= {AFK_FRAC:.0%} of the army value AFK (mean {mean:.0%})",
+                    f"worst {w['afk_frac']:.0%} of {w.get('mv', 0):.0f} army value at {mmss(w['frame'])}",
+                    f"time shooting (value share with the weapon reloading): {shoot:.0%}"],
+                   "click_army HOLD_LOW / HOLD_FWD (where waiting groups stand), contest.lua (the Brutes), area_defence's walls / anchors")
 
 
 def bad_trades(m):
@@ -642,7 +860,8 @@ DETECTORS = [early_threat_undefended, no_early_warning, late_scouting, no_counte
              no_ground_defense, builder_attrition, metal_float, production_idle,
              undefended_economy, slow_macro, unit_cap_pressure, army_scattered, bad_trades,
              piecemeal_engagement, aa_coverage_gap, strategic_exposure, commander_exposed,
-             radar_warning_unused, bp_overbuilt, lab_underused, no_higher_tier_ground_labs, slow_builds]
+             radar_warning_unused, bp_overbuilt, nc_bp_overbuilt, nc_no_t2, lab_underused, no_higher_tier_ground_labs, slow_builds,
+             build_mistakes, build_questionable, cons_idle, nanos_idle, eco_bp_payback, army_afk]
 
 
 def compare(m):

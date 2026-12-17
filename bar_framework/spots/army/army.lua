@@ -17,6 +17,8 @@
 --   dgun.lua        enemy D-gun shots tracked (10 Hz, A.Dodge): units in a shot's path step aside just enough
 -- Ownership: the army's units are tasks.Reserve("army:<role>") from UnitCreated (so the planner, labs.lua, logistics and reclaim leave them).
 -- Rows: "[ARMY] ..." (army_report.py).
+-- MODULES (2026-12-15, DUEL_v2): cfg.army.MODULES = { "intel", "model", ... } runs only those modules (each New(A) is A[name]; files
+-- in spots/army/ not in the default list are loaded on demand).  Unset = the default list (BANSHEE_DROP), built as before.
 --
 --   local AR = VFS.Include("LuaUI/Widgets/bar_framework/spots/army/army.lua")
 --   AR.Configure(cfg.army, name)  ;  local A = AR.New(S)  ;  A.Init(f)  ;  A.Tick(f) (2 Hz)  ;  A.Fast(f) (6 Hz)
@@ -38,12 +40,20 @@ M.CFG = {
 }
 
 -- the kinds the army owns from birth, wherever they come from
-M.ARMY_KINDS = { gunship = true, gunship2 = true, fig = true, fig2 = true, abductor = true, cent = true, pawn = true, tick = true, scout = true }
+M.ARMY_KINDS = { gunship = true, gunship2 = true, fig = true, fig2 = true, abductor = true, cent = true, pawn = true, tick = true, scout = true,
+                 rascal = true, incisor = true, pounder = true, wolverine = true, brute = true }        -- (the DUEL_v2 vehicles)
+M.USE = NAMES
 
 function M.Configure(cfg, name)
     cfg = cfg or {}
     BC.Apply("spots.army", M.CFG, cfg.core, name)
-    for _, n in ipairs(NAMES) do
+    if cfg.MODULES then
+        M.USE = cfg.MODULES
+        for _, n in ipairs(M.USE) do
+            if not M.MODS[n] then M.MODS[n] = VFS.Include("LuaUI/Widgets/bar_framework/spots/army/" .. n .. ".lua") end
+        end
+    end
+    for _, n in ipairs(M.USE) do
         local m = M.MODS[n]
         if m.CFG then BC.Apply("spots.army." .. n, m.CFG, cfg[n], name) end
     end
@@ -135,6 +145,16 @@ function M.New(S)
     local mods = {}
     function A.Init(f)
         A.ally = Spring.GetMyAllyTeamID()
+        if M.USE ~= NAMES then              -- an explicit module list (DUEL_v2): intel first, model is a library (no New)
+            A.intel = M.MODS.intel.New(A); mods[#mods + 1] = A.intel
+            for _, n in ipairs(M.USE) do
+                local m = M.MODS[n]
+                if n ~= "intel" and n ~= "model" and m and m.New then A[n] = m.New(A); mods[#mods + 1] = A[n] end
+            end
+            A.model.Dump(A)
+            A.Log(string.format("init %s team %d ally %d modules %s", A.Clock(f), S.team, A.ally, table.concat(M.USE, ",")))
+            return
+        end
         A.intel = M.MODS.intel.New(A);       mods[#mods + 1] = A.intel
         A.prod  = M.MODS.production.New(A);  mods[#mods + 1] = A.prod
         A.gun   = M.MODS.gunships.New(A);    mods[#mods + 1] = A.gun
@@ -271,7 +291,8 @@ function M.New(S)
 
     local function row(f)
         local parts = {}
-        for _, k in ipairs({ "gunship", "tick", "cent", "pawn", "gunship2", "fig", "fig2", "abductor", "scout", "rez" }) do
+        for _, k in ipairs({ "gunship", "tick", "cent", "pawn", "gunship2", "fig", "fig2", "abductor", "scout", "rez",
+                             "rascal", "incisor", "pounder", "wolverine", "brute" }) do
             local a, m, l, kl = A.Count(k), A.made[k] or 0, A.lost[k] or 0, A.kills[k] or 0
             if m > 0 or a > 0 then parts[#parts + 1] = string.format("%s %d/%d/%d k%d v%.0f", k, a, m, l, kl, A.killV[k] or 0) end
         end

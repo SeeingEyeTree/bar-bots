@@ -1,0 +1,654 @@
+{
+ "map": "Comet Catcher Remake 1.8",
+ "mex": [
+  {
+   "x": 2992,
+   "y": 237,
+   "z": 208,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3904,
+   "y": 237,
+   "z": 224,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 1200,
+   "y": 237,
+   "z": 288,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 5168,
+   "y": 237,
+   "z": 384,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 2256,
+   "y": 237,
+   "z": 496,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 7104,
+   "y": 236,
+   "z": 544,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 6352,
+   "y": 237,
+   "z": 592,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 880,
+   "y": 237,
+   "z": 608,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 4624,
+   "y": 236,
+   "z": 624,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 1984,
+   "y": 237,
+   "z": 736,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 6800,
+   "y": 237,
+   "z": 752,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 5664,
+   "y": 237,
+   "z": 768,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 7536,
+   "y": 237,
+   "z": 784,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3872,
+   "y": 237,
+   "z": 880,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 640,
+   "y": 237,
+   "z": 944,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 5056,
+   "y": 237,
+   "z": 1392,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 5520,
+   "y": 237,
+   "z": 1488,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 7568,
+   "y": 237,
+   "z": 1536,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 6032,
+   "y": 237,
+   "z": 1712,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 1184,
+   "y": 237,
+   "z": 1776,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 5008,
+   "y": 237,
+   "z": 1776,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3968,
+   "y": 237,
+   "z": 1824,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 1936,
+   "y": 237,
+   "z": 1840,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 4352,
+   "y": 237,
+   "z": 1904,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3008,
+   "y": 237,
+   "z": 1952,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 7616,
+   "y": 237,
+   "z": 2016,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 2608,
+   "y": 237,
+   "z": 2176,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 5744,
+   "y": 237,
+   "z": 2336,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 944,
+   "y": 237,
+   "z": 2368,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 6880,
+   "y": 237,
+   "z": 2384,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 720,
+   "y": 237,
+   "z": 2416,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3776,
+   "y": 237,
+   "z": 2416,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 4672,
+   "y": 237,
+   "z": 2560,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3360,
+   "y": 237,
+   "z": 2656,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 6976,
+   "y": 237,
+   "z": 2752,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 6176,
+   "y": 237,
+   "z": 2784,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 1408,
+   "y": 237,
+   "z": 2800,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 4224,
+   "y": 237,
+   "z": 2816,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 2480,
+   "y": 237,
+   "z": 2880,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 2896,
+   "y": 237,
+   "z": 2944,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 5296,
+   "y": 237,
+   "z": 3184,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 5680,
+   "y": 237,
+   "z": 3296,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 6768,
+   "y": 237,
+   "z": 3344,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 2032,
+   "y": 237,
+   "z": 3360,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3984,
+   "y": 237,
+   "z": 3360,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 1216,
+   "y": 237,
+   "z": 3408,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 4848,
+   "y": 237,
+   "z": 3504,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3504,
+   "y": 237,
+   "z": 3584,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 7488,
+   "y": 237,
+   "z": 3728,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 4416,
+   "y": 237,
+   "z": 3760,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 1296,
+   "y": 237,
+   "z": 3776,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 7232,
+   "y": 237,
+   "z": 3792,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 2464,
+   "y": 237,
+   "z": 3808,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 5552,
+   "y": 237,
+   "z": 3968,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 624,
+   "y": 237,
+   "z": 4160,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 5184,
+   "y": 237,
+   "z": 4208,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3824,
+   "y": 237,
+   "z": 4272,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 6240,
+   "y": 237,
+   "z": 4336,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 4208,
+   "y": 237,
+   "z": 4352,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3168,
+   "y": 237,
+   "z": 4384,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 6992,
+   "y": 237,
+   "z": 4384,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 2144,
+   "y": 237,
+   "z": 4400,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 576,
+   "y": 237,
+   "z": 4608,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 2656,
+   "y": 237,
+   "z": 4672,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3136,
+   "y": 237,
+   "z": 4864,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 7584,
+   "y": 237,
+   "z": 5200,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 4304,
+   "y": 237,
+   "z": 5296,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 1376,
+   "y": 236,
+   "z": 5344,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 656,
+   "y": 237,
+   "z": 5392,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 2512,
+   "y": 237,
+   "z": 5408,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 6208,
+   "y": 237,
+   "z": 5424,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3552,
+   "y": 237,
+   "z": 5536,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 7296,
+   "y": 237,
+   "z": 5552,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 1824,
+   "y": 237,
+   "z": 5584,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 1056,
+   "y": 237,
+   "z": 5632,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 5904,
+   "y": 237,
+   "z": 5632,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 3008,
+   "y": 237,
+   "z": 5776,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 6960,
+   "y": 237,
+   "z": 5888,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 4272,
+   "y": 237,
+   "z": 5904,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  },
+  {
+   "x": 5200,
+   "y": 237,
+   "z": 5952,
+   "metal": 2295.0,
+   "build_on": 2,
+   "build_off": 2
+  }
+ ],
+ "geo": [],
+ "x": 8192,
+ "z": 6144,
+ "mex_count": 80,
+ "isMetalMap": false,
+ "metalMapSquareSize": 16,
+ "extractorRadius": 120,
+ "mex_buildable_on_spot": 80,
+ "mex_buildable_120_off": 80
+}

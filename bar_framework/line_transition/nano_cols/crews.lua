@@ -558,7 +558,7 @@ function M.Install(X)
         if #lp.tids + lp.ordered < lp.want and frame - lp.orderF > 300 and T.airLabID and Alive(T.airLabID) then
             local td = TransportDef()
             if td then
-                CB.OrderCon(T.WG, T.airLabID, td.id, frame, true)
+                CB.OrderCon(T.WG, T.airLabID, td.id, frame, (T.firstAirLeft or 0) <= 0)    -- (behind FIRST_AIR_CONS' cons while they are owed)
                 lp.ordered, lp.orderF = lp.ordered + 1, frame
                 Echo(T, "transport ordered (%d + %d ordered, want %d)", #lp.tids, lp.ordered - 1, lp.want)
             end

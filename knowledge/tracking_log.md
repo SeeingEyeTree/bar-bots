@@ -11,7 +11,9 @@ When a session finds and fixes a real problem, it ends with a capture (user 2026
    - `match_summary.py`.
 3. **Add a measure if nothing flags it.** Add the smallest measure that separates before from after, in the tool where it belongs, and
    check it on before / after runs (sim and / or real games).
-4. **Log it** here: one entry per real root cause, not per tweak. If an existing measure already caught it, say which one, and note
+4. **Make it checked.** A real-game measure becomes a `find_weakness.py` detector: `bot_testing.py` saves every game's result
+   (`game_results/`) and prints the top flags after every game (2026-12-15). After a game, read that block and act on a flag.
+5. **Log it** here: one entry per real root cause, not per tweak. If an existing measure already caught it, say which one, and note
    that it was not acted on.
 
 Keep it light: a measure that does not separate before from after on real runs is not worth adding.
@@ -437,3 +439,136 @@ Keep it light: a measure that does not separate before from after on real runs i
   - game 4: 45 kills / 14 lost (9.1k worth), the replay 35 / 18;
   - K fit 44 (game 1, inflated by a death-blast hp of -16k) -> 5.1 -> 4.5 -> 6.4: still optimistic. Probably mobile AA and fighters that are
     never seen before the strike; not yet attributable.
+
+## 19. T2 labs never stood in lanes a flown-in nano was set down in; nanos stayed paused through a double float (2026-12-13, CORE_v5 / CORE_v5_NEEDS)
+- **Problem.** KPF 51: the spine "wants 31 more coraap" and built none for minutes. eco_sim with CORE_v5 forced into t1ga_t2air at 16:25: the plan
+  wanted 14-50 T2 air plants, 3 stood by 24:00; T2 air was ~26% of the army output for a 71% comp. Separately, CORE_v5_NEEDS spent 9-19% of its
+  nano time paused while both banks sat at 100%.
+- **Root cause.**
+  - slot_spine `GRID.CHAIN` (and LEAP) set lifted nanos down at the block centre +-190 across the lattice: inside the side lane (+-168, 144 wide).
+    The lane's T2 lab failed every try; `SLOT_GROUND_TEST` skipped the spine's own nanos, so the job was restarted and failed again.
+  - The util gate let one T2 lab of a type go up at a time and only once every standing one ran >= 45%, which lane labs reach slowly or never.
+  - The nano columns park nanos to the army share without looking at the banks; only the spine had a "free run".
+- **Why nothing flagged it:** `[SLOT] ... not built (placer item skipped)` rows said a slot failed, not why; no row counted paused nanos.
+- **Fix:** lifts set down on the block's own nano spots; a lane eats a stray spine nano on its footprint; `LAB_UTIL_GATE` `FULL_BUSY` /
+  `TRANSITION` / `PARALLEL`; `bar_framework/global_ledger.lua` + `NANO.SetHoldOff` (no pause while both float).
+- **Measure:** `[GL]` rows (`acc ... paused-in-float N ns`); `[SLOT] grid: lane slot ... stray spine nano(s)` and `[SLOT] transition:` rows; the
+  eco_sim forced-T2 test (`knowledge/bots/spine_transition_2026-12-13.md`: T2 labs standing by 20 / 22 / 24, T2 air output).
+- **Before -> after:** paused share of nano time while both float 9.6% -> 0.1% (NEEDS, 4 seeds). Forced T2 air (4 seeds): T2 labs by 24:00
+  3 -> 12, T2 air output 22-24 min 361 -> 471 m/s, income at 24:00 3333 -> 3529.
+
+## 20. Gantries never stood: the gantry and its enabler waited on each other; lanes held radars and winds (2026-12-13, CORE_v5)
+- **Problem.** eco_sim, CORE_v5 (T3 units allowed) forced to t3_late at 14:00: the plan wanted 3 -> 29 gantries, none stood in 10 minutes (4 of
+  4 seeds). Forced T2 air: lane 33 failed every T2 air plant all game.
+- **Root cause.**
+  - `HasConSource(corgant)` ignored the con held for gantry jobs (`HOLD_T3_CON`), so the gantry waited for its enabler T2 lab; while a gantry is
+    wanted, every lane next to a free crossing is kept free for it, so the enabler never got a lane. Deadlock.
+  - The radar ring placed towers by `TestBuildOrder` alone, inside lanes the lattice later grew over; the lane ground test shrank the footprint
+    by 8 and tested building centres, so an edge-overlapping radar passed and the placer failed instead.
+- **Why nothing flagged it:** `[SLOT] block N opened for a coravp (no free slot of its tier)` repeated every 20 s; no row said a planned lab type
+  had never started.
+- **Fix:** the held con counts as a source and lanes are kept free only once a gantry can be placed; the radar ring keeps off the lattice; the
+  ground test checks both footprints; `GRID.EAT_BLOCKERS` (CORE_v5: 200 metal).
+- **Measure:** the forced-stance tests (`ecosim/patches/force_stances.lua`, `force_burst.lua`): gantries / T2 plants standing by 20 / 24, T3 /
+  T2 air output; `[SLOT] grid: lane slot ... on X's footprint` rows.
+- **Before -> after:** gantries by 24:00 0 -> 6.5 (mean), T3 output 16-24 min 0 -> 561 m/s, army spend 846 -> 1236 m/s. Forced T2 air: T2
+  plants by 24:00 12 -> 14, T2 air output 22-24 min 471 -> 616 m/s.
+
+
+## 21. The nano-column block built ~4x the build power it could use, and nothing in real games measured it (2026-12-15, CORE_v5_NEEDS)
+- **Problem.** User (real game t1g_8): "at 11:25 there was ~32k metal in bp nanos and air cons and 8.5k in mexs and wind". The block's
+  log: 9:00 22 nanos + 22 T1 air cons and no eco block finished; 11:00 86 nanos + ~41 air cons for 3 mex blocks; 45 T1 air cons by 10:10.
+- **Root cause.** Three things in the classic start (NC_LEAP off, the default nano fronts):
+  - **Air cons on demand:** the con broker ordered one for every front with work (`NC_CONS_PER_FRONT` 3 x 8 build + 6 nano fronts) with
+    `AIR_CON_CAP` off. An air con is the worst eco builder (55 BP: payback 108 s fully fed, FMP meq).
+  - **Nanos ahead of need:** nano rows were built to keep up with the fronts (pattern 1010 = 18 nanos per block row), not with the metal the
+    block could spend. Nanos then ran at ~7% of their rate.
+  - **The eco got no metal:** the share machine gives the army 60-80% from 4:00, the block's nanos were parked to meet it, and at normal
+    builder priority they lost the rest to the spine / labs. The first block's 3 x 15 cells took ~4 min each (eco_sim).
+- **Why nothing flagged it.** #1's measure (`bp_overbuilt`, eco payback / BP:eco) reads the `[LED] spend` rows; single-client games write
+  none, so in real games it never ran. eco_sim `compare` `bp_eco` does separate the runs (10-14 min 1.70 -> 0.88, 1.39 -> 0.36), but it is
+  the whole base (spine nanos included) and nobody looked at it.
+- **Fix (CORE_v5_NEEDS; options default off):**
+  - `FIRST_AIR_CONS = 3`: the first T1 air lab makes 3 air cons before anything else; the ferry's transport goes first on the block's own
+    lab (`NcFerryOrderFirst`, `NC_FERRY_NANOS = 4`).
+  - `AIR_CON_CAP = { n = 6, from = 300, per_income = 100, max = 16 }`.
+  - `NC_LEAN` (nano_cols/fronts.lua, nanos.lua): a nano row only while a block being built has fewer than 3 nanos in reach, the nanos pay
+    themselves back in eco within `PAYBACK_S = 120` (the line's bot cons: 35-60 s early, ~120 s at 5-9 min, FMP meq), or metal banks; a
+    build front starts a block only where a nano reaches (or one bootstrap block at a time); no parking; HIGH builder priority.
+  - `NC_LEAP = false` (the crews held the first air cons idle till ~7:20).
+- **Measure (where it lives):**
+  - `[NCBP]` row, always on, once a minute (fronts.lua `Status`): the block's nanos + T1 air cons, their metal, the metal of finished eco in
+    the block, the ratio, and the nano payback (FMP meq of eco finished over the last 60 s against the nanos' worth; unit_value.lua). Kept in
+    `result["bot_echo"]` (bot_testing `BOT_ECHO_TAGS`).
+  - `find_weakness.py` rule `nc_bp_overbuilt`: a minute from 8:00 with ratio > 2 and payback > 300 s.
+- **Theory (FMP unit_value model):** a T1 mex / wind / nano base at 100% use rebuilds itself in 75 s (doubles in 52 s); its balanced mix is
+  1 mex : 1 wind : 0.37 nano, i.e. build power ~0.85 of the eco's worth (~1:1 in metal). Fully fed paybacks: nano 41 s, bot con 56 s,
+  vehicle con 59 s, air con 108 s.
+- **Before -> after:**
+  - eco_sim vacuum, 4 seeds (tf_before: classic start; tf_after: CORE_v5_NEEDS now): [NCBP] flags 3-6 minutes in every before seed
+    (9:00 ratio 5,900-9,800, payback 360-1,100 s; 11:00 ratio 9.2-10.0) and none after (9:00 1.7-4.6 / 100-200 s; 11:00 1.6-2.8 /
+    50-240 s; 13:00 1.5-2.1 / 40-170 s). Income m/s at 10 / 14 / 20 min: 530 / 1,162 / 2,858 -> 484 / 984 / 2,862; doubling 14-20 min
+    4.67 -> 3.74 min.
+  - Real game t1g_8 (before; no [NCBP] row yet, from its [NC] block rows, scratchpad payback.py): nano payback 460-540 s at 9-13 min,
+    line cons 33-58 s (1-5 min) and 112-122 s (5-9 min). After: the next real game.
+- **Not fixed here:** the block's metal share is still the share machine's (army 54-64% of all metal spent in eco_sim), and the + side of the
+  block has room for only 6 block rows (both build fronts reached the map edge at ~9:40).
+
+## 22. The nano-column block never reached T2: a line bot con held the T2 air lab block it could not build (2026-12-15, CORE_v5_NEEDS)
+- **Problem.** Games t1g_9 and t1g_10a: `t2 false` all game (no mohos, no fusions); the block's cells went all-wind on an energy short, metal
+  sat at the cap (11-20k) and income stayed ~1,000 m/s from 15:00 while CORE_T1G's reached 2.6-3.5k.
+- **Root cause.** `NC_FROM_LINE` hands line bot cons (corck) to the block and its T1 jobs take any con (NC_EARLY GROUND). StartBuild gave
+  whichever con came a reserved T2 air lab block (`TakeReserved` / the new-row lab kind); a bot con cannot build coraap, the engine dropped the
+  order and the session held the con with "pending 1, current coraap" for the rest of the game (t1g_9: 10:30-20:00). eco_sim never showed
+  it: an air con happened to take the lab block there.
+- **Why nothing flagged it.** The idle-session row was only logged (`[NC] idle session`, debug channel); nothing checked T2 timing.
+- **Fix.** fronts.lua StartBuild: a lab / airlab block is started only by a con that can build its lab (`T.BP.CanBuild`), for redo, reserved
+  and skipped blocks and the new-row lab kind. Plus `NC_IDLE_ABORT_S = 90`: a build session whose con stands idle 90 s with work pending
+  ends (the block waits `NC_BLOCKED_S` 120 s; a lab block goes back to a reserved spot). t1g_10a: the abort fired 3 times (13:00, 15:00,
+  17:00) -- every lab site failed the same way, which showed the cause was the con, not the site.
+- **Measure.** `[NCBP]` row now ends `| t2 <bool> labs <done>/<planned>`; find_weakness rule `nc_no_t2`: the block still `t2 false` at 14:00.
+- **Before -> after:** before: t1g_9 and t1g_10a t2 false all game (labs 0-1 of 1-2). After: the next games (pass 8 notes).
+
+## 23. The spine bought 2-3x the cons it could use from ~6:00, and nothing flagged it (2026-12-15, CORE_v5_NEEDS)
+
+- **Problem (user, watching a game):** "The spine is also way over making cons. There were 22 at 7:10 for no reason, way too much idle bp."
+  t1g_31a: spine cons 12 / 23 / 33 at 6:30 / 7:30 / 9:30, 12-21 of them idle; the line had 14-16.
+- **Root cause:** (1) slot_spine's float con target `GRID.FLOAT_CONS` (raised 8 -> 20 for the late float, 2026-12-15 night) was also used
+  while `gridShort` (the army wants more labs than the spine has -- true from ~6:00) and for a small early bank (1.4k on 139 m/s passes
+  FLOAT_S); (2) `LANE_CON_TO_SPINE = 10`: line cons that finished their lane joined the spine (eco_sim s1: 6 of them at 7:17-9:23).
+- **Why nothing flagged it:** `bp_overbuilt` reads the [LED] spend rows (not in these games); no detector read the con broker's pools.
+- **Fix:** slot_spine `FloatConTarget`: GRID `FLOAT_CONS_PER_INCOME` (in a float at most CONS_MIN + income / 75) and `SHORT_CONS` (4 when only
+  short of labs); `LANE_CON_TO_SPINE = 0` with `LANE_MOVE_ON` (done cons start a new lane).  eco_sim s1: spine 4 / 9 / 11 cons at 6:30 / 7:30
+  / 8:30+ (was 4 / 10 / 15 / 17).
+- **Measure:** find_weakness `cons_idle` (the [CB] rows in bot_echo: spine-ground pool idle + free cons >= 6 and > 20% of all cons, from
+  5:00; 2+ minutes flag it).  Before: 31a 7 minutes (worst 10:30, 28 of 45 spine cons idle), 31b 6, 32a 6 (43 of 54 at 14:30); CORE_T1G too
+  (31b 37 of 39 at 13:06).  After: pair 33 (running).  Companion `nanos_idle` from the [GL] rows (now in bot_echo).
+
+## 24. Army units AFK: idle at home, massing, standing on targets, walking back to the stage (2026-12-16, CORE_v5_NEEDS)
+- **Problem.** The user, games t1g_47a / 47b: "at 8:24 we have 11k army value in the middle of our base doing nothing ... The same thing happend
+  with the brutes latter they won the game but they stoped shooting ... Stoping for +5 seconds is always a mistake ... It also counts as afk if
+  there is a 3x local army lead and they do not push in."  Large phi leads early, games not ended.
+- **Root causes** (several, one symptom):
+  - click_army TIME_DEF `HOLD_LOW` placed a waiting group's hold point by stepping from the GROUP toward HOME until safe: a group formed at
+    home massed on our spawn ("MASSES at (3058,6431)", 57-150 s in 47a), and a group deep on the enemy side was sent all the way home (10:28).
+  - A group that could not take its chosen target held instead of taking another (10:52: 12-27 s standing still).
+  - `EndGroup` with `NO_FALL = false`: survivors of a "group spent" walked back to the stage near our spawn (32 group ends in 47c; [RETREAT]
+    BLOB 37-52 units every 30 s).
+  - The Brute group (heavy_push, then contest.lua) held a wreck field / a remembered building cluster for minutes with a 4-9x lead.
+  - Pass 14's area_defence `GROUP_HOLD_R` 5000 let the defence borrow every holding raid group: 11-27 of 25-46 units on COVER at 6-7 min.
+- **Why nothing flagged it.** No measure of activity: `army_scattered`, phi and the trades all looked fine (the army existed and was big).
+- **Fix.** click_army `HOLD_FWD` (+ `OUT_R` 600: never inside the eco, `ENGAGE_R` 1200: attack weak enemies near the hold), `SOFT_SWITCH`
+  (a target the group can take before any hold), `NO_FALL = true`; contest.lua `PRESS` (pushing / 3x every known army: no wreck-field
+  targets) and the stale-target ban; area_defence `GROUP_HOLD_R` off again, `COVER_MULT` 1.5, `KEEP_MULT` 1.15; no gather steps (design rule
+  in CLAUDE.md: the intercept gather and the stage wait are off).
+- **Measure.** Tracker army row `afk_frac` / `afk_n` / `shoot_frac` (new, metalbot_stats_tracker.lua: every 15 frames up to 150 armed ground
+  army units -- scouts out -- are ENGAGED (an enemy within 1.5 x weapon range), APPROACHING (moving >= 20 elmo/s within 0.6 cos of the nearest
+  enemy) or neither; neither for >= 5 s = AFK, value-weighted per interval; shoot_frac = value share with the first weapon reloading).
+  find_weakness `army_afk` (new): >= 3 army rows after 6:00 with afk_frac >= 0.30.  Retreats: army_broker `[RETREAT]` rows (unit_runtime
+  `RETREAT_LOG`, a log only: MOVE / FIGHT claims that send an armed ground unit past half way >= 1500 back, per role every 30 s).
+- **Before -> after** (rebuilt from the replays with the fixed tracker, `replay_logs.py --log-teams 0,1`): 47a afk_frac 0.21-0.41 (8:00 0.41)
+  -> 47c 0.04-0.19 (8:00 0.15); `army_afk` fires on 47a (severity 61, 7 of 29 rows) and not on 47c.  shoot_frac stays low (0.01-0.25) -- the
+  fire rate is the next problem (arena: line abreast).
+- **Tracker breakages found on the way:** the main chunk passed Lua's 200-local limit inside the game shim (no tracker rows in 47b / 47c --
+  counters now in tables; `bot_testing.py` warns "NO stats-tracker eco / army rows"), and `local ex, _, ez = ne and Spring.GetUnitPosition(ne)`
+  kept one value (the sampler errored every tick).

@@ -157,7 +157,9 @@ function M.Install(X)
         local maxPark = math.floor(n * (1 - K.NC_MIN_ACTIVE))
         local step = math.max(1, math.ceil(n * K.NC_PARK_STEP))
         local target = nc.parkTarget
-        if not K.NC_PARK or share <= 0 then
+        -- NC_LEAN (2026-12-15): a lean T1 block has only the nanos its blocks need -- none is parked (eco_sim: 3 of 5 parked at 9:00, the
+        -- first 3 blocks took ~4 min each)
+        if not K.NC_PARK or share <= 0 or (K.NC_LEAN and K.NC_LEAN.PARK ~= true) then
             target = 0
         else
             local G = T.sg
@@ -173,6 +175,17 @@ function M.Install(X)
         end
         target = math.max(0, math.min(maxPark, target))
         nc.parkTarget = target
+        -- NC_LEAN.HIGH (2026-12-15): in T1 the block's nanos build at HIGH builder priority, so its eco gets the metal first (eco_sim: the
+        -- base spent all its metal elsewhere and 3 blocks of 15 winds took ~4 min each with 11 nanos on them); back to normal at T2
+        local LH = K.NC_LEAN and K.NC_LEAN.HIGH
+        if not nc.leanHigh or frame % 600 == 0 then nc.leanHigh = {} end      -- (re-sent every 10 s: the focus sets its nanos back to normal)
+        for _, id in ipairs(list) do
+            local want = LH and true or nil
+            if want ~= nc.leanHigh[id] then
+                Spring.GiveOrderToUnit(id, 34571, { want and 1 or 0 }, {})
+                nc.leanHigh[id] = want
+            end
+        end
         -- the least useful first: furthest (along the columns) from where the fronts are working
         local work = {}
         for _, f in ipairs(nc.fronts) do

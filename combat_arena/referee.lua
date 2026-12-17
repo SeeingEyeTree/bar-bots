@@ -50,6 +50,11 @@ local MARGIN = 500            -- clear / count units and wrecks this far outside
 local MAX_PER_TYPE = 400      -- units of one type on one side (the unit cap)
 local CLEANER, CLEANERS = "coraca", 8
 local CMD_SET_TARGET = 34923
+-- (CONTROL MODES, see ModeOrders: declared here because AssignBehaviours reads it)
+local STICKY_K = { sticky2 = 2, sticky6 = 6, sticky_nocap = 1e9, sticky_near = 6 }
+local MODES = { move_through = true, move_stop = true, ring_hold = true, move_far_st = true, fight_st = true,
+                fight_switch = true, fight_nofocus = true, spread_line = true, sticky2 = true, sticky6 = true, sticky_nocap = true,
+                sticky_near = true }
 local POWER = { corafus = 4, coruwadves = 1 }
 local power = {}              -- [uid] = true
 local ECO_NAMES = { cormex = true, corwin = true, corvp = true, cornanotc = true, corsolar = true, coradvsol = true,
@@ -344,6 +349,10 @@ end
 local function SideSummary(c, side, final)
     local out = { units = {}, alive = {}, hp = {}, cost0 = 0, cost1 = 0, hpcost1 = 0, static0 = 0, static1 = 0,
                   eco0 = 0, eco1 = 0, dmg_taken = 0, statics = {}, ecos = {} }
+    local fd = c.fire and c.fire[side]
+    out.fire_n, out.fire_hit = fd and fd.n or 0, fd and fd.hit or 0
+    out.fire_duty = (fd and fd.n > 0) and fd.hit / fd.n or 0
+    out.fire_notgt, out.fire_blocked, out.fire_aim = fd and fd.notgt or 0, fd and fd.blocked or 0, fd and fd.aim or 0
     for _, r in ipairs(c.units[side]) do
         local s = r.s
         local alive = Spring.GetUnitDefID(r.uid) ~= nil and not Spring.GetUnitIsDead(r.uid)
@@ -501,7 +510,7 @@ local function AssignBehaviours(c)
                 local beh = (s.name == "cordemon") and "demon_press" or "range_kite"
                 local ctl = c.sc.ctl and c.sc.ctl[side]       -- scenario ctl = {a = "group_kite" | {name=, cfg=}, b = "fight"}; "fight" = no behaviour
                 if ctl then beh = type(ctl) == "table" and ctl.name or ctl end
-                if beh ~= "fight" then
+                if beh ~= "fight" and not MODES[beh] then
                     H.host:Assign(r.uid, beh, type(ctl) == "table" and ctl.cfg and { [beh] = ctl.cfg } or nil)
                     r.beh = beh
                 end
@@ -673,8 +682,178 @@ local function Focus(c, f, list, foes)
     end
 end
 
+-- FIRE DUTY (2026-12-16; the tracker's fire_duty in the arena): every FIRE_EVERY frames each armed mobile unit with an enemy within its ground
+-- (or air) range is a sample, "firing" when its first weapon is reloading (reloadFrame after now).  Per side: c.fire[side] = { n, hit }.
+local FIRE_EVERY = 15
+local function SampleFire(c, f, list, side)
+    c.fire = c.fire or { a = { n = 0, hit = 0, notgt = 0, blocked = 0, aim = 0 }, b = { n = 0, hit = 0, notgt = 0, blocked = 0, aim = 0 } }
+    local fd = c.fire[side]
+    for _, r in ipairs(list) do
+        local s = r.s
+        if s.armed and not s.static then
+            local rng = max(s.range_g or 0, s.range_a or 0)
+            local e = rng > 0 and Spring.GetUnitNearestEnemy(r.uid, rng, false)
+            if e then
+                fd.n = fd.n + 1
+                local rf = Spring.GetUnitWeaponState(r.uid, 1, "reloadFrame")
+                if rf and rf > f then fd.hit = fd.hit + 1
+                else
+                    -- why not: no target picked / the line of fire is blocked (friends, ground) / it has a clear shot and is aiming (turret turn)
+                    local okT, tt, _, tgt = pcall(Spring.GetUnitWeaponTarget, r.uid, 1)
+                    if not okT or not tt or tt == 0 then fd.notgt = fd.notgt + 1
+                    else
+                        local okF, free
+                        if tt == 1 then okF, free = pcall(Spring.GetUnitWeaponHaveFreeLineOfFire, r.uid, 1, tgt)
+                        else okF, free = true, true end
+                        if okF and free == false then fd.blocked = fd.blocked + 1 else fd.aim = fd.aim + 1 end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- CONTROL MODES (2026-12-16, user: "getting that fire rate up to at least 70% ... Do some testes in combat sim"): a scenario ctl naming one of
+-- these drives that side from the referee (no behaviour host), with focus fire as level 2.  They copy click_army's raid orders:
+--   move_through  MOVE to LEAD (600) past the foe centre from each unit (LEG_LEAD / NO_ATTACK_BEYOND: "keep moving, SET_TARGET shoots")
+--   move_stop     MOVE at the foe centre; a unit with a foe in range MOVEs to where it stands (stops) and shoots
+--   ring_hold     MOVE to ring spots round a point 500 short of the foe centre, re-issued every tick (the HOLD_LOW / hold ring)
+--   move_far_st   move_through, but each unit's SET_TARGET is the FARTHEST foe (a set target out of reach: does it still shoot the near ones?)
+--   fight_st      FIGHT at the foe centre + focus fire (level 2's FIGHT, no kite)
+local MODE_EVERY = 15
+local function ModeOrders(c, f, mode, mine, foes, cfg)
+    cfg = cfg or {}
+    local fx, fz = Centroid(foes, function() return true end)
+    if not fx then return end
+    local mx, mz = Centroid(mine, function(r) return not r.s.static end)
+    for i, r in ipairs(mine) do
+        local s = r.s
+        if s.armed and not s.static and (not r.leashF or f - r.leashF > 60) then
+            local x, _, z = Spring.GetUnitPosition(r.uid)
+            if x then
+                if mode == "move_through" or mode == "move_far_st" then
+                    local dx, dz = fx - x, fz - z
+                    local d = max(1, sqrt(dx * dx + dz * dz))
+                    local tx, tz = Clamp(c, fx + dx / d * 600, fz + dz / d * 600)
+                    Spring.GiveOrderToUnit(r.uid, CMD.MOVE, { tx, Gy(tx, tz), tz }, {})
+                    if mode == "move_far_st" then
+                        local far, fd2
+                        for _, e in ipairs(foes) do
+                            local ex, _, ez = Spring.GetUnitPosition(e.uid)
+                            if ex then local d2 = (ex - x) ^ 2 + (ez - z) ^ 2; if not fd2 or d2 > fd2 then far, fd2 = e, d2 end end
+                        end
+                        if far and r.focus ~= far.uid then Spring.GiveOrderToUnit(r.uid, CMD_SET_TARGET, { far.uid }, {}); r.focus = far.uid end
+                    end
+                elseif mode == "move_stop" then
+                    local rng = s.range_g > 0 and s.range_g or s.range
+                    if Spring.GetUnitNearestEnemy(r.uid, rng, false) then
+                        if not r.stopped then Spring.GiveOrderToUnit(r.uid, CMD.MOVE, { x, Gy(x, z), z }, {}); r.stopped = true end
+                    else
+                        r.stopped = false
+                        Spring.GiveOrderToUnit(r.uid, CMD.MOVE, { fx, Gy(fx, fz), fz }, {})
+                    end
+                elseif mode == "ring_hold" then
+                    local dx, dz = fx - (mx or x), fz - (mz or z)
+                    local d = max(1, sqrt(dx * dx + dz * dz))
+                    local hx, hz = fx - dx / d * 500, fz - dz / d * 500
+                    local a, rr = i * 2.399963, 40 * sqrt(i)
+                    local tx, tz = Clamp(c, hx + math.cos(a) * rr, hz + math.sin(a) * rr)
+                    Spring.GiveOrderToUnit(r.uid, CMD.MOVE, { tx, Gy(tx, tz), tz }, {})
+                elseif mode == "fight_st" or mode == "fight_nofocus" or STICKY_K[mode] then
+                    if not r.lastFight or f - r.lastFight >= ORDER_EVERY then Fight(r.uid, fx, fz); r.lastFight = f end
+                elseif mode == "fight_switch" then
+                    -- FIGHT, and every tick a SET_TARGET on a RANDOM foe in reach (the turret must turn each time)
+                    if not r.lastFight or f - r.lastFight >= ORDER_EVERY then Fight(r.uid, fx, fz); r.lastFight = f end
+                    local rng = s.range_g > 0 and s.range_g or s.range
+                    local cand = {}
+                    for _, e in ipairs(foes) do
+                        local ex, _, ez = Spring.GetUnitPosition(e.uid)
+                        if ex and (ex - x) ^ 2 + (ez - z) ^ 2 <= rng * rng then cand[#cand + 1] = e end
+                    end
+                    if #cand > 0 then Spring.GiveOrderToUnit(r.uid, CMD_SET_TARGET, { cand[math.random(#cand)].uid }, {}) end
+                elseif mode == "spread_line" then
+                    -- a line abreast, 3 deep, 70 apart, facing the foe centre, 0.8 x range short of it (no stacking: every gun has a lane)
+                    local dx, dz = fx - (mx or x), fz - (mz or z)
+                    local d = max(1, sqrt(dx * dx + dz * dz))
+                    local ux, uz = dx / d, dz / d
+                    local rng = s.range_g > 0 and s.range_g or s.range
+                    local depth, gap, at = cfg.depth or 3, cfg.gap or 70, cfg.at or 0.8
+                    local nPer = max(1, math.ceil(#mine / depth))
+                    local row, col = math.floor((i - 1) / nPer), (i - 1) % nPer
+                    local off = (col - (nPer - 1) / 2) * gap
+                    local bx, bz = fx - ux * (at * rng + row * gap), fz - uz * (at * rng + row * gap)
+                    local tx, tz = Clamp(c, bx - uz * off, bz + ux * off)
+                    Spring.GiveOrderToUnit(r.uid, CMD.MOVE, { tx, Gy(tx, tz), tz }, {})
+                end
+            end
+        end
+    end
+end
+
+-- STICKY FOCUS (2026-12-16, arena batch 2: "in range but no target" was 25-34% of the samples in 100-unit blobs and the level-2 focus re-picked
+-- the weakest every 15 frames -- a switch each time): every 5 frames a unit KEEPS its set target while it lives and is within reach (range + 30);
+-- only a unit without one gets a new one: the weakest (sticky2 / 6 / nocap: hp first) or the nearest (sticky_near) foe in reach whose assigned
+-- dps x K s is still under its hp (K = 2 / 6 / no cap).
+local function FocusSticky(c, f, list, foes, mode)
+    local K = STICKY_K[mode]
+    local fl, byUid = {}, {}
+    for _, e in ipairs(foes) do
+        local hp = Spring.GetUnitHealth(e.uid)
+        local x, _, z = Spring.GetUnitPosition(e.uid)
+        if hp and x then local q = { r = e, hp = hp, x = x, z = z, dps = 0 }; fl[#fl + 1] = q; byUid[e.uid] = q end
+    end
+    table.sort(fl, function(p, q) return p.hp < q.hp end)
+    -- the targets kept count first
+    local need = {}
+    for _, r in ipairs(list) do
+        local s = r.s
+        if s.armed and not s.static then
+            local x, _, z = Spring.GetUnitPosition(r.uid)
+            local q = r.focus and byUid[r.focus]
+            local reach = q and ((q.r.s.air and s.range_a or s.range_g) + 30)
+            if x and q and (x - q.x) ^ 2 + (z - q.z) ^ 2 <= reach * reach then
+                q.dps = q.dps + (q.r.s.air and s.dps_a or s.dps_g)
+            elseif x then need[#need + 1] = { r = r, x = x, z = z } end
+        end
+    end
+    for _, n in ipairs(need) do
+        local r, s = n.r, n.r.s
+        local pick, pd
+        for _, e in ipairs(fl) do
+            local reach = (e.r.s.air and s.range_a or s.range_g) + 30
+            local d2 = (n.x - e.x) ^ 2 + (n.z - e.z) ^ 2
+            if CanHurt(s, e.r.s) and e.dps * K < e.hp and d2 <= reach * reach then
+                if mode ~= "sticky_near" then pick = e; break end
+                if not pd or d2 < pd then pick, pd = e, d2 end
+            end
+        end
+        if pick then
+            pick.dps = pick.dps + (pick.r.s.air and s.dps_a or s.dps_g)
+            Spring.GiveOrderToUnit(r.uid, CMD_SET_TARGET, { pick.r.uid }, {})
+            r.focus = pick.r.uid
+        else
+            r.focus = nil
+        end
+    end
+end
+
 local function Level2(c, f, aliveA, aliveB, hostTick)
     local hs = c.hosts or hosts
+    local modeOf = {}
+    for _, side in ipairs({ "a", "b" }) do
+        local ctl = c.sc.ctl and c.sc.ctl[side]
+        local nm = type(ctl) == "table" and ctl.name or ctl
+        if nm and MODES[nm] then modeOf[side] = nm end
+    end
+    if (f - c.t0) % MODE_EVERY == 0 then
+        local cfgOf = function(side) local ct = c.sc.ctl and c.sc.ctl[side]; return type(ct) == "table" and ct.cfg or nil end
+        if modeOf.a then ModeOrders(c, f, modeOf.a, aliveA, aliveB, cfgOf("a")) end
+        if modeOf.b then ModeOrders(c, f, modeOf.b, aliveB, aliveA, cfgOf("b")) end
+    end
+    if (f - c.t0) % 5 == 0 then
+        if STICKY_K[modeOf.a or ""] then FocusSticky(c, f, aliveA, aliveB, modeOf.a) end
+        if STICKY_K[modeOf.b or ""] then FocusSticky(c, f, aliveB, aliveA, modeOf.b) end
+    end
     if hostTick then
         local acted = {}
         for team, H in pairs(hs) do
@@ -692,7 +871,7 @@ local function Level2(c, f, aliveA, aliveB, hostTick)
         end
         for _, side in ipairs({ "a", "b" }) do
             local x, z = TargetFor(c, side, aliveA, aliveB)
-            for _, r in ipairs(side == "a" and aliveA or aliveB) do
+            for _, r in ipairs((not modeOf[side]) and (side == "a" and aliveA or aliveB) or {}) do
                 if not r.s.static and r.s.armed then
                     if acted[r.uid] then
                         r.kited = true
@@ -708,8 +887,9 @@ local function Level2(c, f, aliveA, aliveB, hostTick)
         for _, H in pairs(hs) do H.host:Update(f, H.ctx, true) end
     end
     if f % FOCUS_EVERY == 0 then
-        Focus(c, f, aliveA, aliveB)
-        Focus(c, f, aliveB, aliveA)
+        local noF = { move_far_st = true, fight_switch = true, fight_nofocus = true, sticky2 = true, sticky6 = true, sticky_nocap = true, sticky_near = true }
+        if not noF[modeOf.a or ""] then Focus(c, f, aliveA, aliveB) end
+        if not noF[modeOf.b or ""] then Focus(c, f, aliveB, aliveA) end
     end
 end
 
@@ -770,6 +950,7 @@ local function StepFight(c, f)
             Leash(c, aliveB, f)
         end
     end
+    if (f - c.t0) % FIRE_EVERY == 0 then SampleFire(c, f, aliveA, "a"); SampleFire(c, f, aliveB, "b") end
     if c.sead then SEAD.Step(c, f) end
     if c.sead and c.sead.active then
         -- side a is the SEAD controller's; side b is static

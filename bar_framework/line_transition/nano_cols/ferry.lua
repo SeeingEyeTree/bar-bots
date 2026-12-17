@@ -73,6 +73,18 @@ function M.Install(X)
         return out
     end
 
+    -- NC_LEAN (2026-12-15): the block's own air lab makes the ferry's transport FIRST, before FIRST_AIR_CONS' cons (eco_sim: the transport sat
+    -- behind a con on an unhelped 150-BP lab and the ferried nanos landed at 7:20-7:41; an air con alone builds at 55 BP, a nano at 200)
+    function X.NcFerryOrderFirst(T, nc, labID, frame)
+        local fe = nc and nc.ferry
+        if not (fe and labID and fe.ordered == 0 and #fe.tids == 0) then return end
+        local td = TransportDef()
+        if not td then return end
+        CB.OrderCon(T.WG, labID, td.id, frame, false)
+        fe.ordered, fe.orderF = 1, frame
+        Echo(T, "transport ordered first from the block's air lab %d", labID)
+    end
+
     function X.NcFerryOpen(T, nc, frame)
         local K = T.CFG
         if (K.NC_FERRY_NANOS or 0) <= 0 then return end
@@ -84,7 +96,8 @@ function M.Install(X)
         local fe = { items = {}, tids = {}, ordered = 0, orderF = -1e9 }
         for k, pk in ipairs(picks) do
             local r = rows[k]
-            local it = nc.L.NanoItems(r.i, r.q)[2]              -- the middle of the row
+            local slot = ({ 2, 1, 3 })[math.floor((k - 1) / math.max(1, #rows > 0 and 2 or 1)) % 3 + 1]   -- (4 nanos: 2 a row, spots 2 then 1)
+            local it = nc.L.NanoItems(r.i, r.q)[slot]           -- the middle of the row first
             fe.items[k] = { unit = pk.id, home = { x = pk.x, z = pk.z }, dest = { x = it.x, z = it.z }, i = r.i, q = r.q, dir = r.dir, state = "wait" }
             nc.ferryRows[r.i .. ":" .. r.q] = true
         end

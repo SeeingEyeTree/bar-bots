@@ -47,6 +47,7 @@ M.PRIO = {
     SPINE        = 2.5,   -- spine lab guard/park: beats CLEAR/BALANCE, yields to hand-offs
     CLEAR        = 3,
     BALANCE      = 4,
+    FLOAT        = 5,     -- global_ledger FREE_ASSIST: a free idle nano guards a busy lab in reach while metal floats (the weakest claim)
 }
 
 local CMD_STOP    = 0
@@ -58,6 +59,19 @@ local CMD_RECLAIM = 90
 
 -- nanoID -> {prio, cmd, target, mode}
 local assign = {}
+
+-- LAB_REPAIR (2026-12-15, user: "When the bot is trying to rush out army it gives guard commands on the lab.  Don't do that repaire units being
+-- built by the lab.  That means that the nanos will do other things in the small down time the lab is waiting to start a new unit ... use
+-- repair commands on units that actually exist to build them not just guard so the bp can get better use"): a Guard of a FACTORY becomes a
+-- "labassist" claim -- the nano REPAIRs the unit the lab is building (Spring.GetUnitIsBuilding), is re-pointed by Sweep when the lab starts
+-- the next one, and is given no order while the lab has nothing on the pad (it is free for the engine's / the stock widgets' auto-assist in
+-- that gap).  The claim (priority, owner) is kept, as a guard's was.  Set by macro_runtime NANO_LAB_REPAIR.
+M.LAB_REPAIR = false
+local function IsFactory(uid)
+    local d = uid and Spring.GetUnitDefID(uid)
+    d = d and UnitDefs[d]
+    return d ~= nil and d.isFactory == true
+end
 
 local function Alive(unitID)
     return unitID ~= nil and Spring.GetUnitDefID(unitID) ~= nil
@@ -80,6 +94,14 @@ end
 -- builds (measured: 27 of 28 parked spine nanos building at 15:28).  A paused nano builds nothing, so every
 -- order that gives it work switches it back on first.
 local paused = {}
+
+-- HOLD-OFF (2026-12-13, global_ledger.lua NO_PAUSE_FLOAT; user: "make sure no nanos are paused while metal and e are floating"): while
+-- holdOff() is true a Park keeps its claim (nothing lower takes the nano) but the nano stays ON and auto-assists; Sweep wakes parks that were
+-- paused before the float and pauses them again once it ends.  Parks below priority 0 (PRIO.LIFT: a nano in an air transport) are kept paused.
+local holdOff = nil
+local holdWas = false
+function M.SetHoldOff(fn) holdOff = fn end
+local function HoldOn() return holdOff ~= nil and holdOff() == true end
 
 local function SetActive(nanoID, on)
     if on then
@@ -106,6 +128,13 @@ local function Claim(nanoID, prio, cmd, target, mode, opts)
         if cur.prio <= prio then return false end
     end
     SetActive(nanoID, true)
+    if mode == "labassist" then
+        -- LAB_REPAIR: repair what the lab is building now (nothing on the pad: no order, the nano auto-assists until Sweep sees the next one)
+        local b = Spring.GetUnitIsBuilding(target)
+        if b then Spring.GiveOrderToUnit(nanoID, CMD_REPAIR, {b}, {}) else Spring.GiveOrderToUnit(nanoID, CMD_STOP, {}, {}) end
+        assign[nanoID] = {prio = prio, cmd = cmd, target = target, mode = mode, cur = b}
+        return true
+    end
     Spring.GiveOrderToUnit(nanoID, cmd, {target}, opts or {})
     assign[nanoID] = {prio = prio, cmd = cmd, target = target, mode = mode}
     return true
@@ -136,6 +165,7 @@ function M.Assist(prio, nanoID, target)
 end
 
 function M.Guard(prio, nanoID, target)
+    if M.LAB_REPAIR and IsFactory(target) then return Claim(nanoID, prio, CMD_GUARD, target, "labassist") end
     return Claim(nanoID, prio, CMD_GUARD, target, "guard")
 end
 
@@ -144,16 +174,18 @@ end
 function M.Park(prio, nanoID)
     if not Alive(nanoID) then return false end
     local cur = assign[nanoID]
+    local awake = prio >= 0 and HoldOn()                                -- HOLD-OFF: claimed, but left ON while both banks float
     if cur and not Expired(cur) then
         if cur.mode == "park" then
-            if not paused[nanoID] then SetActive(nanoID, false) end     -- re-pause if something switched it back on
+            if awake then cur.awake = true
+            elseif not paused[nanoID] then SetActive(nanoID, false); cur.awake = nil end     -- re-pause if something switched it back on
             return true
         end
         if cur.prio <= prio then return false end
     end
     Spring.GiveOrderToUnit(nanoID, CMD_STOP, {}, {})
-    SetActive(nanoID, false)
-    assign[nanoID] = {prio = prio, cmd = CMD_ONOFF, target = nil, mode = "park"}
+    if awake then SetActive(nanoID, true) else SetActive(nanoID, false) end
+    assign[nanoID] = {prio = prio, cmd = CMD_ONOFF, target = nil, mode = "park", awake = awake or nil}
     return true
 end
 
@@ -168,6 +200,10 @@ function M.Release(nanoID)
     end
     return was and true or false
 end
+
+-- Is this nano switched off by the broker (a park that is not held awake)?  The engine's own GetUnitStates().active is no pause signal: in BAR it
+-- read false for every nano turret of a real game (2026-12-13, global_ledger counted 504 of 504 "paused" while they built).
+function M.IsPaused(nanoID) return paused[nanoID] == true end
 
 -- What is this nano on?  Returns {prio, cmd, target, mode} or nil.
 function M.Assignment(nanoID)
@@ -202,6 +238,32 @@ function M.Sweep()
     end
     for nanoID in pairs(paused) do
         if not Alive(nanoID) then paused[nanoID] = nil end
+    end
+    -- LAB_REPAIR: re-point every lab assist at the unit its lab is building now
+    for nanoID, a in pairs(assign) do
+        if a.mode == "labassist" then
+            local b = Spring.GetUnitIsBuilding(a.target)
+            if b ~= a.cur then
+                a.cur = b
+                if b then
+                    SetActive(nanoID, true)
+                    Spring.GiveOrderToUnit(nanoID, CMD_REPAIR, {b}, {})
+                end
+            end
+        end
+    end
+    -- HOLD-OFF: wake every paused park when the float starts (and keep them awake), pause the still-claimed ones again when it ends
+    if holdOff then
+        local on = HoldOn()
+        if on or holdWas then
+            for nanoID, a in pairs(assign) do
+                if a.mode == "park" and a.prio >= 0 then
+                    if on and paused[nanoID] then SetActive(nanoID, true); a.awake = true
+                    elseif not on and a.awake then SetActive(nanoID, false); a.awake = nil end
+                end
+            end
+        end
+        holdWas = on
     end
 end
 

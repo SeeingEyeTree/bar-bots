@@ -56,6 +56,74 @@ function M.Install(X)
     local function Block(nc, j, r) return nc.blocks[BlockKey(j, r)] end
     local function RowOfStep(f) return f.dir > 0 and f.step or -(f.step + 1) end   -- block row (build / retro) or nano row (nano)
 
+    -- ── NC_SLOTS (nano_cols/layout.lua M.SlotSpec): a block of 15 cells, each a mex or a wind as the economy needs it now ──────────────
+    local SLOT_N = LAYOUT.SLOT_N
+    local function SlotKind(kind) return kind == "slots" end
+    -- the block's cell mix: k winds and SLOT_N - k mexes so that, with the plan's energy target R, the energy short (eNeed - eFut) is met:
+    --   short - k W + (N - k)(R Mx + up) = 0   ->   k = (short + N (R Mx + up)) / (W + R Mx + up)
+    -- winds go on the checkerboard cells first (each wind's 4 neighbours at 64 are mexes while k <= 8: a dying wind hurts no wind)
+    local function SlotMix(T, nc, res, P)
+        local K = T.CFG
+        local W, Mx = WindE(), M_MEX / LAYOUT.UNITS.mex      -- (M_MEX is a whole 15-mex block)
+        local mexD = Def("mex")
+        local up = mexD and math.max(0, mexD.energyUpkeep or 0) or 0
+        local R = (P and P.R) or K.NC_E_RATIO_T1 or 15
+        local short
+        if P and P.eNeed then short = P.eNeed - P.eFut
+        else
+            local mi, ei = Income(res or T.lastRes or {})
+            short = R * (mi + nc.run.mex * M_MEX) - (ei + nc.run.wind * (nc.L.windN or 24) * W)
+        end
+        local per = R * Mx + up
+        -- T2: the energy comes from the T2 cons' fusion retrofits (energy blocks); new blocks stay metal unless energy is short
+        if nc.t2 and short < 0 then short = -1e9 end
+        local k = math.floor((short + SLOT_N * per) / math.max(1, W + per) + 0.5)
+        if P and P.severe == "energy" then k = math.max(k, SLOT_N - 3) elseif P and P.severe == "metal" then k = math.min(k, 3) end
+        k = math.max(0, math.min(SLOT_N, k))
+        local cells, order = {}, {}
+        for ri = 0, 2 do for ci = 0, 4 do if (ci + ri) % 2 == 0 then order[#order + 1] = LAYOUT.SlotCellOf(ci, ri) end end end
+        for ri = 0, 2 do for ci = 0, 4 do if (ci + ri) % 2 == 1 then order[#order + 1] = LAYOUT.SlotCellOf(ci, ri) end end end
+        for i, c in ipairs(order) do cells[c] = (i <= k) and "wind" or "mex" end
+        nc.slotDbg = string.format("short %.0f, wind %.1f, per mex %.1f, R %.1f%s", short, W, per, R, (P and P.severe) and (" severe " .. P.severe) or "")
+        return cells, SLOT_N - k, k
+    end
+    local function SlotCounts(cells)
+        local n = { mex = 0, wind = 0, moho = 0, fusion = 0 }
+        for _, role in pairs(cells or {}) do if n[role] then n[role] = n[role] + 1 end end
+        return n
+    end
+    -- the cells a slot block retrofits to: "slotsF" = two fusions on their 2x2 groups (layout FusionCells), the other cells as they are;
+    -- "slotsM" = every cell a moho
+    local function SlotRetroCells(b, target, L)
+        local out = {}
+        for k = 1, SLOT_N do
+            local role = b.cells and b.cells[k]
+            if (target == "slotsM" or b.virtual) and (role == "mex" or role == "wind") then out[k] = "moho" else out[k] = role end
+        end
+        if target == "slotsF" then
+            local fp = LAYOUT.FusionPlan(b.j, b.r, L and L.fusionMode)
+            for _, k in ipairs(fp.under) do out[k] = "under" end
+            for k in pairs(fp.at) do out[k] = "fusion" end
+        end
+        return out
+    end
+    X.NcSlotRetroCells = SlotRetroCells
+
+    -- ── NC_T2_ONLY (2026-12-15, user: "Experiment with having the nano cols only do t2"; line cons pay back 100-130 s at 6-10 min, the block's
+    -- T1 phase 230-550 s, its T2 phase 45-190 s): the block builds no T1 eco.  Before T2 its build fronts only place the T2 air lab (the rows
+    -- they pass become VIRTUAL slot blocks: nothing built, every cell "mex"), and from T2 the retro fronts' T2 cons build those -- and new virtual
+    -- blocks taken as they go -- straight as mohos / fusions.  { LAB_INCOME = m/s for the first T2 air lab }
+    local function T2Only(T) local O = T.CFG.NC_T2_ONLY; return (O and T.CFG.NC_SLOTS) and (type(O) == "table" and O or {}) or nil end
+    local function NewVirtual(T, nc, f, r)
+        local cells = {}
+        for k = 1, SLOT_N do cells[k] = "mex" end
+        local b = { j = f.col, r = r, kind = "slots", state = "t1done", virtual = true, cells = cells }
+        nc.blocks[BlockKey(f.col, r)] = b
+        f.step = f.step + 1
+        return b
+    end
+    X.NcT2Only = T2Only
+
     -- ── projections ────────────────────────────────────────────────────────────────────────────────────
 
     local function Income(res) return res.metalIncomeS or res.metalIncome or 0, res.energyIncomeS or res.energyIncome or 0 end
@@ -109,7 +177,29 @@ function M.Install(X)
         local mi = Income(res)
         if K.NC_T2_LAB_NEED then
             local byCap = nc.ecoUnits >= (K.NC_T2_LAB_CAP_FRAC or 2) * Budget(T)
-            if nc.labsPlanned == 0 then return (mi >= K.NC_T2_LAB_INCOME or byCap) and 1 or 0 end
+            local first = (T2Only(T) and T2Only(T).LAB_INCOME) or K.NC_T2_LAB_INCOME
+            if nc.labsPlanned == 0 then
+                -- NC_T2_ONLY LAB_FLOAT (2026-12-15, user: "the t2 lab also comes a little bit too early.  A t2 lab is ~3k metal that could be
+                -- better spent as mexs.  You kind of only want to start t2 when you can't spend on t1"): the first T2 lab also starts once the
+                -- metal bank has stayed over max(BANK, S x income) for HOLD_S (T1 cannot spend it); LAB_INCOME is then the late backstop.
+                --   { BANK = 2000, S = 15, HOLD_S = 20 }
+                local O2 = T2Only(T)
+                local LF = O2 and O2.LAB_FLOAT
+                local floatGo = false
+                if LF then
+                    local fr = T.frame or 0
+                    if (res.metal or 0) > math.max(LF.BANK or 2000, (LF.S or 15) * mi) then nc.t2FloatF = nc.t2FloatF or fr else nc.t2FloatF = nil end
+                    floatGo = nc.t2FloatF ~= nil and fr - nc.t2FloatF >= (LF.HOLD_S or 20) * 30
+                end
+                local go = mi >= first or byCap or floatGo
+                if go and not nc.t2GoLog then
+                    nc.t2GoLog = true
+                    Spring.Echo(string.format("[NC] %d:%02d first T2 lab wanted: %s (income %.0f, bank %.0f)", math.floor((T.frame or 0) / 1800),
+                        math.floor((T.frame or 0) / 30) % 60, floatGo and "T1 cannot spend the bank" or (mi >= first and "income") or "unit budget",
+                        mi, res.metal or 0))
+                end
+                return go and 1 or 0
+            end
             if (nc.labsDone or 0) < nc.labsPlanned then return nc.labsPlanned end        -- the last planned lab is not up yet
             local frame, n = T.frame or 0, 0
             for id in pairs(nc.labIDs or {}) do
@@ -125,6 +215,9 @@ function M.Install(X)
             end
             if n == 0 then
                 -- no lab free for fighters: one more only while the labs are short of fighters (lab_rules publishes mb.fighters)
+                -- (NC_T2_LAB_FIGHTERS = false, 2026-12-15, user: "There were two t2 air labs for no reason": the block keeps its one lab -- fighters
+                -- come from the spine's T1 air labs, lab_rules SPINE_AIR_LABS)
+                if K.NC_T2_LAB_FIGHTERS == false then return nc.labsPlanned end
                 local fw = T.WG and T.WG.MetalBot and T.WG.MetalBot.fighters
                 if fw and frame - (fw.frame or -1e9) <= 300 and (fw.have or 0) < (fw.want or 0) then return nc.labsPlanned + 1 end
                 return nc.labsPlanned
@@ -210,11 +303,14 @@ function M.Install(X)
             end
             local ahead = K.NC_NANO_AHEAD
             if ahead and math.floor(f.step / 4) > BuildReach(nc, f.col, f.dir) + ahead then return nil end
-            local ferried = nc.ferryRows[f.col .. ":" .. q]       -- a ferried line nano stands there (nano_cols/ferry.lua frees the row later)
-                            or (nc.radarRows and nc.radarRows[f.col .. ":" .. q])     -- NC_RADAR: the block's radar stands in this row (kept for good)
-            if PatternOn(T, q) and not ferried then return q end
-            if not ferried then f.skipped[#f.skipped + 1] = q end
-            f.step = f.step + 1
+            if nc.rows[f.col .. ":" .. q] then f.step = f.step + 1; q = nil end          -- (T2-only LAB_NANOS: built out of order already)
+            local ferried = q and (nc.ferryRows[f.col .. ":" .. q]       -- a ferried line nano stands there (nano_cols/ferry.lua frees the row later)
+                            or (nc.radarRows and nc.radarRows[f.col .. ":" .. q]))     -- NC_RADAR: the block's radar stands in this row (kept for good)
+            if q then
+                if PatternOn(T, q) and not ferried then return q end
+                if not ferried then f.skipped[#f.skipped + 1] = q end
+                f.step = f.step + 1
+            end
         end
         return nil
     end
@@ -233,6 +329,9 @@ function M.Install(X)
             LogNC(string.format("[NC] %s build front %d%s reached the map edge (%d blocks)", Clock(T.frame), f.col, f.dir > 0 and "+" or "-", f.step))
             return nil
         end
+        -- (NC_T2_ONLY, before T2: the front only passes virtual rows on its way to a lab spot -- no nanos needed; held to the nano reach it could
+        -- not reach a reserved row 2 rows out and the first T2 lab never came: eco_sim seed 2, labs 0 / 0 all game)
+        if X.NcT2Only and X.NcT2Only(T) and not nc.t2 then return r end
         local reach = X.NcLeapReach and X.NcLeapReach(T, nc, f)            -- NC_LEAP (nano_cols/crews.lua): the front's crew paces it
         if reach == nil then reach = NanoReach(nc, f.col, f.dir) end
         if f.step > reach + T.CFG.NC_BUILD_LEAD then return nil end
@@ -250,9 +349,161 @@ function M.Install(X)
 
     -- a recovered block waits for nanos in reach of it (the T1 air lab block and a first-time redo do not)
     RedoReady = function(T, nc, b)
-        if not b.recovered or b.kind == "mex" then return true end      -- a mex (50 metal, ~20 s payback) is rebuilt at once: after a wipe metal is what is short
+        if not b.recovered or b.kind == "mex" or SlotKind(b.kind) then return true end      -- a mex (50 metal, ~20 s payback) is rebuilt at once: after a wipe metal is what is short
         local cx, cz = nc.L.BlockCenter(b.j, b.r)
         return #(T.BP.NanosInRange(cx, cz) or {}) >= (T.CFG.NC_RECOVER_NANOS or 0)
+    end
+
+    -- ── NC_LEAN (2026-12-15, user: "At 9 min there are 32 nanos and 19 air cons that is ~10k metal.  They built less than 1k metal in winds and
+    -- mexs ... You only need ~4 air cons and you only build more nanos as needed to keep spending ... air cons that were not getting helped by
+    -- nanos those are a waste of metal.  You want to be building as few frames as possible while spending everything"): in T1 a nano row is
+    -- built only while metal banks (the block cannot spend what it gets) or the block has fewer than MIN_NANOS, one nano session at a time;
+    -- a build front starts a block only where a standing nano reaches it.  The air cons are capped by AIR_CON_CAP (con_orders).
+    --   { BANK = 300, FLOAT_S = 6, MIN_NANOS = 0, NANO_SESSIONS = 1, REACH_N = 1 }
+    local function Lean(T, nc) local L = T.CFG.NC_LEAN; if L and not nc.t2 then return L end return nil end
+    -- the block's eco payback (user 2026-12-15: "a good target is the line cons ... How long before a nano builds 230 metal of eco"): the
+    -- seconds its nanos take to put their own worth into finished eco, over the last PAY_WINDOW_S, in FMP metal-equivalent (unit_value.lua:
+    -- metal + E / 13.6 + build time / 20.7; mex 177, wind 137, nano 721).  The line's bot cons run ~35-60 s early, ~120 s at 5-9 min.
+    local UV = VFS.Include("LuaUI/Widgets/bar_framework/unit_value.lua")
+    local ECO_ROLES = { mex = true, wind = true, moho = true, fusion = true, afus = true }
+    function X.NcEcoFinished(T, nc, defID)
+        local ud = UnitDefs[defID]
+        if not ud then return end
+        for role in pairs(ECO_ROLES) do
+            if ud.name == ROLES.Get(role) then
+                nc.ecoHist = nc.ecoHist or {}
+                nc.ecoHist[#nc.ecoHist + 1] = { f = T.frame or 0, v = UV.Value(defID) }
+                nc.ecoMetal = (nc.ecoMetal or 0) + (ud.metalCost or 0)     -- ([NCBP]: every finished eco unit, slot cells included)
+                return
+            end
+        end
+    end
+    local function Payback(T, nc, L)
+        local frame, win = T.frame or 0, (L.PAY_WINDOW_S or 60) * 30
+        local h, sum = nc.ecoHist or {}, 0
+        while #h > 0 and frame - h[1].f > win do table.remove(h, 1) end
+        for _, e in ipairs(h) do sum = sum + e.v end
+        local nd = Def("nano")
+        local worth = nc.nanoN * (nd and UV.Value(nd.id) or 721)
+        if sum <= 0 then return math.huge, worth end
+        return worth / (sum / (win / 30)), worth
+    end
+    X.NcPayback = Payback
+    -- a block being built on building column j (side dir) with fewer than SESSION_NANOS nanos in reach of its centre (cached 1 s a block)
+    local function LeanShortBlock(T, nc, L, cols, dir, ecoOnly)
+        local frame = T.frame or 0
+        for _, st in ipairs((T.ncSessions and T.ncSessions.build) or {}) do
+            local b = st.nc and st.nc.block
+            -- ecoOnly (the build gate): a lab block does not count (game t1g_13a: a T2 lab job ran 12:46-16:34 on an energy short and, counted as
+            -- the one unhelped block, held every other front -- the block built nothing for 4 minutes)
+            if b and not st.done and cols[b.j] and ((b.r >= 0) == (dir > 0)) and not (ecoOnly and (b.kind == "lab" or b.kind == "airlab")) then
+                if not (b.leanF and frame - b.leanF < 30) then
+                    local cx, cz = nc.L.BlockCenter(b.j, b.r)
+                    b.leanF, b.leanN = frame, #(T.BP.NanosInRange(cx, cz) or {})
+                end
+                if b.leanN < (L.SESSION_NANOS or 3) then return true end
+            end
+        end
+        return false
+    end
+    -- a nano row is wanted: a block beside this nano column is short of nanos, or the metal banks (the block cannot spend what it gets)
+    local function LeanNeedBP(T, nc, L, f)
+        if nc.nanoN < (L.MIN_NANOS or 0) then return true end
+        if f and LeanShortBlock(T, nc, L, { [f.col] = true, [f.col + 1] = true }, f.dir) then return true end
+        local res = T.lastRes
+        if not res then return false end
+        local mi = Income(res)
+        -- PAYBACK_S: the nanos standing pay themselves back in eco at least as fast as the line's cons -- they are used: one more row
+        if L.PAYBACK_S and nc.nanoN > 0 and Payback(T, nc, L) <= L.PAYBACK_S then return true end
+        -- SPEND_FRAC: the block's nanos are sized to spend this share of the metal income on T1 eco (a mex / wind takes ~38 BP per m/s:
+        -- buildtime 1870 / 50 metal, 1680 / 43; a nano is 200 BP, so one nano spends ~5 m/s)
+        if L.SPEND_FRAC and nc.nanoN * 200 < L.SPEND_FRAC * mi * 38 then return true end
+        return (res.metal or 0) > math.max(L.BANK or 300, (L.FLOAT_S or 6) * mi)
+    end
+    local function LeanReached(T, nc, f, L)
+        local r = BuildForward(T, nc, f)
+        if not r then return false end
+        local frame = T.frame or 0
+        if f.leanF and frame - f.leanF < 30 and f.leanR == r then return f.leanV end
+        local cx, cz = nc.L.BlockCenter(f.col, r)
+        local v = #(T.BP.NanosInRange(cx, cz) or {}) >= (L.REACH_N or 1)
+        f.leanF, f.leanR, f.leanV = frame, r, v
+        return v
+    end
+
+    -- ── NC_T2_ONLY nano plan (2026-12-15, user: "use the first few nanos for the air lab adding nanos in for more air production as needed.
+    -- Then when starting the t2 eco you make sure the t2 lab is in range of at least 8 nanos and start making t2 mexs.  You only add on more
+    -- bp as need or if there is a float"; games t1g_34a / 34b: 6 -> 53 block nanos at 10-13 min with no eco, the T2 lab out of reach of most):
+    --   before T2: AIR_NANOS nanos (the block's T1 air lab); a planned T2 lab block: rows nearest it until LAB_NANOS nanos reach it;
+    --   after T2: a row only while a retro block next to this front has fewer than RETRO_NANOS nanos in reach; any time: a float.
+    local function T2OnlyFloat(T, O)
+        local res = T.lastRes
+        if not res then return false end
+        return (res.metal or 0) > math.max(O.FLOAT_BANK or 1500, (O.FLOAT_S or 20) * Income(res))
+    end
+    -- the planned T2 lab block still short of LAB_NANOS nanos in reach (cached 1 s), or nil
+    local function LabNanoTarget(T, nc, O)
+        local frame = T.frame or 0
+        for _, b in pairs(nc.blocks) do
+            if b.kind == "lab" and not b.virtual then
+                if not (b.lnF and frame - b.lnF < 30) then
+                    local cx, cz = nc.L.BlockCenter(b.j, b.r)
+                    b.lnF, b.lnN, b.lnX, b.lnZ = frame, #(T.BP.NanosInRange(cx, cz) or {}), cx, cz
+                end
+                if b.lnN < (O.LAB_NANOS or 8) then return b end
+            end
+        end
+        return nil
+    end
+    -- the free nano row of front f's column nearest to block b's centre and within reach of it (all 3 nanos), or nil
+    local function LabNanoRow(T, nc, f, b, O)
+        if f.col ~= b.j - 1 and f.col ~= b.j then return nil end
+        local nd = Def("nano")
+        local reach = (O.LAB_REACH or ((nd and nd.buildDistance or 400) + 40))
+        local r0 = b.r * 4
+        local best, bd
+        for q = r0 - 8, r0 + 11 do
+            if not nc.rows[f.col .. ":" .. q] and not nc.ferryRows[f.col .. ":" .. q] and not (nc.radarRows and nc.radarRows[f.col .. ":" .. q])
+               and nc.L.RowOK(nc.L.RowOfNano(q)) and ((q >= 0) == (f.dir > 0)) then
+                local far = 0
+                for _, it in ipairs(nc.L.NanoItems(f.col, q)) do
+                    far = math.max(far, math.sqrt((it.x - b.lnX) ^ 2 + (it.z - b.lnZ) ^ 2))
+                end
+                if far <= reach and (not bd or far < bd) then best, bd = q, far end
+            end
+        end
+        return best
+    end
+    -- a retro (T2) block next to front f with fewer than RETRO_NANOS nanos in reach
+    local function RetroShort(T, nc, f, O)
+        local frame = T.frame or 0
+        for _, st in ipairs((T.ncSessions and T.ncSessions.retro) or {}) do
+            local b = st.nc and st.nc.block
+            if b and not st.done and (b.j == f.col or b.j == f.col + 1) and ((b.r >= 0) == (f.dir > 0)) then
+                if not (b.rsF and frame - b.rsF < 30) then
+                    local cx, cz = nc.L.BlockCenter(b.j, b.r)
+                    b.rsF, b.rsN = frame, #(T.BP.NanosInRange(cx, cz) or {})
+                end
+                if b.rsN < (O.RETRO_NANOS or 6) then return true end
+            end
+        end
+        return false
+    end
+    -- may nano front f start a row now (T2-only)?
+    local function T2OnlyNanoOK(T, nc, f, O)
+        if T2OnlyFloat(T, O) then return true end
+        local b = LabNanoTarget(T, nc, O)
+        if b and LabNanoRow(T, nc, f, b, O) then return true end
+        if not nc.t2 then return nc.nanoN < (O.AIR_NANOS or 4) end
+        -- PAYBACK_S: the nanos standing put their worth into eco this fast (the line's cons: ~35-120 s) -- more of them pay too
+        if O.PAYBACK_S and nc.nanoN > 0 and Payback(T, nc, T.CFG.NC_LEAN or {}) <= O.PAYBACK_S then return true end
+        return RetroShort(T, nc, f, O)
+    end
+    X.NcT2OnlyLabRow = function(T, nc, f)
+        local O = T2Only(T)
+        if not O or O.NANO_PLAN == false then return nil end
+        local b = LabNanoTarget(T, nc, O)
+        return b and LabNanoRow(T, nc, f, b, O)
     end
 
     -- does the front have work for one more con now?
@@ -266,11 +517,31 @@ function M.Install(X)
             if v ~= nil then return v end
         end
         if f.active >= cap then return false end
+        local L = Lean(T, nc)
+        if L and f.kind == "nano" then
+            -- (NC_T2_ONLY's nano plan replaces the lean BP test; the session limit stays)
+            if not (T2Only(T) and T2Only(T).NANO_PLAN ~= false) and not LeanNeedBP(T, nc, L, f) then return false end
+            local act = 0
+            for _, g in ipairs(nc.fronts) do if g.kind == "nano" then act = act + g.active end end
+            if act >= (L.NANO_SESSIONS or 1) then return false end
+        end
         if f.kind == "nano" then
             if #f.redo > 0 then return true end
             if not BudgetOK(T, nc, 3) then return false end
+            local O2 = T2Only(T)
+            if O2 and O2.NANO_PLAN ~= false and not T2OnlyNanoOK(T, nc, f, O2) then return false end
             return NanoForward(T, nc, f) ~= nil or NanoFill(T, nc, f) ~= nil
         elseif f.kind == "build" then
+            if T2Only(T) then
+                -- NC_T2_ONLY: only a lab (or a lost lab / air lab to rebuild) -- the eco is the retro fronts' work
+                local rb = f.redo[1]
+                if rb and (rb.kind == "lab" or rb.kind == "airlab") then return true end
+                if nc.labsPlanned >= LabsWanted(T, nc, T.lastRes or {}) then return false end
+                -- (a reserved spot already laid in this column: TakeReserved fills it; seed 2 at LAB_INCOME 250: a ground con walked the
+                -- front to the column's end laying spots, BuildForward was nil from then on and no lab was ever planned)
+                for _, bb in pairs(nc.blocks) do if bb.kind == "rsv" and bb.j == f.col then return true end end
+                return BuildForward(T, nc, f) ~= nil
+            end
             if #f.redo > 0 and RedoReady(T, nc, f.redo[1]) then return true end
             if f.later and #f.later > 0 and LaterPick(T, nc, f, nc.plan) then return true end
             -- NC_BUILD_EARLY_MAX: while the block has few nanos only this many block sessions run at once, so the nano fronts keep most cons
@@ -281,11 +552,23 @@ function M.Install(X)
                 if act >= (T.CFG.NC_BUILD_EARLY_MAX or 3) then return false end
             end
             if not BudgetOK(T, nc, 24) then return false end
+            -- NC_LEAN: only blocks a nano reaches -- or, while no other running block lacks nanos, one block that starts the next nano row
+            if L and BuildForward(T, nc, f) ~= nil then
+                if LeanReached(T, nc, f, L) then return true end
+                local all = {}
+                for j = 0, nc.L.nb - 1 do all[j] = true end
+                return not LeanShortBlock(T, nc, L, all, 1, true) and not LeanShortBlock(T, nc, L, all, -1, true)
+            end
             return BuildForward(T, nc, f) ~= nil
         else
             if not nc.t2 then return false end
             if T.CFG.NC_RETRO_NANOS and nc.nanoN < T.CFG.NC_RETRO_NANOS and X.NcPendingRows(nc) > 0 then return true end
-            return #RetroCandidates(nc, f) > 0
+            if #RetroCandidates(nc, f) > 0 then return true end
+            if T2Only(T) then                                -- NC_T2_ONLY: the next row of this column becomes a virtual block for it
+                local bf = FrontAt(nc, "build", f.col, f.dir)
+                return bf ~= nil and BudgetOK(T, nc, 15) and BuildForward(T, nc, bf) ~= nil
+            end
+            return false
         end
     end
 
@@ -295,6 +578,15 @@ function M.Install(X)
         local n = 0
         for _, f in ipairs(nc.fronts) do
             if f.kind == kind and Startable(T, nc, f) then n = n + 1 end
+        end
+        -- NC_T2_CONS (2026-12-15, user: "T2 nano cols you only make one t2 air lab and a few t2 cons at least at the start"): the retro fronts
+        -- run at most N + income / PER_INCOME T2 con sessions at once
+        local TC = T.CFG.NC_T2_CONS
+        if TC and kind == "retro" and n > 0 then
+            local act = 0
+            for _, f in ipairs(nc.fronts) do if f.kind == "retro" then act = act + (f.active or 0) end end
+            local cap = (TC.N or 3) + math.floor(Income(T.lastRes or {}) / math.max(1, TC.PER_INCOME or 500))
+            n = math.max(0, math.min(n, cap - act))
         end
         return n
     end
@@ -461,6 +753,13 @@ function M.Install(X)
 
     local function StartNano(T, nc, f, conID)
         local q, fill = table.remove(f.redo, 1), false          -- a row whose builder died first, then the next forward row, then a T2 fill
+        if not q then                                            -- NC_T2_ONLY: a row in reach of the planned T2 lab first
+            local lq = X.NcT2OnlyLabRow(T, nc, f)
+            if lq then
+                q = lq                                           -- (not a "fill" row: the sink's lift must not take it)
+                Echo(T, "%s: nano row %d feeds the planned T2 air lab", FrontName(f), q)
+            end
+        end
         if not q and BudgetOK(T, nc, 3) then                   -- NC_LAB_FEED: a skipped row beside a busy, under-fed lab first
             local lq, lk = LabFill(T, nc, f)
             if lq then
@@ -526,9 +825,11 @@ function M.Install(X)
         if #f.later == 0 then return nil end
         local ahead = BuildForward(T, nc, f) ~= nil
         for k, b in ipairs(f.later) do
-            local t = KindType(b.kind)
-            if not P or t == P.want or (b.built or 0) == 0 then return k end
-            if not ahead and not (P.severe and t ~= P.severe) then return k end     -- no row ahead: back to it, but never the wrong kind while severe
+            if not (b.blockedUntil and (T.frame or 0) < b.blockedUntil) then     -- (NC_IDLE_ABORT_S: a blocked block waits)
+                local t = KindType(b.kind)
+                if not P or t == P.want or (b.built or 0) == 0 then return k end
+                if not ahead and not (P.severe and t ~= P.severe) then return k end     -- no row ahead: back to it, but never the wrong kind while severe
+            end
         end
         return nil
     end
@@ -548,7 +849,8 @@ function M.Install(X)
         if not T.CFG.NC_LAB_RESERVE or nc.labsPlanned >= LabsWanted(T, nc, res) then return nil end
         local best
         for _, b in pairs(nc.blocks) do
-            if b.kind == "rsv" and b.j == f.col and (not best or math.abs(b.r) < math.abs(best.r)) then best = b end
+            if b.kind == "rsv" and b.j == f.col and not (b.blockedUntil and (T.frame or 0) < b.blockedUntil)
+               and (not best or math.abs(b.r) < math.abs(best.r)) then best = b end
         end
         if not best then return nil end
         best.kind, best.state = "lab", "t1"
@@ -562,16 +864,29 @@ function M.Install(X)
         local P = X.NcPlan(T, nc, res)
         f.later = f.later or {}
         SortRedo(T, nc, f, P)
-        local b = (#f.redo > 0 and RedoReady(T, nc, f.redo[1])) and table.remove(f.redo, 1) or nil
-        if not b then b = TakeReserved(T, nc, f, res) end
+        -- (2026-12-15, games t1g_9 / t1g_10a: a line BOT con handed to the block (NC_FROM_LINE) took the T2 air lab block; it cannot build
+        -- an advanced aircraft plant, the engine dropped the order, the session sat idle -- no T2 lab, no T2 all game): only a con that can
+        -- build the block's lab takes a lab block
+        local cdef = Spring.GetUnitDefID(conID)
+        local labD = Def("lab_t2_air")
+        local canLab = cdef ~= nil and labD ~= nil and T.BP.CanBuild(cdef, labD.id)
+        local function ConFits(bb)
+            if bb.kind == "lab" then return canLab end
+            if bb.kind == "airlab" then local a = Def("lab_t1_air"); return cdef ~= nil and a ~= nil and T.BP.CanBuild(cdef, a.id) end
+            return true
+        end
+        local b = (#f.redo > 0 and RedoReady(T, nc, f.redo[1]) and ConFits(f.redo[1])) and table.remove(f.redo, 1) or nil
+        if not b and canLab then b = TakeReserved(T, nc, f, res) end
         if not b then
             local k = LaterPick(T, nc, f, P)
+            if k and not ConFits(f.later[k]) then k = nil end       -- (a lab block waits for a con that can build it)
             if k then
                 b = table.remove(f.later, k)
                 b.recovered = true                   -- (rebuilds only its holes: NewSession marks what stands)
                 if (b.built or 0) == 0 and P then
                     -- nothing of it stands: it takes the kind the plan wants now
                     local kind = (P.want == "energy") and EnergyKind(T, nc) or "mex"
+                    if T.CFG.NC_SLOTS and SlotKind(b.kind) then kind = "slots"; b.cells = nil end
                     if kind == "gap" then
                         b.kind, b.state = "gap", "t1done"
                         nc.count.gap = nc.count.gap + 1
@@ -589,13 +904,13 @@ function M.Install(X)
                 local kind
                 local rsv = Reserved(T, f.col, r)
                 if T.CFG.NC_LAB_RESERVE and rsv then
-                    kind = (nc.labsPlanned < LabsWanted(T, nc, res)) and "lab" or "rsv"     -- NC_LAB_RESERVE: a lab spot
+                    kind = (canLab and nc.labsPlanned < LabsWanted(T, nc, res)) and "lab" or "rsv"     -- NC_LAB_RESERVE: a lab spot
                 elseif T.CFG.NC_LAB_RESERVE then
                     kind = nil                                                              -- (labs only in spots: fall through to eco)
                 end
                 if kind then
                     -- (a lab spot: decided above)
-                elseif not T.CFG.NC_LAB_RESERVE and nc.labsPlanned < LabsWanted(T, nc, res) and LabSpaced(T, nc, f.col, r) then kind = "lab"
+                elseif canLab and not T.CFG.NC_LAB_RESERVE and nc.labsPlanned < LabsWanted(T, nc, res) and LabSpaced(T, nc, f.col, r) then kind = "lab"
                 elseif (T.CFG.NC_T1_AIR_LAB or 0) > 0 and not nc.t1AirPlanned and Income(res) >= T.CFG.NC_T1_AIR_LAB then
                     kind = "airlab"                                   -- NC_T1_AIR_LAB: one T1 air lab (the lift's transports, more fighters)
                     nc.t1AirPlanned = true
@@ -611,6 +926,8 @@ function M.Install(X)
                 elseif nc.t2 and not (T.CFG.NC_WIND_UNTIL_FUSION and (nc.count.fusion or 0) + (nc.count.afus or 0) < T.CFG.NC_WIND_UNTIL_FUSION) then
                     kind = NeedEnergyFuture(T, nc, res) and "gap" or "mex"
                 else kind = NeedEnergyT1(T, nc, res) and "wind" or "mex" end
+                if T.CFG.NC_SLOTS and (kind == "mex" or kind == "wind" or kind == "gap") then kind = "slots" end     -- NC_SLOTS: every cell picks
+                if kind == "slots" and T2Only(T) then kind = "vslot" end                                             -- NC_T2_ONLY: no T1 eco
                 b = { j = f.col, r = r, kind = kind, state = "t1" }
                 nc.blocks[BlockKey(f.col, r)] = b
                 f.step = f.step + 1
@@ -620,12 +937,20 @@ function M.Install(X)
                     b.one = T.CFG.NC_LAB_ONE_FIRST and (LabsWanted(T, nc, res) - nc.labsPlanned) < 2 or nil
                     nc.labsPlanned = nc.labsPlanned + (b.one and 1 or #LAYOUT.SPEC.lab)
                 end
-                if kind == "rsv" then
+                if kind == "vslot" then
+                    -- NC_T2_ONLY: a virtual slot block (built straight as T2 by the retro fronts); the front moves on
+                    nc.blocks[BlockKey(f.col, r)] = nil
+                    f.step = f.step - 1
+                    NewVirtual(T, nc, f, r)
+                    b = nil
+                    r = BuildForward(T, nc, f)
+                elseif kind == "rsv" then
                     -- NC_LAB_RESERVE: an empty spot kept for a T2 air lab; the front moves on
                     b.state = "reserved"
                     Echo(T, "%s: block %d kept for a T2 air lab", FrontName(f), r)
                     b = nil
-                    r = BuildForward(T, nc, f)
+                    -- NC_T2_ONLY: the front stops at the spot (it does not walk the whole column for a con that cannot build the lab)
+                    if T2Only(T) then r = nil else r = BuildForward(T, nc, f) end
                 elseif kind ~= "gap" then break
                 else
                 -- an energy gap: nothing to build now (a T2 con fills it), the front moves on
@@ -639,11 +964,23 @@ function M.Install(X)
             if not b then return false end
         end
         b.state = "t1"
-        local items = nc.L.BlockItems((b.kind == "lab" and b.one) and "lab1" or b.kind, b.j, b.r)
+        if SlotKind(b.kind) and not b.cells then
+            local nm, nw
+            b.cells, nm, nw = SlotMix(T, nc, res, P)
+            Echo(T, "%s: block %d cells: %d mex, %d wind (%s)", FrontName(f), b.r, nm, nw, nc.slotDbg or "")
+            if nc.plan then nc.plan.frame = nil end     -- (the next block reads a plan that counts this one in flight: 3 fronts at one tick each took the whole short)
+        end
+        local items = nc.L.BlockItems((b.kind == "lab" and b.one) and "lab1" or b.kind, b.j, b.r, b.cells)
         local cx, cz = nc.L.BlockCenter(b.j, b.r)
         local st = NewSession(T, conID, items, cx, cz)
         st.nc = { front = f, kind = "build", block = b }
+        if T.CFG.NC_LEAN and T.CFG.NC_LEAN.HIGH then Spring.GiveOrderToUnit(conID, 34571, { 1 }, {}) end   -- NC_LEAN.HIGH
         if b.kind == "mex" or b.kind == "wind" then nc.run[b.kind] = nc.run[b.kind] + 1 end
+        if SlotKind(b.kind) then
+            local n = SlotCounts(b.cells)
+            b.runM, b.runW = n.mex / LAYOUT.UNITS.mex, n.wind / (nc.L.windN or 24)
+            nc.run.mex, nc.run.wind = nc.run.mex + b.runM, nc.run.wind + b.runW
+        end
         nc.added = nc.added + #items
         Echo(T, "%s: con %d builds block %d (%s)", FrontName(f), conID, b.r, b.kind)
         return st
@@ -651,6 +988,20 @@ function M.Install(X)
 
     local function StartRetro(T, nc, f, conID, res)
         local cands = RetroCandidates(nc, f)
+        if #cands == 0 and T2Only(T) then
+            local bf = FrontAt(nc, "build", f.col, f.dir)
+            for _ = 1, 8 do
+                local r = bf and BuildForward(T, nc, bf)
+                if not r then break end
+                if T.CFG.NC_LAB_RESERVE and Reserved(T, bf.col, r) then
+                    nc.blocks[BlockKey(bf.col, r)] = { j = bf.col, r = r, kind = "rsv", state = "reserved" }
+                    bf.step = bf.step + 1
+                else
+                    cands = { NewVirtual(T, nc, bf, r) }
+                    break
+                end
+            end
+        end
         if #cands == 0 then return false end
         local K = T.CFG
         local P = X.NcPlan(T, nc, res)
@@ -667,6 +1018,26 @@ function M.Install(X)
         table.sort(cands, function(a, b) return Score(a) < Score(b) end)
         local b = cands[1]
         local target
+        if SlotKind(b.kind) then
+            -- NC_SLOTS: one fusion on its spread-out 2x2 group when energy is wanted, else every cell a moho
+            local fresh = not b.rebuildTarget
+            target = b.rebuildTarget or (needE and "slotsF" or "slotsM")
+            b.rebuildTarget = nil
+            b.retroCells = fresh and SlotRetroCells(b, target, nc.L) or b.cells
+            b.state, b.target = "retro", target
+            local items = nc.L.BlockItems(target, b.j, b.r, b.retroCells)
+            local cx, cz = nc.L.BlockCenter(b.j, b.r)
+            local st = NewSession(T, conID, items, cx, cz, true)
+            st.nc = { front = f, kind = "retro", block = b, target = target }
+            local o, n = SlotCounts(b.cells), SlotCounts(b.retroCells)
+            b.runMo = math.max(0, n.moho - o.moho) / LAYOUT.UNITS.moho
+            b.runE = math.max(0, n.fusion - o.fusion) / math.max(1, LAYOUT.UNITS[K.NC_ENERGY_UNIT] or 8)
+            b.runWO = math.max(0, o.wind - n.wind) / (nc.L.windN or 24)
+            nc.run.moho, nc.run.energy, nc.run.windOut = nc.run.moho + b.runMo, nc.run.energy + b.runE, nc.run.windOut + b.runWO
+            Echo(T, "%s: T2 con %d retrofits block %d (slots -> %s: %d moho, %d fusion)%s", FrontName(f), conID, b.r, target, n.moho, n.fusion,
+                tight and " [unit budget tight]" or "")
+            return st
+        end
         if b.rebuildTarget then
             target, b.rebuildTarget = b.rebuildTarget, nil                -- recovered: rebuilt as it was
         elseif b.kind == "mex" then
@@ -751,6 +1122,16 @@ function M.Install(X)
         elseif info.kind == "build" then
             local b = info.block
             if b.kind == "mex" or b.kind == "wind" then nc.run[b.kind] = math.max(0, nc.run[b.kind] - 1) end
+            if SlotKind(b.kind) and b.runM then
+                nc.run.mex, nc.run.wind = math.max(0, nc.run.mex - b.runM), math.max(0, nc.run.wind - b.runW)
+                b.runM, b.runW = nil, nil
+            end
+            if st.ncAbort and b.kind == "lab" then
+                -- (NC_IDLE_ABORT_S) a T2 lab that could not be placed: the spot is a reserved spot again, the lab goes to another one
+                b.kind, b.state = "rsv", "reserved"
+                nc.labsPlanned = math.max(0, nc.labsPlanned - (b.one and 1 or #LAYOUT.SPEC.lab))
+                return
+            end
             if st.ncSkip and not ok then
                 -- skipped (fronts' Skip): what stands stays, the block comes back later (f.later)
                 local built = 0
@@ -770,12 +1151,38 @@ function M.Install(X)
                     T.gridFinished["nc" .. BlockKey(b.j, b.r)] = true        -- SpineMexGridsReady counts these like finished grids
                 elseif b.kind == "wind" then
                     nc.count.windT1 = nc.count.windT1 + 1
+                elseif SlotKind(b.kind) then
+                    local n = SlotCounts(b.cells)
+                    nc.count.mexT1 = nc.count.mexT1 + n.mex / LAYOUT.UNITS.mex
+                    nc.count.windT1 = nc.count.windT1 + n.wind / (nc.L.windN or 24)
+                    if n.mex > 0 then T.gridFinished["nc" .. BlockKey(b.j, b.r)] = true end
                 end
                 Echo(T, "%s: block %d (%s) built", FrontName(f), b.r, b.kind)
             else
                 b.state = "redo"
                 f.redo[#f.redo + 1] = b
                 Echo(T, "%s: block %d (%s) left unfinished -- queued again", FrontName(f), b.r, b.kind)
+            end
+        elseif SlotKind(info.block.kind) then
+            local b = info.block
+            nc.run.moho = math.max(0, nc.run.moho - (b.runMo or 0))
+            nc.run.energy = math.max(0, nc.run.energy - (b.runE or 0))
+            nc.run.windOut = math.max(0, nc.run.windOut - (b.runWO or 0))
+            b.runMo, b.runE, b.runWO = nil, nil, nil
+            if ok then
+                local o, n = SlotCounts(b.cells), SlotCounts(b.retroCells)
+                if not b.wasFinal then
+                    if b.virtual then o = { mex = 0, wind = 0, moho = 0, fusion = 0 } end      -- (NC_T2_ONLY: nothing of T1 stood there)
+                    nc.count.mexT1 = math.max(0, nc.count.mexT1 - o.mex / LAYOUT.UNITS.mex)
+                    nc.count.windT1 = math.max(0, nc.count.windT1 - math.max(0, o.wind - n.wind) / (nc.L.windN or 24))
+                    nc.count.moho = (nc.count.moho or 0) + n.moho / LAYOUT.UNITS.moho
+                    local eu = T.CFG.NC_ENERGY_UNIT
+                    nc.count[eu] = (nc.count[eu] or 0) + n.fusion
+                end
+                b.cells, b.retroCells, b.state, b.wasFinal, b.virtual = b.retroCells, nil, "final", nil, nil
+                Echo(T, "%s: block %d retrofitted (slots -> %s)", FrontName(f), b.r, info.target)
+            else
+                b.state, b.target, b.retroCells = "t1done", nil, nil
             end
         else
             local b = info.block
@@ -889,13 +1296,14 @@ function M.Install(X)
 
     function X.OpenNanoCols(T, frame)
         local K = T.CFG
+        if T.nc then return T.nc.off ~= true end      -- (NC_EARLY opened it already: the line's air lab finishing later does not lay a second block)
         if T.spineMod then X.StartSpine(T, frame) end
         local best, bestScore
         for ci, cnd in ipairs(Candidates(T)) do
             if ci > 1 and best and best.name == "away" and best.L.nc == K.NC_NANO_COLS and best.room >= K.NC_MIN_ROOM then break end
             for n = K.NC_NANO_COLS, 1, -1 do
                 local L = LAYOUT.New({ ox = cnd.ox, oz = cnd.oz, ux = cnd.ux, uz = cnd.uz, vx = cnd.vx, vz = cnd.vz, nc = n,
-                                       mapX = T.L.mapX, mapZ = T.L.mapZ, margin = K.NC_MARGIN, windRowGap = K.NC_WIND_ROWGAP })
+                                       mapX = T.L.mapX, mapZ = T.L.mapZ, margin = K.NC_MARGIN, windRowGap = K.NC_WIND_ROWGAP, fusionMode = K.NC_SLOT_FUSIONS })
                 L.RowOK = MakeRowOK(T, L)
                 local up, down = 0, 0
                 if L.RowOK(0) then up, down = Room(L, 30) end
@@ -1052,6 +1460,22 @@ function M.Install(X)
             Clock(frame), c.mexT1, c.windT1, c.gap, c.moho or 0, c.fusion or 0, c.afus or 0, nc.labsPlanned, nc.nanoRowsBuilt, nc.nanoN, parked, focus,
             active.nano or 0, active.build or 0, active.retro or 0, want.nano or 0, want.build or 0, want.retro or 0,
             nc.ecoUnits, math.floor(Budget(T)), tostring(nc.t2)))
+        -- build power against eco (user 2026-12-15: "10k metal in bp for 1k metal in eco is ridiculous"): metal in the block's nanos and the T1
+        -- air cons, against the metal of the eco standing in the block
+        local nd, md, wd, mo, fu = Def("nano"), Def("mex"), Def("wind"), Def("moho"), Def(T.CFG.NC_ENERGY_UNIT or "fusion")
+        local function mc(d) return d and d.metalCost or 0 end
+        local airN = CB.Count(T.CB, 1, nil, "air")
+        local bp = nc.nanoN * mc(nd) + airN * 110
+        local eco = c.mexT1 * LAYOUT.UNITS.mex * mc(md) + c.windT1 * (nc.L.windN or 24) * mc(wd) + (c.moho or 0) * LAYOUT.UNITS.moho * mc(mo)
+                    + (c.fusion or 0) * mc(fu)
+        -- (2026-12-15) the block counts above miss T2 built cell by cell on slot blocks (NC_SLOTS / NC_T2_ONLY: "eco built 0.0k" with mohos
+        -- finishing): the metal of every eco unit finished in the block (not net of losses)
+        eco = math.max(eco, nc.ecoMetal or 0)
+        -- [NCBP] is always on (tracking_log #21: the measure that catches an over-built block; find_weakness nc_bp_overbuilt)
+        local pb = Payback(T, nc, T.CFG.NC_LEAN or {})
+        Spring.Echo(string.format("[NCBP] %s nanos %d + T1 air cons %d = %.1fk metal of build power | eco built %.1fk metal | ratio %.2f | nano payback %s | t2 %s labs %d/%d",
+            Clock(frame), nc.nanoN, airN, bp / 1000, eco / 1000, bp / math.max(1, eco), pb == math.huge and "none" or string.format("%.0f s", pb),
+            tostring(nc.t2 == true), nc.labsDone or 0, nc.labsPlanned or 0))
     end
 
     function X.UpdateNanoCols(T, frame, res)
@@ -1140,9 +1564,27 @@ function M.Install(X)
                             if it.status == "skipped" then skip = skip + 1 elseif it.built then built = built + 1
                             elseif it.released then rel = rel + 1 else pend = pend + 1 end
                         end
-                        Echo(T, "idle session: %s con %d (%s) idle %ds -- items built %d released %d skipped %d pending %d, current %s, done %s orphaned %s",
+                        -- (2026-12-15, game t1g_22a: 4 sessions idle at 7:00 with 15 pending items) -- the first pending item's state, to see why
+                        local fi
+                        for _, it in ipairs(st.queue) do if not it.built and not it.released then fi = it; break end end
+                        local why = fi and string.format("first %s status %s defer %s fails %s seal %s waits %s claimed %s", tostring(fi.n), tostring(fi.status),
+                            fi.deferUntil and tostring(math.floor((fi.deferUntil - frame) / 30)) or "-", tostring(fi.testFails or 0), tostring(fi.sealDefers or 0),
+                            tostring(fi.waitsFor ~= nil), tostring(fi.claimedBy or fi.reservedBy)) or "-"
+                        Echo(T, "idle session: %s con %d (%s) idle %ds -- items built %d released %d skipped %d pending %d, current %s, done %s orphaned %s, paused %s intr %s | %s",
                             FrontName(st.nc.front), st.builderID or -1, tostring(Spring.GetUnitDefID(st.builderID or -1) ~= nil), math.floor((frame - st.ncIdleSince) / 30),
-                            built, rel, skip, pend, tostring(st.currentTask and st.currentTask.n), tostring(st.done), tostring(st.orphaned))
+                            built, rel, skip, pend, tostring(st.currentTask and st.currentTask.n), tostring(st.done), tostring(st.orphaned),
+                            tostring(st.paused), tostring(st.activeInterrupt), why)
+                        -- NC_IDLE_ABORT_S (2026-12-15, game t1g_9: a T1 air con sat on the block's T2 air lab site from ~10:30 to the end, "idle
+                        -- 420 s, built 0, pending 1": no T2 lab -> no T2 cons -> no fusions / mohos, energy short, 15-18k metal banked): the session
+                        -- ends, its con is free, the block waits BLOCKED_S before it is tried again; a T2 lab block becomes a reserved spot again
+                        local AB = K.NC_IDLE_ABORT_S
+                        if AB and not st.done and pend > 0 and frame - st.ncIdleSince >= AB * 30 and kind == "build" and st.nc.block then
+                            local b = st.nc.block
+                            b.blockedUntil = frame + (K.NC_BLOCKED_S or 120) * 30
+                            st.ncAbort, st.ncSkip, st.done = true, true, true
+                            Echo(T, "%s: block %d (%s) session aborted -- its con stood %ds with nothing it could build; the block waits %ds",
+                                FrontName(st.nc.front), b.r, b.kind, math.floor((frame - st.ncIdleSince) / 30), K.NC_BLOCKED_S or 120)
+                        end
                     end
                 end
             end
@@ -1178,6 +1620,7 @@ function M.Install(X)
                 nc.labsDone = (nc.labsDone or 0) + 1         -- (NC_T2_LAB_NEED: labs finished, ever)
             end
         end
+        do local a, c = nc.L.Local(x, z); if c >= 0 and c <= nc.L.width then X.NcEcoFinished(T, nc, defID) end end
         X.NcFerryUnitFinished(T, nc, unitID, defID)
         if not (X.NcLeapUnitFinished and X.NcLeapUnitFinished(T, nc, unitID, defID)) then NcNanoFinished(T, nc, unitID, defID, x, z) end
         X.NcRecoverUnitFinished(T, nc, unitID, defID, x, z)
@@ -1193,7 +1636,12 @@ function M.Install(X)
 
     -- con_broker jobs (registered by line_transition's RegisterJobs; nothing is registered without NANO_COLS)
     local function AddJob(T, cb, kind, prio, tier, produce)
-        CB.AddJob(cb, { name = "nc" .. kind, section = "nanocols", prio = prio, tier = tier, useReserve = true,
+        -- NC_EARLY GROUND (2026-12-15, user: "have the nano cols start with bot cons that place blueprints just to get it going"): the T1 jobs
+        -- take ground cons too (the line's cons sent by macro NC_FROM_LINE), not only air cons
+        -- (the kind turns "any" only once the block's air lab has its builder -- nano_cols/recovery.lua -- so the first free con builds the lab)
+        local E = T.CFG.NC_EARLY
+        local ground = type(E) == "table" and E.GROUND and tier == "t1"
+        local job = { name = "nc" .. kind, section = "nanocols", prio = prio, tier = tier, useReserve = true,
             sessions = T.ncSessions[kind],
             want = function() return Want(T, kind) end,
             near = function()
@@ -1206,7 +1654,9 @@ function M.Install(X)
                 SessionDone(T, st)
                 if st.builderID and Spring.GetUnitDefID(st.builderID) then CB.Release(cb, st.builderID) end
             end,
-            produce = produce })
+            produce = produce }
+        if ground then T.ncGroundJobs = T.ncGroundJobs or {}; T.ncGroundJobs[#T.ncGroundJobs + 1] = job end
+        CB.AddJob(cb, job)
     end
     X.jobs = X.jobs or {}
     X.jobs.ncnano = function(T, cb)

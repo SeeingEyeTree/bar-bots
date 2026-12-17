@@ -225,12 +225,26 @@ def parse_seeds(s):
     return out
 
 
+def map_phys(name):
+    """--map: a metal-spot map from maps/duel_maps.json -> physics overrides (spots mode, size, starts, wind)."""
+    maps = json.load(open(os.path.join(ROOT, "maps", "duel_maps.json"), encoding="utf-8"))
+    m = maps.get(name)
+    if not m:
+        raise SystemExit(f"--map: {name!r} is not in maps/duel_maps.json (have: {[k for k in maps if not k.startswith('_')]})")
+    spots = json.load(open(os.path.join(ROOT, "maps", "spots", m["spots"]), encoding="utf-8"))["mex"]
+    return {"MEX_MODE": "spots", "SPOTS": [[s["x"], s["z"], s["metal"]] for s in spots], "MAP_X": m["size"][0], "MAP_Z": m["size"][1],
+            "START": m["starts"], "WIND": sum(m["wind"]) / 2.0, "GROUND_Y": m.get("ground_y", 0), "MAP_NAME": name}
+
+
 def cfg_from_args(a):
     cfg = {"bot": a.bot, "minutes": a.minutes, "vacuum": not a.no_vacuum,
            "set": parse_kv(a.set, nested=True), "presets": parse_presets(a.preset), "phys": parse_kv(a.phys),
            "patch": a.patch, "trace": a.trace, "sink": a.sink, "deterministic": a.deterministic}
     if a.army_uncapped:
         cfg["phys"]["ARMY_UNCAPPED"] = True
+    if getattr(a, "map", None):
+        for k, v in map_phys(a.map).items():
+            cfg["phys"].setdefault(k, v)
     if a.no_unit_controller:
         cfg["widgets"] = WIDGETS[:2]
     return cfg
@@ -919,6 +933,7 @@ def main():
                    help="armed mobile units take no unit-cap slot, so a --no-vacuum army cannot fill the cap (physics ARMY_UNCAPPED)")
     p.add_argument("--deterministic", action="store_true",
                    help="no-op: every run is deterministic since 2026-12-13 (sorted pairs + JIT off, ecosim/runner.lua)")
+    p.add_argument("--map", help="a metal-spot map from maps/duel_maps.json (spots mode, its size, starts and wind)")
     p.set_defaults(fn=cmd_run)
     p = sub.add_parser("sweep")
     p.add_argument("spec"); p.add_argument("--tag"); p.add_argument("--seeds"); p.add_argument("--jobs", type=int, default=6)

@@ -107,6 +107,20 @@ function M.Install(X)
         local _, _, _, inc = Spring.GetTeamResources(T.teamID, "metal")
         local n = (c.n or 6) + ((c.per_income and inc) and math.floor(math.max(0, inc - (c.from or 0)) / c.per_income) or 0)
         n = math.min(n, c.max or n)
+        -- pre_t2 (2026-12-16, user: "The nano col also makes 6 air cons and then does nothing with them for a long time ... make that only 1 at
+        -- least unitll the t2 lab starts"): until a T2 lab of ours stands or is being built, at most pre_t2 T1 air cons
+        if c.pre_t2 then
+            if not T.t2LabDefs then
+                T.t2LabDefs = {}
+                for id, d in pairs(UnitDefs) do
+                    if d.isFactory and tonumber((d.customParams or {}).techlevel or 1) == 2 then T.t2LabDefs[#T.t2LabDefs + 1] = id end
+                end
+            end
+            if not T.t2LabSeen then
+                local any = #T.t2LabDefs > 0 and #(Spring.GetTeamUnitsByDefs(T.teamID, T.t2LabDefs) or {}) > 0
+                if any then T.t2LabSeen = true else n = math.min(n, c.pre_t2) end
+            end
+        end
         return alive + (T.airConsOrdered or 0) >= n
     end
 
@@ -228,6 +242,21 @@ function M.Install(X)
     X.OrderT2Con = OrderT2Con
     X.T2Shortfall = T2Shortfall
     X.QueueAirCon = QueueAirCon
+    -- FIRST_AIR_CONS (2026-12-15, user: "You can force build ~3 air cons from the first air lab that should be enough to get it going for a
+    -- while"): the first T1 air lab to finish (the nano-column block's own or the line's) gets this many air cons at the head of its queue, once,
+    -- past every cap; the lab is held until they are out (macro AIR_CON_LAB_HOLD) and the block's transports wait for them (crews.lua)
+    function X.ForceFirstAirCons(T, labID, frame)
+        local n = T.CFG.FIRST_AIR_CONS or 0
+        if n <= 0 or T.firstAirConsDone or not (labID and T.airConDefID) then return end
+        T.firstAirConsDone = true
+        for _ = 1, n do
+            OrderCon(T, labID, T.airConDefID, frame, true)
+            T.airConsOrdered = T.airConsOrdered + 1
+            T.orders[#T.orders + 1] = frame
+        end
+        T.firstAirLeft = n
+        Spring.Echo(string.format("[LT] %s FIRST_AIR_CONS: %d air cons first from air lab %d", Clock(frame), n, labID))
+    end
     X.AirConLabs = AirConLabs
     X.AirConOrderDone = AirConOrderDone
     X.SetReserves = SetReserves

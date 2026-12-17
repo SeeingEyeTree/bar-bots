@@ -219,6 +219,14 @@ LT.CFG = {
     SPINE_AT_VP = false,          -- needs clean-up A: VP2 off and the spine's first block waits for the vehicle lab to stand (StartSpine / UpdateSpineOpen)
     VP2 = false, VP2_AFTER_S = 10, VP2_MIN_FRAME = 4 * 60 * 30 + 30 * 30, VP2_WAIT_MAX_S = 90, SPINE_DELAY_S = 20,
     RAID_FOCUS = false, RAID_FOCUS_VALUE = 500, RAID_FOCUS_HOLD_S = 15,
+    -- RAID_FOCUS_ARMY (2026-12-15, user: "Is there a way to 'high prio' army if we see army that we can't match ... Could you have the line nanos
+    -- focus on building army if it is needed?  Just set them on a lab and high prio them ... spend as much on eco as you can get away with and
+    -- have near perfect information of what army units the enemy has"): RAID_FOCUS also comes on while the scouted enemy ground army
+    -- (WG.MetalBot.intel.groundValue) is worth at least MIN and more than RATIO x ours (mb.armyGround).  HIGH: the focused nanos and the army
+    -- labs get the engine's high builder priority while it lasts (metal to army first), low again after.  false = off.
+    -- Round 2 (game vs CORE_T1G: on 4:58-9:17 and the eco stalled -- the 5-min memory kept the enemy ahead of us all opening): FRESH = only
+    -- enemy units seen in the last 60 s (intel.groundFresh); MAX_S of focus at a time, then COOLDOWN_S on eco before the army trigger again.
+    RAID_FOCUS_ARMY = false,
     VP_NANO_ASSIST = false,
     VP_ASSIST_FREE_FOR_FRAMES = false,   -- (kept off in CORE_NEEDS: VP_ASSIST_PRIO does it better)
     VP_ASSIST_PRIO = nil,         -- 2026-11-30: the nano-broker priority of the assist's hold (nil = PRIO.VP 0.25, above nearly everything); 2.2 = below the
@@ -286,6 +294,9 @@ LT.CFG = {
     DECOY_LINE_GAP    = 1800,          -- frames between labs
     DECOY_LINE_HELPERS = 3,            -- spine cons that repair the frame
     DECOY_LINE_LAB    = ROLES.Get("lab_t2_bot"),
+    LINE_LABS         = false,         -- (user 2026-12-15) T1 labs on lane-1 slots next to idle line nanos (line_transition/line_labs.lua): a table of its options
+    CON_LAB2          = false,         -- (user 2026-12-15) a second T1 bot lab + 2 nanos for line cons after AFTER cons, at the start of the medoid fan row
+                                       -- still to open (line_transition/con_lab.lua): { AFTER = 20, NANOS = 2 }
     REZ_LAB           = false,         -- CORE (user 2026-10-25): a T1 bot lab on the line for rez bots (line_transition/rez_lab.lua), site reserved at the
                                        -- start like the T2 bot lab's, built early; the spine / sink / decoy labs never take it
     REZ_LAB_INCOME    = 40,            -- metal income (m/s) at which it is queued ...
@@ -324,6 +335,8 @@ LT.CFG = {
     RADAR_RING_N      = 6,             -- towers on the ring, the first toward the enemy
     RADAR_RING_OUT    = 900,           -- elmos outside our structures (90th-percentile radius round their centre)
     RADAR_RING_COVER  = 700,           -- a site with a tower of ours this close is done
+    FIRST_AIR_CONS    = 0,             -- the first T1 air lab to finish makes this many air cons first, past every cap (con_orders ForceFirstAirCons)
+    RADAR_RING_OFFSHOOTS = false,      -- true / elmos (400): the ring's cons also build a tower behind each spine offshoot (radar_ring.lua)
     RADAR_RING_RETRY  = 3600,          -- frames before two new cons are ordered once both are dead
     RADAR_RING_ANY_LAB = false,        -- (package C, 2026-11-29) the cons come from any finished lab that makes a T1 ground con (bot or vehicle), the
                                        -- spine's first, the starter lab last (it makes the line's cons back to back); false = the lowest-id bot lab
@@ -336,6 +349,8 @@ LT.CFG = {
     LANE_AIR_LAB_K_SCOUT = 14,         -- ... and past the lane the scout labs stand at (they take columns 4 and 9)
     LANE_AIR_LAB_INCOME = 0,           -- no lab under this metal income (m/s) ...
     LANE_AIR_LAB_FRAME = 0,            -- ... nor before this frame
+    LINE_LLT = false,                  -- 2026-12-14 (line_transition/line_guard.lua): line cons build an LLT when an enemy group comes at them (a table of its LLT_DEFAULTS keys)
+    LINE_POPUP = false,                -- 2026-12-14 (line_guard.lua): line cons throw down a lab + 2 nanos while metal floats and the spine is behind (POPUP_DEFAULTS keys)
     LANE_CON_TO_SPINE = 0,             -- up to this many line cons that finished their lane join the spine when one of its jobs waits for a con they can be
     LANE_AIR_LAB_LABS = nil,           -- { { role = "lab_t1_air" | "lab_t2_bot" | ..., income = m/s }, ... }: the n-th lab (nil = all T1 air labs)
     SCOUT_LAB_HIGH    = true,          -- the labs and their nanos on HIGH builder priority (BAR GameCMD.PRIORITY): every builder but the commander is low,
@@ -406,12 +421,24 @@ LT.CFG = {
     NC_T2_LAB_CAP_FRAC = 0.5,
     NC_T2_LAB_STEP    = 400,           -- ... one more per this much income above it ...
     NC_WIND_ROWGAP    = false,         -- wind blocks with a 16-elmo gap between rows: 18 winds instead of 24, so a dying wind does not chain the block (user 2026-11-21)
+    -- NC_SLOTS (2026-12-15, user: "slot based like the lines ... spread out the fusions so they can't chain ... make the nano cols more reactive"):
+    -- mex / wind blocks become slot blocks of 5 x 3 cells, each a mex or a wind as the plan needs it when the block starts; at T2 one fusion
+    -- per energy block on a spread-out 2x2 cell group, the rest mohos (nano_cols/layout.lua SlotSpec).  false = the old one-kind blocks.
+    NC_SLOTS          = false,
+    LINE_AIR_LAB_VIA_NC = false,       -- { WAIT_UNTIL = frame }: with NC_EARLY the block's own air lab is the line's (no line air lab; UpdateWait)
+    NC_IDLE_ABORT_S   = false,         -- s: a block session whose con stands idle this long with work pending ends (nano_cols/fronts.lua); false = only logged
+    NC_BLOCKED_S      = 120,           -- ... and its block waits this long before it is tried again
+    NC_T2_ONLY        = false,         -- { LAB_INCOME }: the block builds no T1 eco -- labs first, then T2 cons build mohos / fusions straight (nano_cols/fronts.lua)
+    NC_LEAN           = false,         -- { BANK, FLOAT_S, MIN_NANOS, NANO_SESSIONS, REACH_N }: T1 nanos only while metal banks, blocks only where a nano reaches (fronts.lua)
+    NC_SLOT_FUSIONS   = "row3",        -- NC_SLOTS energy blocks: "row3" (3 fusions 96 apart, a block at worst chains) | "spread2" (2 fusions, none chain)
     NC_LAB_ONE_FIRST  = false,         -- a T2 lab block holds ONE lab unless two are wanted now (user 2026-11-21: one for a while, more later for fighters)
     NC_T2_LABS_MAX    = 6,             -- ... at most this many LABS (a lab block holds two; the free ones answer raids with Wasps: lab_rules' raid / defence wants)
     NC_T1_AIR_LAB = 0,                 -- (2026-11-01) >0: one T1 air lab block in the nano-col block once metal income >= this (air_lift transports, fighters; not an air-con lab)
     NC_T2_LAB_AIR_EXTRA = 0,           -- (user 2026-10-31) raidAir.active (enemy air-to-ground units near a raid): this many more labs ...
     NC_T2_LAB_AIR_INCOME_FRAC = 0.6,   -- ... and the first from this share of NC_T2_LAB_INCOME
     NC_T2_LAB_FLOAT_S = 0,             -- one more lab while the metal bank holds more than this many seconds of income (0 = off)
+    NC_T2_LAB_FIGHTERS = true,         -- (2026-12-15) false: NC_T2_LAB_NEED adds no block T2 lab for a fighter shortage (the con lab stays the only one)
+    NC_T2_CONS        = false,         -- (2026-12-15) { N = 3, PER_INCOME = 500 }: the retro fronts run at most N + income / PER_INCOME T2 con sessions
     NC_T2_LAB_NEED    = false,         -- (2026-11-22, KPF 27) true: the first T2 air lab at NC_T2_LAB_INCOME, then one more only when every block lab runs
                                        -- at >= NC_T2_LAB_UTIL of its possible output (bar_framework/lab_util.lua), one at a time, no cap; the STEP / AIR /
                                        -- FLOAT / MAX options are ignored
@@ -450,6 +477,11 @@ LT.CFG = {
     NC_RECLAIM_NANOS  = true,          -- T2: nanos whose blocks are all finished are reclaimed (frees unit cap)
     NC_LAB_NANOS      = 4,             -- ... except this many nearest each T2 air lab of the block
     NC_RECLAIM_BATCH  = 20,            -- ... at most this many started per look (every 10 s)
+    -- NC_EARLY (2026-12-15, user: "have the nano cols start with bot cons that place blueprints just to get it going, and have the bot cons build an
+    -- air lab in the nano cols that make air cons first but if there are enough it just works like a normal air lab, handed over to the spine"):
+    -- { FROM = frame, GROUND = true, HANDOFF = true, AIR_CONS = 4 }: the block opens at FROM (its air lab then comes from NC_AIRLAB_RECOVER, a
+    -- ground con); GROUND: its T1 jobs take ground cons too; HANDOFF: its air lab goes to the spine once AIR_CONS air cons stand.  false = off.
+    NC_EARLY          = false,
     NC_LOG_EVERY      = 1800,          -- [NC] status row
     NC_MAP_EVERY      = 5 * 60 * 30,   -- [NC] map dump (false = off)
     -- 2026-11-29 (knowledge/bots/nanocols_chain_ground_2026-11-29.md; NC_CHAIN / NC_GROUND / LINE_DONE from the same package were removed 2026-11-30: off in every live bot)
@@ -482,7 +514,7 @@ local X = { LT = LT, CB = CB, BC = BC, CH = CH, Clock = Clock, Key = Key, jobs =
 -- a module reading an export that no earlier module made is an install-order mistake: fail at load, not 20 minutes into a game
 setmetatable(X, { __index = function(_, k) error("line_transition: X." .. tostring(k) .. " read before a module exported it (install order)", 2) end })
 for _, name in ipairs({ "con_orders", "grid_recovery", "grid_core", "grid_interrupts", "grid_helpers", "grid_retrofit",
-                        "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "spam_lab", "scout_lab", "lane_air_lab", "radar_ring", "line_decoy", "spine_cons",
+                        "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "con_lab", "line_labs", "spam_lab", "scout_lab", "lane_air_lab", "line_guard", "radar_ring", "line_decoy", "spine_cons",
                         "nano_cols/nanos", "nano_cols/measure", "nano_cols/ferry", "nano_cols/plan", "nano_cols/fronts", "nano_cols/crews", "nano_cols/recovery" }) do
     VFS.Include(INC .. name .. ".lua").Install(X)
 end
@@ -703,6 +735,28 @@ local function UpdateWait(T, frame, res)
     -- SPINE_EARLY: the spine starts once the vehicle lab has its site, not when the first grid opens (a late air lab must not hold the army back)
     if (T.CFG.SPINE_EARLY or T.CFG.AIR_LAB == false) and T.spineMod and not T.spineOn and T.vpSite then X.StartSpine(T, frame) end
     if T.CFG.AIR_LAB == false then T.phase = "noair"; return end
+    -- LINE_AIR_LAB_VIA_NC (2026-12-15, user: "If you are going to make an air lab in the nano cols so quickly cut the one in the line.  You don't
+    -- need too that early"): with NC_EARLY the block's own air lab is the line's air lab -- no second one.  While the block's lab is being built
+    -- the line waits (until WAIT_UNTIL; past it, with no block lab, the line builds its own as before).
+    local VN = T.CFG.LINE_AIR_LAB_VIA_NC
+    if VN and T.nc and not T.nc.off then
+        local own = T.nc.ownAirLab
+        if own and Spring.GetUnitDefID(own) and not Spring.GetUnitIsBeingBuilt(own) then
+            if T.site then
+                for _, s in ipairs(T.site.slots) do s.state = "free" end
+                for _, s in ipairs(T.site.nanos) do s.state = "free" end
+                T.site = nil
+            end
+            T.airLabID, T.phase = own, "grids"
+            T.labDefID = T.labDefID or Spring.GetUnitDefID(own)
+            T.airConDefID = T.airConDefID or FindAirConDef(T.labDefID)
+            T.labNanosPending = 0
+            Spring.Echo(string.format("[LT] %s LINE_AIR_LAB_VIA_NC: the nano-column block's air lab %d is the line's air lab (no second one)", Clock(frame), own))
+            if not T.CFG.GRID_START then LiftAirConCap(T, "the block's air lab stands") end
+            return
+        end
+        if frame < ((type(VN) == "table" and VN.WAIT_UNTIL) or 8 * 60 * 30) then return end       -- the block's lab is still coming
+    end
     -- before EARLIEST_FRAME nothing is queued, but the site is still claimed when its lane runs low (a line that finishes before the lab's time
     -- used to eat every open slot of the lane: "no 6 open slots", no air lab, no grids, income flat for the rest of the game)
     local early = frame < T.CFG.EARLIEST_FRAME
@@ -888,6 +942,7 @@ local function UpdateGrids(T, frame, res)
     X.UpdateSpamLab(T, frame, res)
     X.UpdateScoutLabs(T, frame, res)
     X.UpdateLaneAirLabs(T, frame, res)
+    X.UpdateLineGuard(T, frame, res)      -- LINE_LLT / LINE_POPUP (line_transition/line_guard.lua)
     X.UpdateRadarRing(T, frame, res)
     UpdateLineDecoy(T, frame, res)
     if NC then X.UpdateNanoCols(T, frame, res) end
@@ -1331,9 +1386,11 @@ function LT.OnJobStarted(T, j)
     if j.tag == "vp2" then j.tag = "vp"; LT.OnJobStarted(Vp2(T), j); j.tag = "vp2"; return end
     if j.tag == "t2bot" then T2BotJobStarted(T, j); return end
     if j.tag == "rezlab" then RezLabJobStarted(T, j); return end
+    if j.tag == "conlab2" or j.tag == "cl2nano" then X.ConLab2JobStarted(T, j); return end
     if j.tag == "spamlab" then X.SpamLabJobStarted(T, j); return end
     if X.SCOUT_LAB_TAGS[j.tag] then X.ScoutLabJobStarted(T, j); return end
     if X.IsLaneAirLabTag(j.tag) then X.LaneAirLabJobStarted(T, j); return end
+    if X.IsLineGuardTag(j.tag) then X.LineGuardJobStarted(T, j); return end
     if j.tag ~= "lab" and j.tag ~= "vp" then return end
     local NANO = T.BP.NANO
     if not (NANO and j.unitID) then return end
@@ -1354,9 +1411,12 @@ function LT.OnJobDone(T, j, state)
     if j.tag == "vp2nano" then j.tag = "vpnano"; LT.OnJobDone(Vp2(T), j, state); j.tag = "vp2nano"; return end
     if j.tag == "t2bot" or j.tag == "t2bnano" then T2BotJobDone(T, j, state); return end
     if j.tag == "rezlab" or j.tag == "rzlnano" then RezLabJobDone(T, j, state); return end
+    if j.tag == "conlab2" or j.tag == "cl2nano" then X.ConLab2JobDone(T, j, state); return end
+    if j.tag == X.LINE_LAB_TAG then X.LineLabsJobDone(T, j, state); return end
     if j.tag == "spamlab" or j.tag == "slnano" then X.SpamLabJobDone(T, j, state); return end
     if X.SCOUT_LAB_TAGS[j.tag] then X.ScoutLabJobDone(T, j, state); return end
     if X.IsLaneAirLabTag(j.tag) then X.LaneAirLabJobDone(T, j, state); return end
+    if X.IsLineGuardTag(j.tag) then X.LineGuardJobDone(T, j, state); return end
     if j.tag == "lab" then
         if state ~= "done" then
             T.labTries = T.labTries + 1
@@ -1372,6 +1432,7 @@ function LT.OnJobDone(T, j, state)
         end
         T.airLabID, T.phase = j.unitID, "grids"
         T.airConDefID = FindAirConDef(T.labDefID)
+        X.ForceFirstAirCons(T, j.unitID, T.frame)
         Spring.Echo(string.format("[LT] %s AIR LAB finished (%d); %.0fs after it was queued", Clock(T.frame), j.unitID,
             (T.frame - (T.labFrame or T.frame)) / 30))
         -- Two nanos on the open slots beside the lab, on the same con.
@@ -1545,16 +1606,39 @@ local function UpdateRaidFocus(T, frame)
     local mb = T.WG and T.WG.MetalBot or {}
     local r = mb.raid
     local on = (r ~= nil and frame - (r.frame or -1e9) <= 300 and (r.value or 0) >= C.RAID_FOCUS_VALUE)
-    if on then T.rfLast = frame end
+    -- RAID_FOCUS_ARMY: the scouted enemy ground army outweighs ours
+    local A, why = C.RAID_FOCUS_ARMY, nil
+    if A then
+        local ev = (mb.intel and ((A.FRESH ~= false and mb.intel.groundFresh) or mb.intel.groundValue)) or 0
+        local ov = mb.armyGround or mb.armyValue or 0
+        local cool = T.rfArmyOff and frame - T.rfArmyOff < (A.COOLDOWN_S or 45) * 30
+        if not cool and ev >= (A.MIN or 300) and ev > (A.RATIO or 1.3) * ov then
+            T.rfArmyFrom = T.rfArmyFrom or frame
+            if frame - T.rfArmyFrom <= (A.MAX_S or 60) * 30 then
+                on, why = true, string.format("enemy ground army %.0f (seen in 60 s) vs ours %.0f", ev, ov)
+            else
+                T.rfArmyOff, T.rfArmyFrom = frame, nil          -- MAX_S used up: back to eco for COOLDOWN_S
+            end
+        elseif not cool then
+            T.rfArmyFrom = nil
+        end
+    end
+    if on then T.rfLast, T.rfWhy = frame, why or "raid on the base" end
     T.rfNanos = T.rfNanos or {}
+    local gc = Game and Game.CustomCommands and Game.CustomCommands.GameCMD
+    local PRIO_CMD = (gc and gc.PRIORITY) or 34571
     if not (T.rfLast and frame - T.rfLast <= C.RAID_FOCUS_HOLD_S * 30) then
         if next(T.rfNanos) then
             for nid in pairs(T.rfNanos) do NANO.Release(nid) end
             T.rfNanos, T.rfOn = {}, false
             Spring.Echo(string.format("[LT] %s raid focus over", Clock(frame)))
         end
+        for id in pairs(T.rfHigh or {}) do if Spring.GetUnitDefID(id) then Spring.GiveOrderToUnit(id, PRIO_CMD, { 0 }, {}) end end
+        T.rfHigh = nil
         return
     end
+    local high = A and A.HIGH ~= false
+    T.rfHigh = T.rfHigh or {}
     local labs, seen = {}, {}
     local function Add(id) if id and not seen[id] then seen[id] = true; labs[#labs + 1] = id end end
     Add(T.vpID); Add(T.vp2ID)
@@ -1570,10 +1654,12 @@ local function UpdateRaidFocus(T, frame)
             local x, _, z = Spring.GetUnitPosition(id)
             if x and not (type(q) == "number" and q <= 0) then
                 nLabs = nLabs + 1
+                if high and not T.rfHigh[id] then T.rfHigh[id] = true; Spring.GiveOrderToUnit(id, PRIO_CMD, { 1 }, {}) end
                 for _, nid in ipairs(T.BP.NanosInRange(x, z) or {}) do
                     if NANO.Guard(NANO.PRIO.ARMY, nid, id) then      -- Guard, not Assist: an assist on a FINISHED lab reads as expired and was re-issued every second (the nanos stuttered)
                         if not T.rfNanos[nid] then nNanos = nNanos + 1 end
                         T.rfNanos[nid] = true
+                        if high and not T.rfHigh[nid] then T.rfHigh[nid] = true; Spring.GiveOrderToUnit(nid, PRIO_CMD, { 1 }, {}) end
                     end
                 end
             end
@@ -1581,7 +1667,8 @@ local function UpdateRaidFocus(T, frame)
     end
     if not T.rfOn and nNanos > 0 then
         T.rfOn = true
-        Spring.Echo(string.format("[LT] %s RAID FOCUS: %d nanos on %d army labs (raid %.0f)", Clock(frame), nNanos, nLabs, r and r.value or 0))
+        Spring.Echo(string.format("[LT] %s RAID FOCUS: %d nanos on %d army labs (raid %.0f%s)%s", Clock(frame), nNanos, nLabs, r and r.value or 0,
+            T.rfWhy and ("; " .. T.rfWhy) or "", high and ", high priority" or ""))
     end
 end
 
@@ -1592,6 +1679,32 @@ end
 function LT.Update(T, frame, res)
     T.frame = frame
     T.lastRes = res
+    if T.LC and T.LC.EXTEND and not T.LC.SLOT_FILTER then
+        -- LANE_EXTEND: an extension's slots keep out of the nano-column block (its whole width, a margin round it)
+        T.LC.SLOT_FILTER = function(wx, wz)
+            local nc = T.nc
+            if not (nc and nc.L and nc.L.Local) then return true end
+            local a, c = nc.L.Local(wx, wz)
+            return not (c >= -160 and c <= nc.L.width + 160)
+        end
+    end
+    if T.CFG.CON_LAB2 then X.UpdateConLab2(T, frame, res) end      -- (every phase: con #20 can come before the air lab)
+    if T.CFG.LINE_LABS then X.UpdateLineLabs(T, frame, res) end
+    -- NC_EARLY (2026-12-15): the nano-column block opens at FROM, before the line's air lab (UpdateGrids only runs once that stands) -- the
+    -- block's air lab then comes from NC_AIRLAB_RECOVER (a ground con), and NC_FROM_LINE sends it line cons
+    local NE = T.CFG.NC_EARLY
+    if T.CFG.NANO_COLS and type(NE) == "table" and not T.nc and frame >= (NE.FROM or 0) and T.L and T.crew and frame % 30 == 0 then
+        local labD = UnitDefNames[ROLES.Get("lab_t1_air")]
+        T.airConDefID = T.airConDefID or (labD and FindAirConDef(labD.id))
+        if X.OpenNanoCols(T, frame) then Spring.Echo(string.format("[LT] %s NC_EARLY: the nano-column block opens before the air lab", Clock(frame))) end
+    end
+    if T.CFG.NANO_COLS and type(NE) == "table" and T.nc and not T.nc.off and T.phase ~= "grids" then
+        X.UpdateNanoCols(T, frame, res)      -- (UpdateGrids runs it from the air lab on)
+        -- (2026-12-15, games t1g_22a / 23a: the con broker's update -- hand-out, the jobs' build sessions, the labs asked for cons -- ran only in
+        -- UpdateGrids, i.e. from the LINE's air lab (7:10 in 23a); the block's sessions started by AssignCons when the first air cons came out sat
+        -- with idle cons and their first item never issued) -- run it here too until the line's air lab stands
+        if T.CB then CB.Update(T.CB, frame, res) end
+    end
     local i = 1
     while i <= #T.pendingStops do
         local ps = T.pendingStops[i]
@@ -1678,6 +1791,7 @@ function LT.OnUnitFinished(T, unitID, defID, x, z)
         if t1 then
             AirConOrderDone(T)
             T.airConsAlive[unitID] = true
+            if (T.firstAirLeft or 0) > 0 then T.firstAirLeft = T.firstAirLeft - 1 end        -- FIRST_AIR_CONS
         end
         CB.Add(T.CB, unitID, defID)
         AssignCons(T, T.frame)

@@ -43,6 +43,7 @@ M.SCHEMA = {
     AntiNuke    = { kind = "table", fields = { saviorWant = "number", points = "number" } },
     UQSnap      = { kind = "table", open = true },                  -- { [teamID] = per-frame unit snapshot } (unit_query.lua, C5)
     EcoLedger   = { kind = "table", open = true },                  -- { consumers = { [name] = {capacity, energyPerMetal} } } (eco_ledger.lua)
+    GlobalLedger = { kind = "table", open = true },                 -- banks, float, unit cap, every nano / lab (global_ledger.lua)
     SinkLabs    = { kind = "table" },                               -- { [labID] = {id, x, z, ready, decoys, decoyMax, unit, spot} } (metal_sink.lua)
     DecoyLabs   = { kind = "table" },                               -- { [labID] = {id, x, z, ready, decoys, decoyMax, line = true[, sink = true]} } decoy T2 bot labs: the line's (line_decoy.lua) or the sink's (metal_sink.lua SINK_DECOY_LABS)
     SinkPlan    = { kind = "table", fields = { rate = "number", perLab = "number", jobs = "number", decoyLabs = "boolean", capReserve = "number" } },   -- metal_sink.lua: one decoy's metal/s on the sink unit, decoys per sink lab, sink labs in flight, the sink owns the decoy labs, unit-cap slots kept for the sink unit

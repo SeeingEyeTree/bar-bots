@@ -27,6 +27,11 @@ M.CFG = {
     RECLAIM_BATCH = 30,      -- T1 eco units sent to be reclaimed / self-destructed a tick
     PENDING_S     = 40,      -- one that is still there after this is tried again
     EVERY         = 60,
+    -- ECO_ONLY (user 2026-12-15: "Unit cap will be more of a problem with the line scaling. Make sure you have the t1 mexs and wind self d when unit
+    -- cap is a problem"): only the T1 eco cull runs -- WG.CapMode.on stays false (no lab whitelist, no army cull, the nano-column block untouched;
+    -- WG.CapMode.ecoCull is set instead).  Culled line slots are not rebuilt (line_crew LC.MarkCulled) and the line builds nothing new while the
+    -- cull is on (LC.CAP_FULL).  The cull takes winds first while energy is the fuller bank, else mexes first.
+    ECO_ONLY      = false,
 }
 
 local CMD_SELFD = 65
@@ -77,19 +82,38 @@ function M.Update(frame)
         else inFlight = inFlight + 1 end
     end
     local free = max - n
-    if E.WG then E.WG.CapMode = { on = S.on, free = free, want = K.FREE, frame = frame, units = n, max = max } end
+    local T = E.trans and E.trans()
+    if E.WG then E.WG.CapMode = { on = S.on and not K.ECO_ONLY, ecoCull = S.on, free = free, want = K.FREE, frame = frame, units = n, max = max } end
+    if K.ECO_ONLY and T and T.LC then T.LC.CAP_FULL = S.on end
     if not S.on or free + inFlight >= K.FREE then return end
     -- T1 eco: a nano in reach reclaims it, else it is self-destructed
-    local T = E.trans and E.trans()
     local NANO = T and T.BP and T.BP.NANO
     local InRange = T and T.BP and T.BP.NanosInRange
     local eco = T1Eco()
     local sent, reclaim, selfd = 0, 0, 0
     local need = K.FREE - free - inFlight
-    for _, uid in ipairs(Spring.GetTeamUnits(team) or {}) do
+    local units = Spring.GetTeamUnits(team) or {}
+    if K.ECO_ONLY then
+        -- winds first while energy is the fuller bank (relative to storage), else mexes first
+        local em, es = Spring.GetTeamResources(team, "energy")
+        local mm, ms = Spring.GetTeamResources(team, "metal")
+        local windFirst = (em or 0) / math.max(1, es or 1) >= (mm or 0) / math.max(1, ms or 1)
+        local windD = UnitDefNames[ROLES.Get("wind") or ""]
+        local first, rest = {}, {}
+        for _, uid in ipairs(units) do
+            local defID = Spring.GetUnitDefID(uid)
+            if defID and eco[defID] then
+                if (defID == (windD and windD.id)) == windFirst then first[#first + 1] = uid else rest[#rest + 1] = uid end
+            end
+        end
+        for _, uid in ipairs(rest) do first[#first + 1] = uid end
+        units = first
+    end
+    for _, uid in ipairs(units) do
         if sent >= math.min(K.RECLAIM_BATCH, need) then break end
         local defID = Spring.GetUnitDefID(uid)
         if defID and eco[defID] and not S.pending[uid] and not Spring.GetUnitIsBeingBuilt(uid) then
+            if K.ECO_ONLY and T and T.LC and T.crew then T.LC.MarkCulled(T.crew, uid) end
             local x, _, z = Spring.GetUnitPosition(uid)
             local done = false
             if x and NANO and InRange then

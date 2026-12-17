@@ -57,6 +57,11 @@ M.CFG = {
     RESURRECT      = false,  -- user 2026-10-31: reclaim only for now.  true: an armed wreck is RESURRECTED while the metal bank is above RESURRECT_BANK ...
     RESURRECT_BANK = 0.50,
     RESURRECT_KEEP = 0.35,   -- ... and a resurrect already under way goes back to reclaim below this share
+    -- RESURRECT_FRONT (2026-12-16, user: "need rez bots to rez units on the enemy side or reclaim only if eco can spend extra m ... reclaim to full
+    -- power eco but then rez units on the enemy side to build units closer to the front"): a resurrectable wreck at least this share of the way
+    -- from our home to the enemy (map_model Forward / Dist) is RESURRECTED whatever the bank (with RESURRECT on; the bank rule above stays for
+    -- the rest).  false = off.
+    RESURRECT_FRONT = false,
     SPREAD_FRIENDS = true,   -- another bot is already repairing this friend: prefer a different one
     QUEUE          = true,   -- keep the next wreck / friend queued behind the current one (two jobs deep)
     RECLAIM_MIN    = 15,     -- metal left in a wreck before it is worth the walk
@@ -316,8 +321,12 @@ local function PickWreck(x, z, exclude)
     return best
 end
 
+local function FrontWreck(w)
+    local F = Cfg("RESURRECT_FRONT")
+    return F and w.x and MM.Dist and Forward(w.x, w.z) >= F * MM.Dist() or false
+end
 local function WreckCmd(w)
-    if Cfg("RESURRECT") and w.rez and BankFrac() > Cfg("RESURRECT_BANK") then return CMD_RESURRECT end
+    if Cfg("RESURRECT") and w.rez and (BankFrac() > Cfg("RESURRECT_BANK") or FrontWreck(w)) then return CMD_RESURRECT end
     return CMD_RECLAIM
 end
 
@@ -361,7 +370,7 @@ local WRECK = {
     end,
     refresh = function(bot, st)
         local t = st.target
-        if t.cmd == CMD_RESURRECT and BankFrac() < Cfg("RESURRECT_KEEP") then t.cmd = CMD_RECLAIM end   -- bank ran down: reclaim instead
+        if t.cmd == CMD_RESURRECT and BankFrac() < Cfg("RESURRECT_KEEP") and not (wreckByID[t.fid] and FrontWreck(wreckByID[t.fid])) then t.cmd = CMD_RECLAIM end   -- bank ran down: reclaim instead
         -- KPF 48: still walking to it and a wreck turned up on the way: take that one first, this one queued behind it
         if (Cfg("NEAR_R") or 0) > 0 or (Cfg("DETOUR") or 0) > 0 then
             local fx, fz = FeatureXZ(t.fid)

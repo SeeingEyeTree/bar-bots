@@ -41,3 +41,4 @@ gamesim/_build/
 gamesim/__pycache__/
 __pycache__/
 gamesim/runs/
+game_results/

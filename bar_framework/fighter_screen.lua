@@ -23,10 +23,17 @@ M.CFG = {
     REORDER_R = 500,     -- a screen fighter farther than this from its post gets its order again (else the broker's last order stands)
     MARGIN   = 200,      -- posts stay this far inside the map
     LOG_EVERY = 1800,
+    -- AG_HUNT (2026-12-16, user: "Part of the issues is just not enough figs ... How you use figs is you only send them in to kill air to ground
+    -- units.  The shuriken form the enemy bot got good value"): enemy air-to-ground units (armed air that hits the ground: Shurikens, gunships,
+    -- bombers) seen in the last FRESH frames within BASE_R of our eco or GROUP_R of one of our attack groups are hunted: each such cluster
+    -- (CLUSTER_R) gets screen fighters until they are worth RATIO x it, the best (value) first, at most TARGETS of them; a cluster whose enemy AA
+    -- (enemy_intel ThreatAt air) is over AA_MAX x the fighters sent is left alone.  The rest stay on the posts.  { FRESH = 150, BASE_R = 2500,
+    -- GROUP_R = 2000, CLUSTER_R = 700, RATIO = 1.5, TARGETS = 3, AA_MAX = 0.5 }
+    AG_HUNT = false,
 }
 local CFG = M.CFG
 
-local ARMY, UQ, MM
+local ARMY, UQ, MM, EI, GroupsFn
 local teamID
 local S = { posts = nil, postsF = -1e9, nextLog = 0, on = {} }
 
@@ -34,7 +41,7 @@ local S = { posts = nil, postsF = -1e9, nextLog = 0, on = {} }
 local TAKE = { HOME_GUARD = true, AIR_SCREEN = true, MUSTER = true, LINE = true, BLOB = true, AIRWING = true }
 
 function M.Init(o)
-    ARMY, UQ, MM, teamID = o.ARMY, o.UQ, o.MM, o.teamID
+    ARMY, UQ, MM, teamID, EI, GroupsFn = o.ARMY, o.UQ, o.MM, o.teamID, o.EI, o.groups
     BC.Apply("fighter_screen", CFG, o.cfg, o.label)
 end
 
@@ -61,6 +68,38 @@ local function Posts(frame)
     for i = 1, nBack do add(th0 + math.pi / 2 + math.pi * (i - 0.5) / nBack) end            -- the back half
     S.posts, S.postsF = out, frame
     return out
+end
+
+-- AG_HUNT: the enemy air-to-ground clusters worth hunting, best first: { x, z, v }
+local function AgTargets(frame)
+    local H = CFG.AG_HUNT
+    if not (H and EI and EI.ArmedRecords) then return nil end
+    if type(H) ~= "table" then H = {} end
+    local fresh, baseR, groupR, cr = H.FRESH or 150, H.BASE_R or 2500, H.GROUP_R or 2000, H.CLUSTER_R or 700
+    local gs = GroupsFn and GroupsFn() or {}
+    local pts = {}
+    for _, rec in ipairs(EI.ArmedRecords()) do
+        local c = rec.c
+        if c.air and c.armed and c.hitsGnd ~= false and not c.scout and frame - rec.frame <= fresh then
+            local ok = MM.BaseDist and MM.BaseDist(rec.x, rec.z) <= baseR
+            if not ok then
+                for _, g in ipairs(gs) do
+                    if g.state == "attack" and g.cx and (g.cx - rec.x) ^ 2 + (g.cz - rec.z) ^ 2 <= groupR * groupR then ok = true; break end
+                end
+            end
+            if ok then pts[#pts + 1] = { x = rec.x, z = rec.z, v = c.value or 0 } end
+        end
+    end
+    if #pts == 0 then return nil end
+    table.sort(pts, function(a, b) return a.v > b.v end)
+    local out = {}
+    for _, p in ipairs(pts) do
+        local hit
+        for _, q in ipairs(out) do if (q.x - p.x) ^ 2 + (q.z - p.z) ^ 2 <= cr * cr then hit = q; break end end
+        if hit then hit.v = hit.v + p.v elseif #out < (H.TARGETS or 3) then out[#out + 1] = { x = p.x, z = p.z, v = p.v } end
+    end
+    table.sort(out, function(a, b) return a.v > b.v end)
+    return out, H
 end
 
 local fighterDef = {}
@@ -90,6 +129,51 @@ function M.Update(frame)
     table.sort(list)
     local n = math.min(#list, CFG.MAX)
     local on = {}
+    -- AG_HUNT: fighters to the air-to-ground clusters first (each until RATIO x its value), the rest on the posts
+    local hunt, hunted = {}, 0
+    local ag, H = AgTargets(frame)
+    if CFG.AG_HUNT and frame - (S.agSumF or -1e9) >= 1800 then        -- (once a minute: what the hunt had to work with)
+        S.agSumF = frame
+        local busy = 0
+        for defID, uids in pairs(snap.byDef) do
+            if IsFighter(defID) then for _, uid in ipairs(uids) do local r = ARMY.RoleOf(uid); if r ~= nil and not TAKE[r] then busy = busy + 1 end end end
+        end
+        Spring.Echo(string.format("[FS] %d:%02d AG_HUNT summary: %d fighters free for the screen, %d held by others; %d air-to-ground cluster(s) in reach now",
+            math.floor(frame / 1800), math.floor(frame / 30) % 60, n, busy, ag and #ag or 0))
+    end
+    if ag then
+        local vOf = function(uid) local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]; return d and ((d.metalCost or 0) + (d.energyCost or 0) / 70) or 0 end
+        local k = 1
+        -- ALL_BUT (2026-12-16, user: "It is not send enough fighters to deal with enemy air ... Make sure it send most of the figs.  You want to keep
+        -- the fighters toughter genrally"): every screen fighter but ALL_BUT goes, as one group, to the biggest cluster (RATIO / TARGETS then unused)
+        local cap = H.ALL_BUT and math.max(0, n - H.ALL_BUT) or nil
+        for ti, t in ipairs(ag) do
+            if cap and ti > 1 then break end
+            local sent, ids = 0, {}
+            while k <= n and ((cap and #ids < cap) or (not cap and sent < (H.RATIO or 1.5) * t.v)) do
+                ids[#ids + 1] = list[k]; sent = sent + vOf(list[k]); k = k + 1
+            end
+            if #ids > 0 and EI.ThreatAt and EI.ThreatAt(frame, t.x, t.z, "air") > (H.AA_MAX or 0.5) * sent then
+                k = k - #ids                                       -- too much AA there: these fighters stay for the next cluster / the posts
+            elseif #ids > 0 then
+                for _, uid in ipairs(ids) do
+                    hunt[uid] = true
+                    ARMY.Claim(ARMY.PRIO.HOME_GUARD, uid, { role = "AIR_SCREEN", cmd = CMD.FIGHT, x = t.x, z = t.z }, frame)
+                    on[uid] = t
+                end
+                hunted = hunted + #ids
+                if frame - (S.agLogF or -1e9) >= 300 then
+                    S.agLogF = frame
+                    Spring.Echo(string.format("[FS] %d:%02d AG_HUNT: %d fighters (value %.0f) at enemy air-to-ground %.0f at (%d,%d)",
+                        math.floor(frame / 1800), math.floor(frame / 30) % 60, #ids, sent, t.v, t.x, t.z))
+                end
+            end
+        end
+        -- (the hunters are taken from the front of the list; the rest are re-dealt over the posts below)
+        local rest = {}
+        for i = 1, n do if not hunt[list[i]] then rest[#rest + 1] = list[i] end end
+        list, n = rest, #rest
+    end
     for k = 1, n do
         local uid = list[k]
         local p = posts[(k - 1) % #posts + 1]

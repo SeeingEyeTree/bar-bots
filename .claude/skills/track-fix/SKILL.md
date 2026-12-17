@@ -22,8 +22,13 @@ and update tracking". Read `knowledge/tracking_log.md` first: its header is the 
    - real-game effects: `ledger_report.py`, `find_weakness.py` (a detector), or a new tracker field.
    Check that it separates before from after on real runs (several seeds or games; give the ranges). A measure that does not separate
    is not added.
-4. **Log it:** a numbered entry in `knowledge/tracking_log.md`: problem, root cause, why nothing flagged it, the fix, the measure and
+4. **Make sure it gets CHECKED** (user 2026-12-15: "It would be a lot better if the things that were tracked were actually checked"):
+   a measure nobody reads does nothing. A real-game measure must end as a `find_weakness.py` detector (in `DETECTORS`), because
+   `bot_testing.py` prints the top find_weakness flags after EVERY game (the WEAKNESS FLAGS block; the result is saved to
+   `game_results/`). If it reads bot log rows, add their tag to `BOT_ECHO_TAGS` in `bot_testing.py` so they reach `result["bot_echo"]`.
+   A sim-only measure goes into `eco_sim.py compare` / the run summary. Check that the flag fires on the before run and not on the after.
+5. **Log it:** a numbered entry in `knowledge/tracking_log.md`: problem, root cause, why nothing flagged it, the fix, the measure and
    where it lives, thresholds, before -> after numbers, and the runs checked.
-5. Tell the user in 3-5 lines: the root cause, the measure, before -> after.
+6. Tell the user in 3-5 lines: the root cause, the measure, before -> after.
 
 Keep it small: no new unit tests (house rule), no phi weight changes (those need their own validation, `knowledge/scoring.md`).

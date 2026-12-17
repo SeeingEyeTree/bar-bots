@@ -21,7 +21,13 @@ local P = {
     -- Metal extraction.  "squares": the engine rule -- each extractor owns the 16-elmo metal-map squares within its
     -- extractRange (a square goes to the deepest extractor, ties to the oldest) and yields extractsMetal x metal x
     -- squares.  "constant": a fixed m/s per type (MEX_CONST).
+    -- "spots" (2026-12-10, metal-spot maps; eco_sim.py --map <maps/duel_maps.json name> sets it with SPOTS): a mex yields extractsMetal x the
+    -- spot's metal when it stands within SPOT_R of a spot no deeper extractor holds, else nothing.  Spots are published as the BAR
+    -- resource-spot game rules params (mex_count, mex_x<i> ...).
     MEX_MODE      = "squares",
+    SPOTS         = nil,     -- { {x, z, metal}, ... } (eco_sim.py --map)
+    SPOT_R        = 64,
+    MAP_NAME      = "Full Metal Plate 1.7",
     METAL_PER_SQUARE = 592.5, -- [UMAP] metalAtStart (GetMetalAmount).  cormex: 0.001 x 592.5 x 4 squares (extractRange 24) = 2.37
     MEX_CONST     = { cormex = 2.37, cormoho = 9.48 },   -- knowledge/economy_numbers.md (user, FMP)
     -- Reach: a builder works on a target when 2D distance <= buildDistance + target radius (+ RANGE_PAD).

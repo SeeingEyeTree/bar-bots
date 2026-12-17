@@ -43,6 +43,7 @@ M.CFG = {
                                -- units die, the Tiger level flipped, 24 T2 vehicle plants were built and reclaimed: 62k metal)
     D_TAU_S         = 60,      -- the solver works on the missing count smoothed with this time constant (same game)
     LEDGER_TAU_S    = 90,      -- the pick ledger forgets with this time constant (the shares move every tick; a stance's ledger never forgot)
+    FIRST_RAIDER_ONLY = false, -- (2026-12-15) the doctrine's placeholder shares (before the first Tick): the first mass level only (else every unit 1)
     FIGHTERS        = true,
     FIGHTER_RATIO   = 1.5,     -- fighters worth this x the enemy's (the goal system's AIR_RATIO rule)
     FIGHTER_MAX_FRAC = 0.5,
@@ -56,6 +57,8 @@ M.CFG = {
     PORTFOLIO       = nil,     -- needs/portfolio.lua's options (HEAVY_N, WAVE_MIN, WAVE_INCOME_S, BIAS, ...): the flow of army spending
     GUARD           = true,    -- needs/guard.lua: guard:<block> anchors, guard_air, eco:<threat> (from area_defence's threat list); a table = its
                                -- CFG keys (ECO = false: no eco guards) + AIR = false (no guard_air), like macro_runtime GUARDS' guard_runner
+    FIGS            = false,
+    CONTEST         = false,   -- (2026-12-16) { UNIT, RAID_FRAC, FROM_FRAME }: the contest group's unit from the eco window on (see Tick)   -- (2026-12-16) fighters vs the enemy air-to-ground units seen (see Tick)
     URGENT          = true,    -- needs/urgent.lua: HIGH builder priority on the labs + nanos building a deadline need (the user's overdraw)
     PLAN            = nil,     -- the doctrine stance's plan fields (army = "raid", raid_groups, batch, bomb_bank, ...): the bot's config
     LOG_EVERY       = 900,
@@ -80,7 +83,13 @@ function M.Doctrine(cfg)
     for _, u in ipairs(CAT.UNITS) do
         if not seen[u.n] then
             seen[u.n] = true
-            units[#units + 1] = { n = u.n, share = 1, behaviors = u.behaviors, cfg = u.cfg, note = "needs: " .. u.cat }
+            -- FIRST_RAIDER_ONLY (2026-12-15, user: "both sides seem to be making 1 brute for no apparent reason"): the placeholder comp before the
+            -- first Tick is the first mass level alone (every unit at share 1 let a lab / the spine pick a Brute -- [STRAT] "corraid 7%")
+            local sh = 1
+            -- (1e-6, not 0: stance_loader.Prepare DROPS a unit with share 0, so with 0 here every unit but the Incisor left the doctrine for good
+            --  and the needs' later shares -- Brutes, the CONTEST unit -- were never built: game t1g_46b, 614 Incisors and 0 Brutes at 13:00)
+            if M.CFG.FIRST_RAIDER_ONLY then sh = (u.cat == "raider" and (u.q or 1) == 1) and 1 or 1e-6 end
+            units[#units + 1] = { n = u.n, share = sh, behaviors = u.behaviors, cfg = u.cfg, note = "needs: " .. u.cat }
         end
     end
     return { name = "needs", intent = "production by need (bar_framework/needs.lua)", control = "the bot's unit runtime",
@@ -267,6 +276,56 @@ function M.Tick(frame, state, strat)
     MixToShares(P.mass.rows, P.mass.mix, P.mass.frac, shares, stat)
     if P.heavy then MixToShares(P.heavy.rows, P.heavy.mix, P.heavy.frac, shares, stat) end
     for _, part in ipairs(P.parts) do shares[part.defID] = (shares[part.defID] or 0) + part.frac end
+    -- CONTEST (2026-12-16, user: "For the needs we need to differentiate between raids and reclaim contests ... You create a new need that starts
+    -- when the window opens.  In the window you make contesting units brutes for t1, and use them as the death ball, swap mass to raiding and lower
+    -- the raiding share to ~20% of army spending"): from the first time the eco window opens (mb.ecoWindow) -- or FROM_FRAME -- the raider shares
+    -- (every raider-category unit but UNIT) are scaled to RAID_FRAC of what they were and UNIT (the contest unit, heavy_push's squad) takes the rest.
+    -- { UNIT = "corraid", RAID_FRAC = 0.2, FROM_FRAME = nil }
+    if C.CONTEST then
+        local K = type(C.CONTEST) == "table" and C.CONTEST or {}
+        local w = mb and mb.ecoWindow
+        -- START = "window" (2026-12-16, user: "Brutes are being made way to early there is still the early raid and defend stage ... look for the
+        -- window ... when most things are defend and there is at least on raid on the other side"): the threats on our side covered by built units
+        -- (area_defence's def.covered) for COVER_S and at least RAIDS of our raid groups past the middle of the map (unit_runtime mb.raidsOut),
+        -- not before MIN_FRAME (a floor only); MAX_FRAME starts it anyway.  START = "eco_window" (the first eco window) was the first rule.
+        local start, why = false, nil
+        if K.START == "window" then
+            local def, ro = mb and mb.defence, mb and mb.raidsOut
+            local covered = def and frame - (def.frame or -1e9) <= 150 and def.covered and not def.incomingShort
+            if covered then S.coverSince = S.coverSince or frame else S.coverSince = nil end
+            local raids = ro and frame - (ro.frame or -1e9) <= 150 and (ro.n or 0) or 0
+            if frame >= (K.MIN_FRAME or 0) and S.coverSince and frame - S.coverSince >= (K.COVER_S or 20) * 30 and raids >= (K.RAIDS or 1) then
+                start, why = true, string.format("defended %ds, %d raid(s) on their side", math.floor((frame - S.coverSince) / 30), raids)
+            elseif K.MAX_FRAME and frame >= K.MAX_FRAME then start, why = true, "MAX_FRAME" end
+        else
+            if (w and w.since) then start, why = true, "the eco window" elseif K.FROM_FRAME and frame >= K.FROM_FRAME then start, why = true, "FROM_FRAME" end
+        end
+        if not S.contestOn and start then
+            S.contestOn = frame
+            Spring.Echo(string.format("[NEED] %s CONTEST on (%s): raiders to %.0f%% of the army spend, the rest %s (the contest group)", Clock(frame),
+                why or "?", 100 * (K.RAID_FRAC or 0.2), K.UNIT or "corraid"))
+        end
+        local bd = UnitDefNames[K.UNIT or "corraid"]
+        local rd = K.RAID_UNIT and UnitDefNames[K.RAID_UNIT]
+        if S.contestOn and bd and rd then
+            -- RAID_UNIT (2026-12-16, user: "There were zero groups of gators trying to raid"; t1g_48g 14:00: shares corgator 1% / corraid 99% -- the
+            -- mass mix had moved to Brutes, so the scaled raider share went with it): the WHOLE raider-category share is split RAID_FRAC to
+            -- RAID_UNIT (the raiders) and the rest to UNIT (the contest), whatever the mix wants
+            local T = 0
+            for _, r in ipairs(byCat.raider or {}) do if shares[r.defID] then T = T + shares[r.defID]; shares[r.defID] = 0 end end
+            shares[rd.id] = (K.RAID_FRAC or 0.2) * T
+            shares[bd.id] = (1 - (K.RAID_FRAC or 0.2)) * T
+            S.shown[bd.id], S.shown[rd.id] = true, true
+        elseif S.contestOn and bd then
+            local rs = 0
+            for _, r in ipairs(byCat.raider or {}) do
+                if r.defID ~= bd.id and shares[r.defID] then rs = rs + shares[r.defID]; shares[r.defID] = shares[r.defID] * (K.RAID_FRAC or 0.2) end
+            end
+            local own = shares[bd.id] or 0
+            shares[bd.id] = own + rs * (1 - (K.RAID_FRAC or 0.2))
+            S.shown[bd.id] = true
+        end
+    end
     -- a shown level the mix dropped this tick keeps a sliver (its lab stays planned through the hysteresis)
     for d in pairs(S.shown) do if not shares[d] then shares[d] = 0.01 end end
     S.shares, S.mass = shares, { target = target, alive = alive, D = D, B = rate * H * P.mass.frac, mix = P.mass.mix, rate = rate }
@@ -274,13 +333,32 @@ function M.Tick(frame, state, strat)
     local sum = 0
     for _, s in pairs(shares) do sum = sum + s end
     for _, u in ipairs(st.units) do u.share = sum > 0 and (shares[u.defID] or 0) / sum or 0 end
-    if C.GUARD then
+    -- GUARD.FROM (2026-12-14, CORE_v5_NEEDS: macro DEFENCE_FROM's rule for the needs' guard -- no anchors before 8:00): no guard step before this frame
+    if C.GUARD and frame >= ((type(C.GUARD) == "table" and C.GUARD.FROM) or 0) then
         if type(C.GUARD) == "table" and not S.guardCfg then
             S.guardCfg = true
-            for k, v in pairs(C.GUARD) do if k ~= "AIR" then GU.CFG[k] = v end end
+            for k, v in pairs(C.GUARD) do if k ~= "AIR" and k ~= "FROM" then GU.CFG[k] = v end end
         end
         local ok, err = pcall(GU.Step, frame, M, strat.slotSpine, CAT, WG and WG.MetalBot)
         if not ok and frame - (S.guardErrF or -1e9) > 900 then S.guardErrF = frame; Spring.Echo("[NEED] guard step failed: " .. tostring(err)) end
+    end
+    -- FIGS (2026-12-16, user: "Part of the issues is just not enough figs.  Make less air scouts and use that time to make figs ... you only send
+    -- them in to kill air to ground units"): once the enemy's air-to-ground units seen (the goal's enemyAirGround) are worth MIN, fighters (PICK)
+    -- worth RATIO x them are a need (prio 3, the army budget), at most MAX of them.  { RATIO = 1.5, MIN = 300, MAX = 40, PICK = "corveng" }
+    if C.FIGS then
+        local F = type(C.FIGS) == "table" and C.FIGS or {}
+        local g = state.goal or (mb and mb.goal) or {}
+        local ag = g.enemyAirGround or 0
+        local pd = UnitDefNames[F.PICK or "corveng"]
+        if pd and ag >= (F.MIN or 300) then
+            local fv = CatValue("fighter")
+            local want = math.min((F.MAX or 40) * Cost(pd.id), (F.RATIO or 1.5) * ag)
+            M.Set("figs", { prio = 3, picks = { pd.name }, want = want, have = fv, unit = "value", ttl = 300, kind = "figs" })
+            if frame - (S.figLogF or -1e9) >= 1800 then
+                S.figLogF = frame
+                Spring.Echo(string.format("[NEED] %s figs: enemy air-to-ground %.0f -> fighters wanted %.0f, have %.0f", Clock(frame), ag, want, fv))
+            end
+        elseif S.needs.figs then M.Drop("figs") end
     end
     M.LocatedTick(frame)
     if C.URGENT then

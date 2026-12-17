@@ -41,6 +41,11 @@ M.BLIP_GROUP     = 3      -- unidentified radar blips that count as danger
 -- evades only a real dive.
 M.DANGER_VALUE   = 0
 M.FLEE_DIST      = 1000
+-- FLEE_SMART (2026-12-15, games t1g_8 / 12a / 16a / frozen: the commander fled straight away from the danger's centre, out of an overrun base
+-- into the open -- 1,100-2,500 from base with 51-55 enemies and 1-7 friends near when it died): pick the flee point among 8 directions by
+-- friends near it minus enemies near it, away from the danger, and within FLEE_HOME_R of home.  false = the old straight-away move.
+M.FLEE_SMART     = false
+M.FLEE_HOME_R    = 1200
 M.CLEAR_HOLD     = 600    -- quiet frames before returning
 M.ORDER_EVERY    = 90
 M.ARRIVE_DIST    = 200
@@ -57,7 +62,18 @@ M.CLOAK_NEAR_R   = nil
 M.CLOAK_QUIET    = 300
 M.CLOAK_NEAR_FRAC = 0.2   -- (CLOAK_NEAR_R) energy storage share needed to cloak
 
+-- HURT_FRAC (2026-12-16, user: "The com got down to 122 hp from just a few units ... make the comander saftey always run first"): below this
+-- share of its hp the commander evades ANY armed enemy near it, whatever DANGER_VALUE says.  nil = off.
+M.HURT_FRAC      = nil
+-- DGUN (2026-12-16, user: "Give the com some basic logic that d guns units.  You just want to shoot the d gun on the line that will kill the most
+-- enemy units you don't care too much about friendly just killing as many enemy units with each shot while running away"): every EVERY frames,
+-- with the D-gun loaded and at least E_MIN energy banked, every armed enemy ground unit within the D-gun's range is a candidate aim; the line
+-- through it (from the commander, out to the range) that passes within W of the most enemy units wins, and with at least MIN on it the commander
+-- fires along it (a running evade MOVE is queued again behind the shot).  { EVERY = 6, W = 40, MIN = 1, E_MIN = 600 }.  nil = off.
+M.DGUN           = nil
+
 local CMD_MOVE  = 10
+local CMD_DGUN  = (CMD and (CMD.DGUN or CMD.MANUALFIRE)) or 105
 local CMD_CLOAK = (CMD and CMD.CLOAK) or 37382
 local OPT_SHIFT = (CMD and CMD.OPT_SHIFT) or 32
 
@@ -73,6 +89,9 @@ local safeX, safeZ = nil, nil
 local buildsIssued = nil    -- frame the safe-spot builds were ordered
 local cloaked    = nil
 local lastNear   = -1e9
+local fleeX, fleeZ = nil, nil   -- (DGUN: the evade point the shot's queued MOVE goes back to)
+local dgunInfo   = {}           -- [comDefID] = { idx, range } or false
+local lastDgunF  = -1e9
 
 function M.Init(opts)
     UQ = opts.UQ
@@ -123,7 +142,7 @@ end
 
 -- Armed enemies near the commander, and reported attacks near it.  Returns the
 -- centre of the danger, or nil.
-local function Danger(cx, cz, threats)
+local function Danger(cx, cz, threats, hurt)
     local sx, sz, n = 0, 0, 0
     local bx, bz, blips = 0, 0, 0
     local value = 0
@@ -143,7 +162,7 @@ local function Danger(cx, cz, threats)
     -- DANGER_VALUE: a few raiders are not a reason to leave; the commander fights them (threat reports count only
     -- together with real value near it).
     if M.DANGER_VALUE > 0 then
-        if value < M.DANGER_VALUE then return nil end
+        if value < M.DANGER_VALUE and not (hurt and n > 0) then return nil end
         return sx / math.max(1, n), sz / math.max(1, n)
     end
     -- Radar blips have no def.  One is usually a scout passing over, and dodging it
@@ -267,12 +286,89 @@ local function UpdateCloak(comID, res, moving)
     end
 end
 
+-- DGUN: the commander's manual-fire weapon (index, range), cached per def
+local function DgunOf(defID)
+    local v = dgunInfo[defID]
+    if v ~= nil then return v end
+    v = false
+    local d = UnitDefs[defID]
+    for i, w in ipairs((d and d.weapons) or {}) do
+        local wd = WeaponDefs and WeaponDefs[w.weaponDef]
+        if wd and (wd.manualFire or (wd.customParams and wd.customParams.manualfire)) then v = { idx = i, range = wd.range or 250 }; break end
+    end
+    dgunInfo[defID] = v
+    return v
+end
+
+function M.DGunTick(frame, comID)
+    local G = M.DGUN
+    if not G or not comID then return end
+    if frame - lastDgunF < (G.EVERY or 6) then return end
+    lastDgunF = frame
+    local defID = Spring.GetUnitDefID(comID)
+    local dg = defID and DgunOf(defID)
+    if not dg then return end
+    local rf = Spring.GetUnitWeaponState(comID, dg.idx, "reloadFrame")
+    if rf and rf > frame then return end
+    local e = Spring.GetTeamResources(myTeamID, "energy")
+    if (e or 0) < (G.E_MIN or 600) then return end
+    local cx, _, cz = Spring.GetUnitPosition(comID)
+    if not cx then return end
+    local R = dg.range
+    local foes = {}
+    for _, uid in ipairs(Spring.GetUnitsInCylinder(cx, cz, R + 60) or {}) do
+        if Spring.GetUnitAllyTeam(uid) ~= myAllyID then
+            local ed = Spring.GetUnitDefID(uid)
+            local ud = ed and UnitDefs[ed]
+            if ud and not ud.canFly and (ud.speed or 0) > 0 then
+                local x, _, z = Spring.GetUnitPosition(uid)
+                if x then foes[#foes + 1] = { x = x, z = z, armed = UQ.has_weapons(ed) } end
+            end
+        end
+    end
+    if #foes == 0 then return end
+    local W = G.W or 40
+    local best, bn
+    for _, a in ipairs(foes) do
+        if a.armed then
+            local ux, uz = a.x - cx, a.z - cz
+            local d = math.sqrt(ux * ux + uz * uz)
+            if d > 1 and d <= R + 30 then
+                ux, uz = ux / d, uz / d
+                local n = 0
+                for _, b in ipairs(foes) do
+                    local vx, vz = b.x - cx, b.z - cz
+                    local t = vx * ux + vz * uz
+                    if t >= 0 and t <= R + 30 and math.abs(vx * uz - vz * ux) <= W then n = n + 1 end
+                end
+                if not bn or n > bn then best, bn = a, n end
+            end
+        end
+    end
+    if not best or bn < (G.MIN or 1) then return end
+    local gy = Spring.GetGroundHeight(best.x, best.z) or 0
+    if evading then
+        Spring.GiveOrderToUnit(comID, CMD_DGUN, { best.x, gy, best.z }, 0)
+        if fleeX then Spring.GiveOrderToUnit(comID, CMD_MOVE, { fleeX, Spring.GetGroundHeight(fleeX, fleeZ) or 0, fleeZ }, OPT_SHIFT) end
+    else
+        -- (building its line: the shot goes in FRONT of its queue, the builds stay behind it)
+        Spring.GiveOrderToUnit(comID, (CMD and CMD.INSERT) or 1, { 0, CMD_DGUN, 0, best.x, gy, best.z }, { "alt" })
+    end
+    Spring.Echo(string.format("[CG] %s commander D-guns along a line through %d enemy unit(s) at %d,%d%s", Clock(frame), bn, best.x, best.z,
+        evading and " (evading)" or ""))
+end
+
 function M.Update(frame, comID, res, opts)
     if not comID or not Spring.GetUnitDefID(comID) then return "free" end
     local cx, _, cz = Spring.GetUnitPosition(comID)
     if not cx then return "free" end
 
-    local dx, dz = Danger(cx, cz, opts.threats)
+    local hurt = false
+    if M.HURT_FRAC then
+        local hp, mhp = Spring.GetUnitHealth(comID)
+        hurt = hp ~= nil and mhp ~= nil and mhp > 0 and hp / mhp < M.HURT_FRAC
+    end
+    local dx, dz = Danger(cx, cz, opts.threats, hurt)
     if dx then
         lastDanger = frame
         if not evading or frame - lastOrder >= M.ORDER_EVERY then
@@ -283,7 +379,31 @@ function M.Update(frame, comID, res, opts)
                 d = math.max(1, math.sqrt(ax * ax + az * az))
             end
             local fx, fz = Clamp(cx + ax / d * M.FLEE_DIST, cz + az / d * M.FLEE_DIST)
+            if M.FLEE_SMART then
+                local hx, hz = opts.safeX or safeX or opts.homeX, opts.safeZ or safeZ or opts.homeZ
+                local best, bestS
+                for k = 0, 7 do
+                    local a = k * math.pi / 4
+                    local px, pz = Clamp(cx + math.cos(a) * M.FLEE_DIST * 0.7, cz + math.sin(a) * M.FLEE_DIST * 0.7)
+                    local friends, foes = 0, 0
+                    for _, uid in ipairs(Spring.GetUnitsInCylinder(px, pz, 600) or {}) do
+                        if Spring.GetUnitAllyTeam(uid) == myAllyID then
+                            local ud = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+                            if ud and ud.weapons and #ud.weapons > 0 then friends = friends + 1 end
+                        else foes = foes + 1 end
+                    end
+                    local away = math.sqrt((px - dx) ^ 2 + (pz - dz) ^ 2)
+                    local s = friends * 2 - foes * 6 + away / 200
+                    if hx then
+                        local dh = math.sqrt((px - hx) ^ 2 + (pz - hz) ^ 2)
+                        if dh > M.FLEE_HOME_R then s = s - (dh - M.FLEE_HOME_R) / 100 end
+                    end
+                    if not bestS or s > bestS then best, bestS = { px, pz }, s end
+                end
+                if best then fx, fz = best[1], best[2] end
+            end
             Spring.GiveOrderToUnit(comID, CMD_MOVE, { fx, Spring.GetGroundHeight(fx, fz) or 0, fz }, 0)
+            fleeX, fleeZ = fx, fz
             lastOrder = frame
             if not evading then
                 Spring.Echo(string.format("[CG] %s commander evading threat at %d,%d",

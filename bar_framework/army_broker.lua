@@ -138,7 +138,9 @@ local function Issue(unitID, spec, frame)
         Spring.GiveOrderToUnit(unitID, spec.cmd, { spec.targetID }, spec.opts or {})
     else
         local y = spec.y or Spring.GetGroundHeight(spec.x, spec.z) or 0
-        Spring.GiveOrderToUnit(unitID, spec.cmd, { spec.x, y, spec.z }, spec.opts or {})
+        -- spec.radius (2026-12-16): an AREA order (area resurrect / reclaim / repair: x, y, z, radius)
+        if spec.radius then Spring.GiveOrderToUnit(unitID, spec.cmd, { spec.x, y, spec.z, spec.radius }, spec.opts or {})
+        else Spring.GiveOrderToUnit(unitID, spec.cmd, { spec.x, y, spec.z }, spec.opts or {}) end
     end
     -- spec.queue = { { cmd, targetID } | { cmd, x, z }, ... }: orders queued (shift) behind the first, so the unit never waits for
     -- the next pass between two jobs (rez_broker: two wrecks deep).  spec.qkey names the tail; a new tail is a new order.
@@ -161,8 +163,47 @@ end
 -- already doing the right thing is success, not failure.
 --
 -- Call it every tick.  Repeating an unchanged claim is free.
+-- RETREAT LOG (2026-12-16, user: "Also track units retreating.  Some times it can be justifed but some times not.  I just like a log for
+-- now"): a MOVE / FIGHT claim that sends an armed ground unit standing past M.RETREAT_FWD of the way to the enemy at least M.RETREAT_D back
+-- toward home is counted per role; every 30 s one [RETREAT] row per role: units, mean from / to (share of the home -> enemy way), worst.
+-- M.mm (map_model) is set by unit_runtime; nil = off.
+M.RETREAT_FWD, M.RETREAT_D = 0.5, 1500
+local retreatAgg, retreatF = {}, -1e9
+local function NoteRetreat(prio, unitID, spec, frame)
+    local mm = M.mm
+    if not (mm and mm.Forward and mm.Dist and spec.x) then return end
+    local x, _, z = Spring.GetUnitPosition(unitID)
+    if not x then return end
+    local D = mm.Dist() or 0
+    if D <= 0 then return end
+    local f0, f1 = mm.Forward(x, z), mm.Forward(spec.x, spec.z)
+    if f0 < M.RETREAT_FWD * D or f0 - f1 < M.RETREAT_D then return end
+    local key = tostring(spec.role or "?") .. "/" .. tostring(prio)
+    local a = retreatAgg[key]
+    if not a then a = { n = 0, from = 0, to = 0, worst = 0, seen = {} }; retreatAgg[key] = a end
+    if not a.seen[unitID] then
+        a.seen[unitID] = true
+        a.n, a.from, a.to = a.n + 1, a.from + f0 / D, a.to + f1 / D
+        if f0 - f1 > a.worst then a.worst, a.wx, a.wz = f0 - f1, spec.x, spec.z end
+    end
+end
+function M.RetreatFlush(frame)
+    if frame - retreatF < 900 then return end
+    retreatF = frame
+    for key, a in pairs(retreatAgg) do
+        Spring.Echo(string.format("[RETREAT] %d:%02d %s: %d unit(s) sent back from %.2f to %.2f of the way (worst %.0f back, to %.0f,%.0f)",
+            math.floor(frame / 1800), math.floor(frame / 30) % 60, key, a.n, a.from / a.n, a.to / a.n, a.worst, a.wx or 0, a.wz or 0))
+    end
+    retreatAgg = {}
+end
+
 function M.Claim(prio, unitID, spec, frame)
     if not Alive(unitID) or not spec then return false end
+    if M.mm and (spec.cmd == M.CMD_MOVE or spec.cmd == M.CMD_FIGHT) and spec.x then
+        local d0 = Spring.GetUnitDefID(unitID)
+        local ud = d0 and UnitDefs[d0]
+        if ud and not ud.canFly and not ud.isBuilder and ud.weapons and #ud.weapons > 0 then NoteRetreat(prio, unitID, spec, frame) end
+    end
     -- HUMAN TAKEOVER (bar_framework/human_takeover.lua): a unit the person has ordered is never claimed again
     local HT = HUMAN_TAKEOVER                                   -- (a global only in the takeover's include env; nil otherwise)
     if HT then

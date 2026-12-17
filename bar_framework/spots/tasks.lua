@@ -16,7 +16,9 @@
 --   T.UnitCreated(uid, defID, builderID)  T.UnitFinished(uid)  T.UnitDestroyed(uid)
 local M = {}
 
-M.GRACE = 75            -- frames after an order before "the first command is not ours" means it was dropped
+M.GRACE = 75            -- frames after an order before "the first command is not ours" means it was dropped.  It must be longer than
+                        -- the order lag: the default 3-process server lags 72 frames in the opening (DUEL_v2 game 1, 2026-12-15:
+                        -- at 75 every commander job "dropped" and no lab went up); runtime cfg.tasks = { GRACE = ... } sets it
 M.MIN_DEADLINE = 45 * 30
 M.SLACK = 2.5           -- deadline = start + SLACK x (eta + build) + MIN_DEADLINE
 
@@ -168,7 +170,12 @@ function M.New(S)
             elseif job.state == "build" and not job.uid and frame - (job.orderF or frame) > M.GRACE then
                 local c = firstCmd(job.builder)
                 local ours = c and (c.id == -job.def or (job.reclaimFirst and c.id == CMD_RECLAIM))
-                if not ours then finish(job, "failed", "order dropped") end
+                if not ours then
+                    local q = Spring.GetUnitCommands(job.builder, 3) or {}
+                    local d = {}
+                    for _, qc in ipairs(q) do d[#d + 1] = tostring(qc.id) .. (qc.params and qc.params[1] and ("@" .. math.floor(qc.params[1])) or "") end
+                    finish(job, "failed", "order dropped (queue " .. (#d > 0 and table.concat(d, ",") or "empty") .. ")")
+                end
             elseif job.state == "build" and job.uid then
                 -- the unit exists; if it is gone (reclaimed, killed) UnitDestroyed ended the job.  A builder that wandered off (e.g. an
                 -- engine auto-repair) is put back on it.

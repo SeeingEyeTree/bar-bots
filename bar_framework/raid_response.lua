@@ -303,7 +303,11 @@ function RR.New(o)
         -- Each responder stays with the group nearest its last one; no group near, stand down.
         local have = {}   -- [group] = value committed
         local convert = {}  -- CONTACTS: interceptors whose contact is gone, far enough out to raid from where they are
+        -- (2026-12-14) `responding` is shared with area_defence: its borrowed units ({ def = true }, role COVER) are not ours.  This loop
+        -- used to stand them down (no air raid near them under GROUND_EXTERNAL) without releasing their COVER claim, so area_defence forgot
+        -- them and they stood on their last MOVE for the rest of the game (149 idle COVER units at 12:00 in a CORE_v5 game)
         for uid, last in pairs(responding) do
+         if not last.def then
           local role = ARMY.RoleOf(uid)
           local best, bestD = nil, RESPOND_KEEP ^ 2
           for _, g in ipairs(groups) do
@@ -326,6 +330,7 @@ function RR.New(o)
               responding[uid] = best
               have[best] = (have[best] or 0) + (UQ.metal_cost(combatUnits[uid]) or 0)
           end
+         end
         end
 
         if #convert > 0 and CA and CA.Adopt then CA.Adopt(frame, convert) end
@@ -500,14 +505,14 @@ function RR.New(o)
         local forming = {}
         if C.SQUAD_MIN then
             local per = {}
-            for uid, g in pairs(responding) do
+            for uid, g in pairs(responding) do if not g.def then   -- (area_defence's units: not ours)
                 local t0 = ICPT.sq[uid]
                 if not t0 then t0 = frame; ICPT.sq[uid] = t0 end
                 local e = per[g]
                 if not e then e = { v = 0, t0 = frame }; per[g] = e end
                 e.v = e.v + (UQ.metal_cost(combatUnits[uid]) or 0)
                 if t0 < e.t0 then e.t0 = t0 end
-            end
+            end end
             for uid in pairs(ICPT.sq) do if not responding[uid] then ICPT.sq[uid] = nil end end
             for g, e in pairs(per) do
                 local want = math.min(C.SQUAD_MIN, ChannelValue(g) * RESPOND_NEED_MULT)
@@ -519,7 +524,7 @@ function RR.New(o)
             end
         end
         local stunners, wasps = {}, {}
-        for uid, g in pairs(responding) do
+        for uid, g in pairs(responding) do if not g.def then   -- (area_defence's units: it orders them itself)
             local nm = (UnitDefs[combatUnits[uid] or -1] or {}).name or ""
             if forming[g] and not STUN.NAMES[nm] and not SPLIT_WASP.NAMES[nm] and not (UnitDefs[combatUnits[uid] or -1] or {}).canFly then
                 EndIntercept(uid)
@@ -542,7 +547,7 @@ function RR.New(o)
                     role = "RESPOND", cmd = CMD_FIGHT, x = g.x, z = g.z,
                 }, frame)
             end
-        end
+        end end
         -- one assignment per raid group: with two groups on different sides one pooled pack averaged to a spot between
         -- them and stunned whatever was nearest that, while the other raid went unanswered
         local function PerGroup(ids, P)

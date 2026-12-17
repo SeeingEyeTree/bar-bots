@@ -175,7 +175,7 @@ end
 
 local function Excluded(lab, r)
     if lab.skip or lab.isSink or lab.isRezLab or lab.isSpamLab or lab.isScoutLab then return true end
-    if lab.held and not r.held_ok then return true end
+    if lab.held and (not r.held_ok or lab.consFirst) then return true end     -- (consFirst: lab_rules AIR_CONS_FIRST)
     if r.where and not r.where(lab) then return true end
     return false
 end

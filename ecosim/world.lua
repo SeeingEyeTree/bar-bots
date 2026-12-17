@@ -279,6 +279,7 @@ local function MexSquares(u)
 end
 
 local function MexYield(u)
+    if P.MEX_MODE == "spots" then return (u.d.extractsMetal or 0) * (u.spotMetal or 0) end
     if P.MEX_MODE == "constant" then
         return P.MEX_CONST[u.d.name] or (u.d.extractsMetal or 0) * 2370
     end
@@ -295,7 +296,27 @@ local function RecalcMexTeam(t)
     T.mexInc = s
 end
 
+-- spots mode: the nearest spot within SPOT_R; a deeper extractor takes it from a shallower one (the shallower one then yields nothing)
+local function SpotClaim(u)
+    W.spotOwner = W.spotOwner or {}
+    local best, bd = nil, (P.SPOT_R or 64) ^ 2
+    for i, s in ipairs(P.SPOTS or {}) do
+        local dx, dz = s[1] - u.x, s[2] - u.z
+        local d2 = dx * dx + dz * dz
+        if d2 <= bd then best, bd = i, d2 end
+    end
+    u.spotMetal = 0
+    if not best then return end
+    local o = W.spotOwner[best]
+    local ou = o and W.units[o]
+    if ou and (ou.d.extractsMetal or 0) >= (u.d.extractsMetal or 0) then return end
+    if ou then ou.spotMetal = 0; ou.spotIdx = nil; RecalcMexTeam(ou.team) end
+    W.spotOwner[best] = u.id
+    u.spotIdx, u.spotMetal = best, P.SPOTS[best][3] or 0
+end
+
 local function MexClaim(u)
+    if P.MEX_MODE == "spots" then return SpotClaim(u) end
     if P.MEX_MODE == "constant" then return end
     u.mexSq = MexSquares(u)
     local own = W.mexOwner
@@ -316,6 +337,11 @@ local function MexClaim(u)
 end
 
 local function MexRelease(u)
+    if P.MEX_MODE == "spots" then
+        if u.spotIdx and W.spotOwner and W.spotOwner[u.spotIdx] == u.id then W.spotOwner[u.spotIdx] = nil end
+        u.spotIdx, u.spotMetal = nil, 0
+        return
+    end
     if not u.mexSq then return end
     local own = W.mexOwner
     local freed = {}

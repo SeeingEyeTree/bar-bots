@@ -32,6 +32,8 @@ local M = {}
 M.CFG = {
     MIN        = 2,          -- transports kept while the arty element is on
     MAX        = 6,
+    EARLY_MAX  = nil,        -- (2026-12-15, eco_sim: 6 lift transports at 7:00 out of the air lab, mostly idle; user: "it makes many more transports than it
+    EARLY_UNTIL = nil,       -- needs") before EARLY_UNTIL (frame) at most EARLY_MAX light transports.  nil = MAX all game.
     MIN_HEAVY  = 2,          -- heavy transports kept while the stop element (Tzars) is on
     MAX_HEAVY  = 4,
     REROUTE_R  = 400,        -- an owner's new spot this far from the job's: the transport in the air goes there instead
@@ -303,7 +305,9 @@ function M.Update(frame)
         local have, haveH = 0, 0
         for _, tdef in pairs(trans) do if tdef == td.id then have = have + 1 else haveH = haveH + 1 end end
         local on = mb and (mb.artyOn or mb.stopOn)
-        local want = math.min(M.CFG.MAX, math.max(on and M.CFG.MIN or 0, nLight > 0 and math.min(M.CFG.MAX, have + nLight) or 0))
+        local cap = M.CFG.MAX
+        if M.CFG.EARLY_MAX and frame < (M.CFG.EARLY_UNTIL or 0) then cap = math.min(cap, M.CFG.EARLY_MAX) end
+        local want = math.min(cap, math.max(on and M.CFG.MIN or 0, nLight > 0 and math.min(cap, have + nLight) or 0))
         if want > 0 then
             LO.Request("lift:transport", { picks = { td.name }, n = math.max(0, want - have), tier = nLight > 0 and "high" or "normal", held_ok = true,
                                            require = false })

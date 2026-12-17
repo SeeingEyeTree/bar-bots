@@ -34,6 +34,38 @@ M.CFG = {
     -- GROUP_NEAR_R (2026-11-19: a game lost its nano block to ~9k of raids at 9:00 while units of raid groups walked out past it):
     -- units of click_army's attack groups this close to our eco can be borrowed too (closest first, like the rest).  false = never.
     GROUP_NEAR_R = false,
+    GROUP_HOLD_R = false,
+    SKIP_EXCLUDED = false,     -- (2026-12-16) units click_army's excludeFn names (the contest's Brutes / Pounders) are never borrowed      -- (2026-12-16) units of a HOLDING raid group within this of our eco may be borrowed (click_army InHoldingGroup)
+    -- INTERCEPT (2026-12-14, user: "From 5:20 we know exactly where the enemy units are and about where they are headed and we still manage to
+    -- take damage, partly because of the line up thing: you want to be moving towards them and then with them.  It clearly thinks it has
+    -- enough units to deal with that group and it does, so it should go intercept it, not wait for it to come to the base"):
+    -- once the units on a threat are worth INTERCEPT_MULT x its need, they go and FIGHT it wherever it is (chase points: at it, then
+    -- alongside it) instead of lining up at the eco -- not into a FORTIFIED threat (enemy static by it).  Spread out (more than GATHER_R
+    -- from their centre) they GATHER first, at their centre moved GATHER_LEAD of the way toward the threat ("you need to group up a little").
+    -- A started intercept goes on while they are worth INTERCEPT_KEEP x the need.  false = the old line / cut / fight rule.
+    INTERCEPT      = false,
+    INTERCEPT_MULT = 1.0,
+    INTERCEPT_KEEP = 0.7,
+    GATHER_R       = 500,
+    GATHER_LEAD    = 0.25,
+    -- GATHER_MAX_S (2026-12-15, user: "At a little before 7:59 there are defenders that are not moving towards the enemy and constantly stoping";
+    -- game t1g_37b 7:50-7:55: 2,036 on a 12-unit threat stayed in "gather" -- newly borrowed units far off kept the spread over GATHER_R, the
+    -- gather point was recomputed each tick, they walked, stopped and were re-pointed): gathering ends after this long whatever the spread.
+    -- nil = until gathered.
+    GATHER_MAX_S   = nil,
+    -- CHASE_OVERSHOOT (2026-12-15, user: "The defence intercept code needs to moving in longer steps, and should be trying top move on top of
+    -- enemy units.  The units get short move orders so they are not moving at max speed"): a chasing defender's MOVE goes through the enemy
+    -- (or its meeting point) and this far beyond it, along the defender's line of travel, so it never arrives at its own waypoint and slows.
+    -- nil = the old point (CHASE_PAST along the enemy's heading).
+    CHASE_OVERSHOOT = nil,
+    -- REASSIGN_R (2026-12-15, game t1g_35b: a threat's track id changed (#3 -> #4, #5 -> #12) and its defenders were handed back to the army
+    -- at once while the "new" threat beside them was UNCOVERED): a defender of a threat that is gone moves to the nearest live threat within
+    -- this range whose defenders are short of its need, before it is released.  nil = off.
+    REASSIGN_R = nil,
+    -- LINGER_S (2026-12-15, user: "you can do that [no early handback] ... just need to make sure the threat is delt with first"): a defender
+    -- whose threat is gone and that no short threat takes over (REASSIGN_R) stays where it is this long before it goes back to the army -- a
+    -- group that only slipped out of sight (TTL) shows up again near it.  nil = handed back at once.
+    LINGER_S = nil,
 }
 
 local function Dist(ax, az, bx, bz) local dx, dz = ax - bx, az - bz; return math.sqrt(dx * dx + dz * dz) end
@@ -76,6 +108,31 @@ function M.Mode(t, defenders, C)
     local dive = t.dEco <= C.LEAK_R and t.closing >= C.CLOSING
     local mode
     if t.fortV and not dive and t.dEco > C.FIGHT_R then contact = false end   -- FORTIFIED (threats FORT_R): hold the line out of the static's reach
+    -- INTERCEPT: enough units on it -> go and fight it out there (gather first when spread out)
+    local icpt = false
+    if C.INTERCEPT and #defenders > 0 and not t.fortV and t.need and t.need > 0 then
+        local ratio = (t.have or 0) / t.need
+        icpt = ratio >= C.INTERCEPT_MULT or (t.icpt and ratio >= C.INTERCEPT_KEEP)
+    end
+    t.icpt = icpt or nil
+    if icpt and not contact and not dive then
+        local cx, cz = 0, 0
+        for _, u in ipairs(defenders) do cx, cz = cx + u.x, cz + u.z end
+        cx, cz = cx / #defenders, cz / #defenders
+        local spread = 0
+        for _, u in ipairs(defenders) do spread = math.max(spread, Dist(u.x, u.z, cx, cz)) end
+        local fr = Spring.GetGameFrame()
+        if spread > C.GATHER_R and not t.gathered and not (C.GATHER_MAX_S and t.gatherF and fr - t.gatherF >= C.GATHER_MAX_S * 30) then
+            t.gatherF = t.gatherF or fr
+            t.gx, t.gz = cx + (t.x - cx) * C.GATHER_LEAD, cz + (t.z - cz) * C.GATHER_LEAD
+            t.mode, t.pushF = "gather", nil
+            return "gather"
+        end
+        t.gathered = true                                   -- (gathered once: a unit falling behind later does not stop the intercept)
+        contact = true
+    elseif not icpt then
+        t.gathered, t.gatherF = nil, nil
+    end
     if contact or dive or t.dEco <= C.FIGHT_R then mode = "fight"
     elseif t.speed >= C.STILL and t.closing >= C.CLOSING then mode = "cut"
     else mode = "line" end
@@ -154,10 +211,30 @@ function M.New(o)
                     responding[uid] = nil
                 elseif not t then
                     local x, _, z = spGetUnitPosition(uid)
-                    if x and MM.Forward(x, z) >= C.CONVERT_FWD * MM.Dist() then convert[#convert + 1] = uid end
-                    army.Release(uid)
-                    back = back + 1
+                    -- REASSIGN_R: the nearest live threat short of defenders takes it over
+                    local re
+                    if C.REASSIGN_R and x then
+                        local bd
+                        for _, t2 in pairs(byId) do
+                            if (t2.have or 0) < (t2.need or 0) then
+                                local d = Dist(x, z, t2.x, t2.z)
+                                if d <= C.REASSIGN_R and (not bd or d < bd) then re, bd = t2, d end
+                            end
+                        end
+                    end
+                    if re then
+                        r.id, r.x, r.z, r.goneF = re.id, re.x, re.z, nil
+                        local u = army.UnitRec(uid, defID)
+                        if u then mine[re.id] = mine[re.id] or {}; table.insert(mine[re.id], u) end
+                    elseif C.LINGER_S and frame - (r.goneF or frame) < C.LINGER_S * 30 then
+                        r.goneF = r.goneF or frame                -- LINGER_S: wait by where it was (keeps its last order)
+                    else
+                        if x and MM.Forward(x, z) >= C.CONVERT_FWD * MM.Dist() then convert[#convert + 1] = uid end
+                        army.Release(uid)
+                        back = back + 1
+                    end
                 else
+                    r.goneF = nil
                     local u = army.UnitRec(uid, defID)
                     if u then mine[t.id] = mine[t.id] or {}; table.insert(mine[t.id], u); r.x, r.z = t.x, t.z else army.Release(uid) end
                 end
@@ -174,11 +251,21 @@ function M.New(o)
             if not responding[uid] and not (owned and owned(uid)) and IsGround(defID) and spGetUnitDefID(uid) and (not UQ.can_hit_ground or UQ.can_hit_ground(defID)) then
                 local role = ARMY.RoleOf(uid)
                 local ok = role == nil or role == "BLOB" or role == "HOME_GUARD" or role == "HOME_RETURN" or role == "LINE" or musterPool[uid]
+                -- SKIP_EXCLUDED (2026-12-16, game t1g_48i: new Brutes, born by the eco before the contest module claimed them, were borrowed -- COVER held
+                -- 46-125 units while the contest group never rebuilt): units click_army excludes (the contest's) are not the defence's
+                if ok and C.SKIP_EXCLUDED and CA and CA.excludeFn and CA.excludeFn(uid, defID) then ok = false end
                 if ok and CA and CA.InGroup and CA.InGroup(uid) then
                     ok = false
                     if C.GROUP_NEAR_R then            -- GROUP_NEAR_R: a raid-group unit still this close to our eco may be borrowed
                         local x, _, z = spGetUnitPosition(uid)
                         ok = x ~= nil and MM.BaseDist(x, z) <= C.GROUP_NEAR_R
+                    end
+                    -- GROUP_HOLD_R (2026-12-16, game t1g_44a: the army held forward and every raid on the base went uncovered, so the share sat in
+                    -- 'attack' at 0.8 and the eco fell behind): a unit of a group that is only HOLDING (massing, no dive under way) this close to
+                    -- our eco may be borrowed too
+                    if not ok and C.GROUP_HOLD_R and CA.InHoldingGroup and CA.InHoldingGroup(uid) then
+                        local x, _, z = spGetUnitPosition(uid)
+                        ok = x ~= nil and MM.BaseDist(x, z) <= C.GROUP_HOLD_R
                     end
                 end
                 if ok then local u = army.UnitRec(uid, defID); if u then pool[#pool + 1] = u end end
@@ -190,6 +277,13 @@ function M.New(o)
     local chaseOf = {}      -- [our unit] = the enemy unit it runs at (sticky while that one lives and is still in the threat)
     function army.Orders(frame, t, units)
         if #units == 0 then return end
+        if t.mode == "gather" and t.gx then                  -- INTERCEPT: group up a little first
+            for i, u in ipairs(units) do
+                local gx, gz = MM.Clamp(t.gx + ((i - 1) % 4) * 50, t.gz + math.floor((i - 1) / 4) * 50, 50)
+                army.Claim(frame, u.uid, CMD_MOVE, gx, gz)
+            end
+            return
+        end
         if t.mode == "fight" then
             local tgts, count, inThreat = {}, {}, {}
             for _, eid in ipairs(t.ids) do
@@ -225,6 +319,11 @@ function M.New(o)
                 end
                 local e = byId[chaseOf[u.uid]]
                 local mx, mz = M.ChasePoint(C, u.x, u.z, u.sp, e.x, e.z, e.vx, e.vz)
+                if C.CHASE_OVERSHOOT then
+                    -- through the target point and on, along our line of travel (one long step at full speed)
+                    local ux, uz, d = Norm(mx - u.x, mz - u.z)
+                    if d > 1 then mx, mz = mx + ux * C.CHASE_OVERSHOOT, mz + uz * C.CHASE_OVERSHOOT end
+                end
                 mx, mz = MM.Clamp(mx, mz, 50)
                 army.Claim(frame, u.uid, CMD_MOVE, mx, mz)
             end

@@ -1270,7 +1270,7 @@ def _parse_tracker(text: str, team: int) -> list:
     return rows
 
 
-BOT_ECHO_TAGS = ("[DTH]", "[DTHS]", "[LT]", "[CB]", "[AUDIT]", "[LN]", "[CFG]", "[LB]", "[NANO]", "[SW]", "[CK]", "[FSM]", "[HG]", "[IDLE]", "[INTERCEPT]", "[UC/", "[COVER]", "[LabCtrl]", "[LUAERR]", "[LED] spend", "[GOAL]", "[BR]", "[OFF]", "[COV]", "[HT]", "[NEED]", "[CP]", "[STRAT]", "[RB]", "[NC]", "[OFF]", "[SLOT]", "[PUSH]", "[GUARD]")   # [LUAERR]: a subsystem error the runtimes contained (unit_runtime NET.Safe; match_summary.py prints them)   # [SW]: the scout wing (bar_framework/scout_wing.lua)
+BOT_ECHO_TAGS = ("[DTH]", "[DTHS]", "[LT]", "[CB]", "[AUDIT]", "[LN]", "[CFG]", "[LB]", "[NANO]", "[SW]", "[CK]", "[FSM]", "[HG]", "[IDLE]", "[INTERCEPT]", "[UC/", "[COVER]", "[LabCtrl]", "[LUAERR]", "[LED] spend", "[GOAL]", "[BR]", "[OFF]", "[COV]", "[HT]", "[NEED]", "[CP]", "[STRAT]", "[RB]", "[NC]", "[OFF]", "[SLOT]", "[PUSH]", "[GUARD]", "[NCBP]", "[GL]", "[EW]", "[RAIDPHASE]", "[FS]", "[LL]", "[CG]", "[PUSH]", "[CONTEST]", "[RETREAT]")   # [LUAERR]: a subsystem error the runtimes contained (unit_runtime NET.Safe; match_summary.py prints them)   # [SW]: the scout wing (bar_framework/scout_wing.lua)
 
 
 def _parse_state_dump(text: str, team: int) -> dict:
@@ -2045,6 +2045,7 @@ def main() -> None:
                         "process on the same core")
     p.add_argument("--save-result", metavar="PATH",
                    help="Write result.json to this path after the match")
+    p.add_argument("--no-weakness", action="store_true", help="do not print find_weakness.py's flags after the match")
     args = p.parse_args()
     if args.per_side > 1:                          # team game (2026-12-09): one process, the team map
         args.server = args.server or "single"
@@ -2054,6 +2055,14 @@ def main() -> None:
         args.map_name = "Supreme Isthmus v2.1" if args.per_side > 1 else MAP_NAME
     if args.log:
         os.environ["METALBOT_LOG"] = args.log
+    # a normal (metal-spot) 1v1 map from maps/duel_maps.json: its usual 1v1 spawns, unless METALBOT_STARTPOS says otherwise (2026-12-10)
+    if not os.environ.get("METALBOT_STARTPOS", "").strip():
+        try:
+            dm = json.loads((REPO_DIR / "maps" / "duel_maps.json").read_text(encoding="utf-8")).get(args.map_name)
+        except (OSError, ValueError):
+            dm = None
+        if dm and dm.get("starts"):
+            os.environ["METALBOT_STARTPOS"] = ";".join(f"{x},{z}" for x, z in dm["starts"][:2])
 
     # A game against INACTIVE_BOT (the pure-eco test, user 2026-10-30) defaults to what the CORE_v4 eco games used: one engine process
     # (--server single), 20 game-minutes, a replay, and METALBOT_DEATHMODE=neverend -- the bot's army walking over and killing the idle
@@ -2108,9 +2117,45 @@ def main() -> None:
 
     print_result(result)
 
-    if args.save_result:
-        save_result(result, Path(args.save_result))
-        print(f"\nResult saved to: {args.save_result}")
+    # (2026-12-15, user: "It would be a lot better if the things that were tracked were actually checked"): every game's result is saved
+    # (game_results/<stamp>_<bot0>_vs_<bot1>/result.json unless --save-result names a path) and find_weakness.py's flags are printed,
+    # so a flagged problem (knowledge/tracking_log.md) is seen after every game.  --no-weakness skips the check.
+    out_path = Path(args.save_result) if args.save_result else (
+        Path(__file__).parent / "game_results"
+        / f"{time.strftime('%Y%m%d_%H%M%S')}_{Path(str(args.bot1)).name}_vs_{Path(str(args.bot2)).name}" / "result.json")
+    try:
+        save_result(result, out_path)
+        print(f"\nResult saved to: {out_path}")
+    except Exception as ex:
+        print(f"\nResult NOT saved ({ex!r})")
+    if not args.no_weakness:
+        print_weakness_flags(out_path)
+
+
+def print_weakness_flags(path: Path, top: int = 5) -> None:
+    """find_weakness.py on the saved result: the top flags per team (severity, title, the first evidence line)."""
+    try:
+        import find_weakness as FW
+        p = path / "result.json" if path.is_dir() else path
+        res = json.loads(p.read_text(encoding="utf-8"))
+        print("\n" + "=" * 60 + "\nWEAKNESS FLAGS (find_weakness.py; read and act on these -- knowledge/tracking_log.md)\n" + "=" * 60)
+        # (2026-12-16: the stats tracker failed to load -- "main function has more than 200 local variables" -- for two games and nothing
+        #  said so: every flag below then reads nothing)
+        kinds = {}
+        for row in res.get("tracker_timeline") or []:
+            kinds.setdefault(row.get("team"), set()).add(row.get("kind"))
+        for t in (0, 1):
+            if not ({"eco", "army"} <= kinds.get(t, set())):
+                print(f"  !!! Team {t}: NO stats-tracker eco / army rows -- metalbot_stats_tracker.lua did not run (check the infolog for 'Failed to load')")
+        for t in (0, 1):
+            _, found, _ = FW.analyse(res, t)
+            print(f"  Team {t} ({res.get(f'bot{t}_name')}): {len(found)} flag(s)")
+            for f in found[:top]:
+                ev = (f.get("evidence") or [""])[0]
+                print(f"    [{f['severity']:>3}] {f['id']}: {f['title']}" + (f"\n          {ev[:160]}" if ev else ""))
+        print(f"  full report: python find_weakness.py {p}")
+    except Exception as ex:
+        print(f"\n(find_weakness failed: {ex!r})")
 
 
 if __name__ == "__main__":

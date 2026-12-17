@@ -691,6 +691,7 @@ function M.Summary(frame)
         silos        = silos,
         airValue     = M.AirValue(frame),
         groundValue  = M.GroundValue(frame),
+        groundFresh  = M.ArmyValue(frame, "ground", 1800),   -- (2026-12-15, line_transition RAID_FOCUS_ARMY) armed ground units seen in the last 60 s only
         labs         = labs.total,
         airLabs      = labs.air,
         t2Labs       = labs.t2,

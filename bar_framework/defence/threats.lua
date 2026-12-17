@@ -27,6 +27,27 @@ M.CFG = {
     -- (at 15 m/s and 3 s: 45 -- one Rover pair; at 40+ m/s the old 120).
     MIN_VALUE_INC_S = false,
     MIN_VALUE_FLOOR = 25,
+    -- Small groups that do damage (2026-12-14, user: "it completely ignores enemies if it is very low value.  I was able to get 36 kills with one
+    -- grunt and small groups of scouts have been able to get damage done early ... make sure it sends units after").  One Grunt is worth 55,
+    -- three Rovers 109: both under MIN_VALUE 120, so nothing was sent.  Both opt-in (false = the old rule):
+    -- NEAR_ECO_R: an ARMED enemy ground unit this close to an area member (eco, labs, nanos, the spine) counts its full cost (scouts too) and
+    --   its group is answered whatever its value.
+    NEAR_ECO_R = false,
+    -- KILLER_S: an enemy unit that killed one of ours in the last KILLER_S seconds counts its full cost and its group is answered whatever its
+    --   value (area_defence OnDestroyed -> TH.NoteLoss).
+    KILLER_S = false,
+    -- VALUE_MEMORY_S (2026-12-15, user: "At 7:00 it sees a big group of gators, it responds well until 7:15 but then for some reason it pulls a bunch
+    -- of the units away.  Did it 'forget'?" -- yes: the 13-unit group went out of sight, the threat shrank to its 1 seen unit (1632 -> 136), the
+    -- defenders were shed, and at 7:35 the 14 units were back at the spine): a tracked threat keeps its largest value of the last VALUE_MEMORY_S
+    -- seconds (its need follows it), so a group that slips out of sight is not judged over-covered.  false = off.
+    VALUE_MEMORY_S = false,
+    -- IGNORE_PARKED (2026-12-15, user: "I did see units lining up at ~11:10 ... It is getting confused that it is 'defending' just because the
+    -- distances are close": the enemy's main army, 25 units, sat by its own base 2900 from our forward spine; 5157 of our army lined up for it):
+    -- a threat on the ENEMY half that is not closing (closing < CLOSING_MIN elmos/s) and is over PARK_R from what we defend is no threat --
+    -- its borrowed units go back to the army.  false = off.
+    IGNORE_PARKED = false,
+    PARK_R        = 2000,
+    CLOSING_MIN   = 20,
     COVER_MULT  = 1.2,    -- defenders must be worth this x the threat
     CONE_COS    = 0.5,    -- a moving threat points at the member inside +-60 degrees of its heading
     LINE_OFF    = 400,    -- the defence line stands this far out from the threatened member
@@ -42,6 +63,22 @@ M.CFG = {
     -- (defence/army.lua Mode: contact alone is no fight).  nil = off.
     FORT_R      = false,
     FORT_GAP    = 150,
+    -- OUTBOUND (2026-12-15, user: "At 5:30 it is clear with the information we have that the gators we have need to defend ... Why does it not
+    -- respond at 5:30 when it sees the group ... the best case we see the group move out on the enemy side and match it then"; game t1g_35b: the
+    -- shadows saw a group of 2 Incisors at 5:18 3550 from our eco on the enemy half -- it became a threat only at 5:50): { R = 6500, CLOSING = 30 }
+    -- -- an armed enemy ground contact on the ENEMY half within R of what we defend, moving toward our base at CLOSING elmos/s or more, is ours to
+    -- answer (it joins the threat picture as soon as it is seen moving out).  false = off.
+    OUTBOUND    = false,
+    -- (2026-12-15, user: "The idea with far groups is you see units far out and make units to match them, but the are not threats"): OUTBOUND
+    -- contacts are NOT threats -- TH.Incoming() sums them (value, count) for area_defence's "prepare" signal (def_incoming_short): make units
+    -- so the army is there before they cross.
+    -- MEMORY (2026-12-15, user: "add some basic memory system where it clears a threat either by seing it killed or scouting around it ... and
+    -- not seeing it ... that there were units there and they have not been killed yet"): an armed ground contact that was part of a threat is
+    -- remembered at its last known spot past TTL (and past the threat map's own CONTACT_TTL) until it is seen killed (TH.Forget, from
+    -- area_defence) or its spot is in our sight with nothing there (the usual "gone" test) -- a unit self-destructed out of sight is cleared
+    -- the same way -- or MEMORY_MAX_S has passed (a safety net).  false = off.
+    MEMORY      = false,
+    MEMORY_MAX_S = 300,
 }
 
 local function Dist(ax, az, bx, bz) local dx, dz = ax - bx, az - bz; return math.sqrt(dx * dx + dz * dz) end
@@ -95,19 +132,46 @@ function M.New(o)
         return math.max(C.MIN_VALUE_FLOOR, math.min(C.MIN_VALUE, (inc or 0) * C.MIN_VALUE_INC_S))
     end
 
+    -- KILLER_S: enemy units that killed one of ours lately ([enemy uid] = frame of its last kill)
+    local killers = {}
+    function TH.NoteLoss(attackerID, frame)
+        if C.KILLER_S and attackerID then killers[attackerID] = frame end
+    end
+    local function Armed(defID) return UQ.can_hit_ground == nil or UQ.can_hit_ground(defID) end
+
+    local mem = {}            -- MEMORY: [enemy uid] = { x, z, frame, defID }
+    local incoming = { v = 0, n = 0, frame = 0 }
+    function TH.Forget(uid) mem[uid] = nil end
+    function TH.Incoming() return incoming end
+    function TH.Memory() local n = 0; for _ in pairs(mem) do n = n + 1 end; return n end
+
     local function Cluster(frame)
         local groups = {}
         local recs = EI and EI.Records and EI.Records() or {}
         local los, gh = Spring.IsPosInLos, Spring.GetGroundHeight
-        for cid, c in pairs(TM.Contacts()) do
+        local contacts = TM.Contacts()
+        local all = contacts
+        if C.MEMORY then                                  -- remembered units the threat map has dropped
+            all = {}
+            for cid, c in pairs(contacts) do all[cid] = c end
+            for cid, m in pairs(mem) do
+                if not all[cid] then all[cid] = m end
+                if frame - m.frame > (C.MEMORY_MAX_S or 300) * 30 then mem[cid] = nil end
+            end
+        end
+        local incV, incN = 0, 0
+        for cid, c in pairs(all) do
             local age = frame - c.frame
-            if age <= C.TTL and not c.air then
+            if (age <= C.TTL or (C.MEMORY and mem[cid])) and not c.air then
                 local defID = c.defID or (recs[cid] and recs[cid].defID)
                 local v, sp, dot, guess
+                local hot = false      -- NEAR_ECO_R / KILLER_S: answered whatever its group's value
                 if defID then
                     if UQ.is_mobile(defID) and IsGround(defID) then
                         v, sp = Value(defID), Speed(defID)
-                        if UQ.is_scout and UQ.is_scout(defID) and not (C.SCOUT_RAID_R and NearEco(c.x, c.z, C.SCOUT_RAID_R)) then
+                        hot = (C.KILLER_S and killers[cid] and frame - killers[cid] <= C.KILLER_S * 30)
+                              or (C.NEAR_ECO_R and Armed(defID) and NearEco(c.x, c.z, C.NEAR_ECO_R)) or false
+                        if not hot and UQ.is_scout and UQ.is_scout(defID) and not (C.SCOUT_RAID_R and NearEco(c.x, c.z, C.SCOUT_RAID_R)) then
                             v = v * C.SCOUT_WEIGHT
                         end
                     end
@@ -117,8 +181,23 @@ function M.New(o)
                 end
                 local gone = v and age > (TM.SCAN_PERIOD or 150) * 1.5 and los and los(c.x, gh(c.x, c.z) or 0, c.z, myAllyID)
                 local ours = v and not gone and MM.Ready() and (MM.IsOurHalf(c.x, c.z) or NearAnArea(c.x, c.z))
+                if gone and C.MEMORY then mem[cid] = nil end      -- MEMORY: its spot is in sight and it is not there -> cleared
+                local hOut
+                if not ours and C.OUTBOUND and v and v > 0 and not gone and age <= C.TTL and MM.Ready() and defID and Armed(defID)
+                   and NearEco(c.x, c.z, C.OUTBOUND.R or 6500) then
+                    -- OUTBOUND: moving toward our base -> counted as incoming (not a threat)
+                    hOut = Track(cid, c.x, c.z, c.frame)
+                    local hx, hz = MM.Home()
+                    if hx then
+                        local ux, uz = Norm(hx - c.x, hz - c.z)
+                        if hOut.vx * ux + hOut.vz * uz >= (C.OUTBOUND.CLOSING or 30) then incV, incN = incV + v, incN + 1 end
+                    end
+                end
+                if ours and v > 0 and C.MEMORY and defID and Armed(defID) and UQ.is_mobile(defID) then
+                    mem[cid] = { x = c.x, z = c.z, frame = c.frame, defID = defID }
+                end
                 if ours and v > 0 then
-                    local h = Track(cid, c.x, c.z, c.frame)
+                    local h = hOut or Track(cid, c.x, c.z, c.frame)
                     local g
                     for _, o2 in ipairs(groups) do
                         if (o2.x - c.x) ^ 2 + (o2.z - c.z) ^ 2 <= C.CLUSTER_R ^ 2 then g = o2; break end
@@ -127,6 +206,7 @@ function M.New(o)
                         g = { x = c.x, z = c.z, n = 0, v = 0, dots = 0, wvx = 0, wvz = 0, wsp = 0, stillS = 1e9, guess = {}, ids = {}, fast = 0, aa = 0 }
                         groups[#groups + 1] = g
                     end
+                    if hot then g.hot = true end
                     local n = g.n + 1
                     g.x, g.z = (g.x * g.n + c.x) / n, (g.z * g.n + c.z) / n
                     g.n, g.v = n, g.v + v
@@ -145,11 +225,13 @@ function M.New(o)
                 end
             end
         end
-        for id, h in pairs(hist) do if frame - h.f > 2 * C.TTL then hist[id] = nil end end
+        incoming = { v = incV, n = incN, frame = frame }         -- OUTBOUND: armed units on the enemy half heading our way (not threats)
+        for id, h in pairs(hist) do if frame - h.f > 2 * C.TTL and not mem[id] then hist[id] = nil end end
+        if C.KILLER_S then for id, f in pairs(killers) do if frame - f > C.KILLER_S * 30 then killers[id] = nil end end end
         local out = {}
         local minV = TH.MinValue()
         for _, g in ipairs(groups) do
-            if g.v >= minV then
+            if g.v >= minV or g.hot then
                 g.vx, g.vz = g.wvx / g.v, g.wvz / g.v
                 g.speed = math.sqrt(g.vx * g.vx + g.vz * g.vz)
                 g.typeSpeed = g.wsp / g.v
@@ -174,6 +256,8 @@ function M.New(o)
                 used[best] = true
                 local t = old[best]
                 g.id, g.pushD, g.pushF, g.mode, g.bornF = t.id, t.pushD, t.pushF, t.mode, t.bornF
+                g.icpt, g.gathered, g.icptLogged = t.icpt, t.gathered, t.icptLogged   -- (army INTERCEPT)
+                g.vMem, g.vMemF = t.vMem, t.vMemF                                      -- (VALUE_MEMORY_S)
             else
                 g.id = nextId
                 nextId = nextId + 1
@@ -240,13 +324,26 @@ function M.New(o)
             end
         end
         t.px, t.pz = MM.Clamp(t.ex + t.ux * t.pushD, t.ez + t.uz * t.pushD, 100)
+        -- VALUE_MEMORY_S: the largest value seen lately (the group may be partly out of sight)
+        if C.VALUE_MEMORY_S and t.frame then
+            if not t.vMem or t.v >= t.vMem or t.frame - (t.vMemF or 0) > C.VALUE_MEMORY_S * 30 then t.vMem, t.vMemF = t.v, t.frame end
+            if t.vMem > t.v then t.vSeen, t.v = t.v, t.vMem end
+        end
         t.need = C.COVER_MULT * t.v
     end
 
     function TH.Step(frame)
         local threats, gone = Match(Cluster(frame))
-        for _, t in ipairs(threats) do t.bornF = t.bornF or frame; Assess(t) end
+        for _, t in ipairs(threats) do t.bornF = t.bornF or frame; t.frame = frame; Assess(t) end
         old = threats
+        if C.IGNORE_PARKED and MM.Ready() then       -- (tracked on, in `old`, so the group keeps its id; only left out of the answer)
+            local keep = {}
+            for _, t in ipairs(threats) do
+                local parked = not MM.IsOurHalf(t.x, t.z) and (t.closing or 0) < C.CLOSING_MIN and (t.dEco or 0) > C.PARK_R
+                if not parked then keep[#keep + 1] = t end
+            end
+            threats = keep
+        end
         return threats, gone
     end
 

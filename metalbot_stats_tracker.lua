@@ -15,6 +15,9 @@
 --                (fwd_frac / deep_frac: share of the army's value more than 0.5 / 0.75 of the way from our start to the foe's -- tempo.py)
 --                army_speed (value-weighted mean speed of the ground army, elmo/s), scout_n (our scouts standing: fast cheap armed units
 --                and unarmed air scouts), fwd_contact_frac (share of army value in the enemy half within 1000 of a visible enemy)
+--                fire_n / fire_duty (2026-12-16: army units with an enemy in weapon range, sampled; share of them with the weapon reloading)
+--                afk_frac / afk_n / shoot_frac (2026-12-16, tracking_log #24): value share of sampled army units neither engaged (enemy within
+--                1.5 x range) nor approaching (moving toward the nearest enemy) for >= 5 s; samples; value share with the weapon reloading
 --   [TRK] cmdr   commander hp, distance from base, enemies/friends/AA/anti-nuke near it
 --   [TRK] intel  visible enemies (air/ground/nuke/lrpc), radar-only blips (moving, decodable),
 --                map LOS/radar/explored
@@ -29,6 +32,10 @@
 --                something wrong"): own units finished in the window, by build category (mex wind energy nano lab con army defense other):
 --                n_<cat> med_<cat> max_<cat> (seconds from creation to finished) slow_<cat> (over 20 s); slow_all / slow_m (metal in slow
 --                builds) in the window; cum_slow / cum_slow_m since the start.  find_weakness.py slow_builds reads it.
+--                BUILDINGS only (2026-12-15, user: "more than 45 seconds is a mistake, and more than 30 is questionable ... You would want things
+--                to be less than 25 seconds"): b_n (buildings finished in the window) b25 / b30 / b45 (over 25 / 30 / 45 s) b45_m (their metal);
+--                cum_b / cum_b25 / cum_b30 / cum_b45 / cum_b30_m / cum_b45_m since the start; b45_<cat> / b30_<cat> per category in the window;
+--                worst=<unit>:<s>@<x>,<z> (the slowest building of the window).  find_weakness.py build_mistakes / build_questionable read them.
 --   [TRK] event  name=<milestone> [extra key=value ...]
 -- All counters are cumulative unless the key says otherwise; diff consecutive rows for
 -- rates. bot_testing.py parses these into result["tracker_timeline"];
@@ -190,6 +197,10 @@ local SLOW_BUILD_S = 20
 local buildStart = {}             -- own uid -> frame it was created (frame placed / the lab started it)
 local buildWin = {}               -- cat -> list of build seconds finished this window
 local buildSlowM, cumSlow, cumSlowM = 0, 0, 0
+-- buildings only: graded build times (25 / 30 / 45 s)
+local BLD_T = { 25, 30, 45 }
+local bWin = { n = 0, [25] = 0, [30] = 0, [45] = 0, m45 = 0, cat30 = {}, cat45 = {}, worst = nil }
+local bCum = { n = 0, [25] = 0, [30] = 0, [45] = 0, m30 = 0, m45 = 0 }
 local labDefID = nil              -- our ground T1 factory def, for the free-site test
 local siteOffset, exitOffset = 0, 0
 
@@ -624,6 +635,20 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
         if dt > SLOW_BUILD_S then
             local m = (UnitDefs[unitDefID] or {}).metalCost or 0
             buildSlowM, cumSlow, cumSlowM = buildSlowM + m, cumSlow + 1, cumSlowM + m
+        end
+        local ud = UnitDefs[unitDefID]
+        if ud and not ud.canMove then                       -- a building (nanos included): graded build time
+            local m = ud.metalCost or 0
+            bWin.n, bCum.n = bWin.n + 1, bCum.n + 1
+            for _, t in ipairs(BLD_T) do
+                if dt > t then bWin[t], bCum[t] = bWin[t] + 1, bCum[t] + 1 end
+            end
+            if dt > 30 then bCum.m30 = bCum.m30 + m; bWin.cat30[cat] = (bWin.cat30[cat] or 0) + 1 end
+            if dt > 45 then bWin.m45, bCum.m45 = bWin.m45 + m, bCum.m45 + m; bWin.cat45[cat] = (bWin.cat45[cat] or 0) + 1 end
+            if not bWin.worst or dt > bWin.worst.dt then
+                local x, _, z = Spring.GetUnitPosition(unitID)
+                bWin.worst = { dt = dt, name = ud.name, x = x or 0, z = z or 0 }
+            end
         end
     end
     local _, _, aaOnly = capsOf(unitDefID)
@@ -1339,6 +1364,12 @@ local function snapshotEco(f)
     pullM, pullE, incM, incE = 0, 0, 0, 0
 end
 
+-- (FIRE DUTY counters, read here and filled by probeFire below)
+local FIRE = { EVERY = 15, MAX = 150, n = 0, hit = 0, off = 0, notgt = 0, blocked = 0, aim = 0 }   -- (not firing: no target / blocked / aiming)
+-- ACTIVITY (2026-12-16, tracking_log #24): every army sample is ENGAGED (an enemy within 1.5 x its weapon range), APPROACHING (moving >= 20
+-- elmo/s toward the nearest known enemy), or neither; neither for >= AFK_S seconds = AFK.  actV / afkV / actShoot are per interval (value-weighted).
+local ACT = { AFK_S = 5, n = 0, v = 0, afk = 0, shoot = 0, last = {}, first = {} }   -- (one table: the main chunk is at Lua's 200-local limit)
+
 local function snapshotUnits(f)
     local count, value, inProgress = {}, {}, 0
     local evalue = {}   -- energy cost per role (game_mechanics 2.3: value = metal + energy/70)
@@ -1524,11 +1555,15 @@ local function snapshotUnits(f)
     local groups, mainShare = groupStats(armyPos)
     emit("army", f, string.format(
         "n=%d mv=%.0f hp=%.2f spread=%.0f dist_base=%.0f groups=%d main_share=%.2f cs_g=%.0f cs_a=%.0f fwd_frac=%.3f deep_frac=%.3f "
-        .. "army_speed=%.0f scout_n=%d fwd_contact_frac=%.3f comp=%s",
+        .. "army_speed=%.0f scout_n=%d fwd_contact_frac=%.3f fire_n=%d fire_duty=%.3f fire_notgt=%.3f fire_blocked=%.3f fire_aim=%.3f afk_frac=%.3f afk_n=%d shoot_frac=%.3f comp=%s",
         armyN, armyMv, armyN > 0 and hpSum / armyN or 0, spread, distBase, groups, mainShare, csG, csA,
         armyMv > 0 and fwdMv / armyMv or 0, armyMv > 0 and deepMv / armyMv or 0,
         spdMv > 0 and spdSum / spdMv or 0, scoutN, armyMv > 0 and contactMv / armyMv or 0,
+        FIRE.n, FIRE.n > 0 and FIRE.hit / FIRE.n or 0, FIRE.n > 0 and FIRE.notgt / FIRE.n or 0, FIRE.n > 0 and FIRE.blocked / FIRE.n or 0,
+        FIRE.n > 0 and FIRE.aim / FIRE.n or 0, ACT.v > 0 and ACT.afk / ACT.v or 0, ACT.n, ACT.v > 0 and ACT.shoot / ACT.v or 0,
         #top > 0 and table.concat(top, ",") or "-"))
+    FIRE.n, FIRE.hit, FIRE.notgt, FIRE.blocked, FIRE.aim = 0, 0, 0, 0, 0
+    ACT.n, ACT.v, ACT.afk, ACT.shoot = 0, 0, 0, 0
 
     -- The commander: losing it ends the game, so how exposed is it?
     if cmdrUid and Spring.GetUnitDefID(cmdrUid) then
@@ -1709,9 +1744,17 @@ local function snapshotBuild(f)
                 cat, w[#w], cat, slow)
         end
     end
-    emit("build", f, string.format("slow_all=%d slow_m=%.0f cum_slow=%d cum_slow_m=%.0f %s", slowAll, buildSlowM, cumSlow, cumSlowM,
-        table.concat(parts, " ")))
+    local bp = {}
+    for c, k in pairs(bWin.cat45) do bp[#bp + 1] = string.format("b45_%s=%d", c, k) end
+    for c, k in pairs(bWin.cat30) do bp[#bp + 1] = string.format("b30_%s=%d", c, k) end
+    local w = bWin.worst
+    bp[#bp + 1] = w and string.format("worst=%s:%.0f@%.0f,%.0f", w.name, w.dt, w.x, w.z) or "worst=-"
+    emit("build", f, string.format("slow_all=%d slow_m=%.0f cum_slow=%d cum_slow_m=%.0f b_n=%d b25=%d b30=%d b45=%d b45_m=%.0f "
+        .. "cum_b=%d cum_b25=%d cum_b30=%d cum_b45=%d cum_b30_m=%.0f cum_b45_m=%.0f %s %s",
+        slowAll, buildSlowM, cumSlow, cumSlowM, bWin.n, bWin[25], bWin[30], bWin[45], bWin.m45,
+        bCum.n, bCum[25], bCum[30], bCum[45], bCum.m30, bCum.m45, table.concat(parts, " "), table.concat(bp, " ")))
     buildWin, buildSlowM = {}, 0
+    bWin = { n = 0, [25] = 0, [30] = 0, [45] = 0, m45 = 0, cat30 = {}, cat45 = {}, worst = nil }
 end
 
 local function snapshotCombat(f)
@@ -1867,6 +1910,68 @@ function widget:GameOver()
     gameOver = true
 end
 
+-- FIRE DUTY (2026-12-16, user: "the micro also needs some work to check how often units are firing at max speed when in a fight.  When there is a
+-- unit in range the shooting is on cooldown"): every FIRE.EVERY frames up to FIRE.MAX of our armed ground army units (round robin) are checked:
+-- with an enemy within the unit's weapon range (GetUnitNearestEnemy, LOS) it is a sample, and a sample whose first weapon is reloading (its
+-- reloadFrame is after now: it fired within one reload) is "firing".  The army row gets fire_n (samples since the last row) and fire_duty
+-- (firing / samples; 1.0 = every unit with a target in range is shooting at its full rate).
+local function probeFire(n)
+    local units = Spring.GetTeamUnits(myTeam) or {}
+    local cnt = #units
+    if cnt == 0 then return end
+    local done = 0
+    for k = 1, cnt do
+        if done >= FIRE.MAX then break end
+        local uid = units[(FIRE.off + k - 1) % cnt + 1]
+        local defID = Spring.GetUnitDefID(uid)
+        local ud = defID and UnitDefs[defID]
+        if ud and not ud.canFly and roleOf(defID) == "army" and (ud.maxWeaponRange or 0) > 0 and not Spring.GetUnitIsBeingBuilt(uid) and not isScout(defID) then
+            done = done + 1
+            -- activity first (every sampled unit)
+            local v = cost(defID)
+            ACT.n, ACT.v = ACT.n + 1, ACT.v + v
+            ACT.first[uid] = ACT.first[uid] or n
+            local engaged = Spring.GetUnitNearestEnemy(uid, 1.5 * ud.maxWeaponRange, true) ~= nil
+            local active = engaged
+            if not engaged then
+                local vx, _, vz = Spring.GetUnitVelocity(uid)
+                local sp = vx and math.sqrt(vx * vx + vz * vz) * 30 or 0
+                if sp >= 20 then
+                    local ne = Spring.GetUnitNearestEnemy(uid, 8000, true)
+                    local ex, ez
+                    if ne then local x1, _, z1 = Spring.GetUnitPosition(ne); ex, ez = x1, z1 end   -- (not `ne and Spring...`: `and` keeps one value)
+                    local ux, _, uz = Spring.GetUnitPosition(uid)
+                    if ex and ux then
+                        local dx, dz = ex - ux, ez - uz
+                        local dd = math.sqrt(dx * dx + dz * dz)
+                        if dd > 1 and (vx * dx + vz * dz) / (dd * math.sqrt(vx * vx + vz * vz)) > 0.6 then active = true end
+                    end
+                end
+            end
+            if active then ACT.last[uid] = n
+            elseif n - (ACT.last[uid] or ACT.first[uid]) >= ACT.AFK_S * 30 then ACT.afk = ACT.afk + v end
+            local rf0 = Spring.GetUnitWeaponState(uid, 1, "reloadFrame")
+            if rf0 and rf0 > n then ACT.shoot = ACT.shoot + v end
+            local e = Spring.GetUnitNearestEnemy(uid, ud.maxWeaponRange, true)
+            if e then
+                FIRE.n = FIRE.n + 1
+                local rf = Spring.GetUnitWeaponState(uid, 1, "reloadFrame")
+                if rf and rf > n then FIRE.hit = FIRE.hit + 1
+                else
+                    local okT, tt, _, tgt = pcall(Spring.GetUnitWeaponTarget, uid, 1)
+                    if not okT or not tt or tt == 0 then FIRE.notgt = FIRE.notgt + 1
+                    else
+                        local okF, free = true, true
+                        if tt == 1 then okF, free = pcall(Spring.GetUnitWeaponHaveFreeLineOfFire, uid, 1, tgt) end
+                        if okF and free == false then FIRE.blocked = FIRE.blocked + 1 else FIRE.aim = FIRE.aim + 1 end
+                    end
+                end
+            end
+        end
+    end
+    FIRE.off = (FIRE.off + FIRE.MAX) % math.max(1, cnt)
+end
+
 function widget:GameFrame(n)
     if gameOver or not myTeam then return end
     pmBudget = PIECE_BUDGET
@@ -1876,6 +1981,7 @@ function widget:GameFrame(n)
         safe("threats", scanThreats, n)
     end
     if n % LOS_EVERY == 0 then safe("coverage", scanCoverage, n) end
+    if n % FIRE.EVERY == 0 then safe("fire", probeFire, n) end
     if n > 0 and n % REACH_EVERY == 0 then safe("reach", snapshotReach, n) end
     if n > 0 and n % SAMPLE_EVERY == 0 then
         safe("eco", snapshotEco, n)

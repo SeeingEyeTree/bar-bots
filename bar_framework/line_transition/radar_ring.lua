@@ -8,7 +8,7 @@
 -- ordered (at most every RADAR_RING_RETRY frames).  Plain build orders (no placer session): a con with an empty queue is given the open site
 -- nearest it.  Log rows: [LT] ... radar ring.
 -- Part of line_transition (bar_framework/line_transition.lua installs it).  Options read (LT.CFG): RADAR_RING RADAR_RING_FRAME RADAR_RING_CONS
--- RADAR_RING_N RADAR_RING_OUT RADAR_RING_COVER RADAR_RING_RETRY
+-- RADAR_RING_N RADAR_RING_OUT RADAR_RING_COVER RADAR_RING_RETRY RADAR_RING_OFFSHOOTS
 
 local M = {}
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
@@ -70,8 +70,12 @@ function M.Install(X)
     end
 
     -- a legal spot near (x, z) for the tower
-    local function Spot(defID, x, z)
+    local function Spot(defID, x, z, T)
+        -- (2026-12-13) never on the forward spine's lattice or where it grows next: a tower in a lane blocked every T2 lab there for the
+        -- rest of the game (eco_sim CORE_v5: lane 19 at 6:19, lane 33 at 13:59)
+        local SP = T and T.spineOn and T.spineMod
         local function ok(px, pz)
+            if SP and SP.OnLattice and SP.OnLattice(px, pz, 48, true) then return false end
             local y = Spring.GetGroundHeight(px, pz) or 0
             return Spring.TestBuildOrder(defID, px, y, pz, 0) ~= 0
         end
@@ -136,11 +140,25 @@ function M.Install(X)
         local radars, pts = Survey(T)
         S.sites = Sites(T, pts) or S.sites
         if not S.sites then return end
+        -- RADAR_RING_OFFSHOOTS (2026-12-15, user: "Make sure offshoots build a radar"): one site per spine offshoot, just behind its first
+        -- block (toward the base: never in front of its lab's door), done only by a tower within RADAR_RING_OFFSHOOTS elmos of it
+        local sites = S.sites
+        local OR = C.RADAR_RING_OFFSHOOTS
+        local SP = T.spineOn and T.spineMod
+        if OR and SP and SP.Offshoots then
+            sites = {}
+            for _, s in ipairs(S.sites) do sites[#sites + 1] = s end
+            for _, o in ipairs(SP.Offshoots()) do
+                if o.blocks and o.blocks > 0 and o.x then
+                    sites[#sites + 1] = { x = o.x - (o.dx or 0) * 220, z = o.z - (o.dz or 0) * 220, cover = (type(OR) == "number") and OR or 400, off = o.id }
+                end
+            end
+        end
         -- open sites: no tower of ours within RADAR_RING_COVER
         local open = {}
-        for _, s in ipairs(S.sites) do
+        for _, s in ipairs(sites) do
             local covered = false
-            for _, r in ipairs(radars) do if Dist(r.x, r.z, s.x, s.z) <= C.RADAR_RING_COVER then covered = true; break end end
+            for _, r in ipairs(radars) do if Dist(r.x, r.z, s.x, s.z) <= (s.cover or C.RADAR_RING_COVER) then covered = true; break end end
             if not covered then open[#open + 1] = s end
         end
         if S.pending > 0 and S.orderedF and frame - S.orderedF > 3600 then S.pending = 0 end   -- an order that never came out (lab lost)
@@ -178,12 +196,12 @@ function M.Install(X)
                 if best then
                     taken[best] = true
                     local s = open[best]
-                    local sx, sz = Spot(radarDef.id, s.x, s.z)
+                    local sx, sz = Spot(radarDef.id, s.x, s.z, T)
                     if sx then
                         Spring.GiveOrderToUnit(uid, -radarDef.id, { sx, Spring.GetGroundHeight(sx, sz) or 0, sz, 0 }, {})
                         S.built = S.built + 1
-                        Spring.Echo(string.format("[LT] %s radar ring: con %d builds %s at (%d, %d) (%d of %d sites open)", Clock(frame), uid,
-                            radarDef.name, sx, sz, #open, #S.sites))
+                        Spring.Echo(string.format("[LT] %s radar ring: con %d builds %s at (%d, %d)%s (%d of %d sites open)", Clock(frame), uid,
+                            radarDef.name, sx, sz, s.off and (" for offshoot " .. s.off) or "", #open, #sites))
                     end
                 end
             end

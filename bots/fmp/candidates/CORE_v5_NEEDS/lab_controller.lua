@@ -38,7 +38,11 @@ LAB.Install(widget, WG, {
     -- CORE_v5_NEEDS: no UNIT_ALLOW (user 2026-11-30: "have no restrictions on units")
     -- PUSH (user 2026-11-25: "a pounder attack ... added in slowly so the fast units can keep raiding ... as the spine gets closer to the enemy try and force
     -- a pounder wall"): Pounders / Thugs at 6% of the army value, up to 25% as the spine's front lab nears the enemy (heavy_push.lua runs them)
-    PUSH = { MAX_UNITS = 30,   --[[ user 2026-11-30: at most 30 push Pounders (anchors still join) ]] UNITS = { "corlevlr" }, SHARE_MIN = 0.06, SHARE_MAX = 0.25, FAR = 0.75, NEAR = 0.4, FROM = 6 * 60 * 30, NEAR_K = 0.5 },   -- (NEAR_K: the labs nearest the front build them first)
+    -- (2026-12-14, user: "only make [Pounders] to defend": PUSH off)  PUSH_OFF = nil and { MAX_UNITS = 30,   --[[ user 2026-11-30: at most 30 push Pounders (anchors still join) ]] UNITS = { "corlevlr" }, SHARE_MIN = 0.06, SHARE_MAX = 0.25, FAR = 0.75, NEAR = 0.4, FROM = 6 * 60 * 30, NEAR_K = 0.5 },   -- (NEAR_K: the labs nearest the front build them first)
+    OFFSHOOT_ORDERS_ONLY = true,  -- 2026-12-15 (user: "make as few units from [the offshoots] as you can ... the spine that expands towards the enemy should be spending most of the metal"): offshoot labs build only lab_orders requests (guards / located needs)
+    AIR_CONS_FIRST = true,        -- 2026-12-15 (user: "there is a lab that will always make air cons first"): no raid / floor / lift request goes ahead of owed air cons (t1g_7: 18 ordered, 0 built)
+    SPINE_CON_PRIO = 143,         -- package A (2026-12-14, from CORE_T1G_NEEDS): the spine con ahead of the scouts (scout-first 142)
+    REZ_ORDERS = "normal",       -- package C: no rez lab; the rez room is a lab-order request to any lab
     REZ_OVERFLOW = 0,                 -- (user 2026-11-25, "a rez bot shortage": every T1 bot lab -- the spine's too -- puts a rez bot ahead whenever the rez lab's queue is full; else Thugs)
     REZ_START_FRAME = 8 * 60 * 30,    -- rez floor (user 2026-10-25): the line's T1 bot lab (REZ_LAB) makes rez bots from 8:00 ...
     REZ_BASE = 4, REZ_MAX = 100,      -- ... keeping at least 4 alive (more with the army).  2026-10-25 eco_sim (6 seeds): 3:00 / 8 cost 13% income at 10:00
@@ -47,7 +51,7 @@ LAB.Install(widget, WG, {
     -- user 2026-10-31: above the floor, rez bots follow the work (rez_broker Demand: wreck metal + missing army hp), up to 100, at most one per 8 m/s
     -- of income, from the starter bot lab too (between its cons) and before 8:00 when there is reclaim near the base (REZ_DEMAND, REZ_INCOME_PER_BOT)
     AIR_SCOUTS_EARLY = 0,         -- user 2026-10-27: the air lab comes at 5:30, so the first scouts are six GROUND scouts (corfav) from the vehicle plant (unit_controller MECH.FIND_SCOUTS = 6)
-    SCOUTS_FIRST = 6,             -- user 2026-10-27: the first six units out of the vehicle plant are ground scouts (inserted at the head of its queue)
+    SCOUTS_FIRST_ONCE = true, SCOUTS_FIRST = 3,             -- user 2026-10-27: the first six units out of the vehicle plant are ground scouts (inserted at the head of its queue)
     ARMY_QUEUE_MIN = 3,           -- user 2026-10-27: every army lab keeps units queued (nanos waited for the next order between units); 3 deep from 2026-11-22 (user: so it can always start the next unit at once)
     SPINE_CON_FIRST = true,       -- the spine's first ground con goes ahead of the defence picks
     BUDGET_FREE_BANK = 800,       -- a metal bank over 800 lifts the army budget (labs were idle with a 2k bank)
@@ -61,6 +65,8 @@ LAB.Install(widget, WG, {
     -- user 2026-11-08: air on demand.  A T1 air lab joins the spine (after the first two vehicle plants) once the fighter / Shuriken floor has been short for 20 s;
     -- Shurikens / Wasps also answer covered ground threats (cover_defence pushes them out, which is not a raid), as DEFENCE_BOT did
     SPINE_AIR_LAB = true, COVER_AIR_RAID = true,
+    SPINE_AIR_LABS = { PER = 2500, MAX = 6 },
+    SHURI_MAX = 35, SHURI_STEP = 8, AA_VALUE_RATIO = 1.5,   -- 2026-12-15 (user: "increces the amount that gets invested into air somewhat. Just a little bit" -- instead of the offshoots): Shuriken floor 25 -> 35 (+6 -> +8 per 3 min), fighters 1.0 -> 1.25 x the enemy air   -- 2026-12-15 (t1g_31b: fighter target 150-320, 3-23 fighters, one T1 air lab; 116 Whirlwinds killed the commander): T1 air labs to the unmet fighter value
     SINK = true,     -- T1GA: the sink labs make Dragons (the macro's SINK).  T1G: no Dragon sink.  CORE_v4: true     -- sink labs make only the sink unit (a Dragon); the macro controller's SINK / SINK_UNIT must match
     DECOY_FROM_SPINE = false,  -- user 2026-11-04: decoys come only from the sink's own decoy labs (metal_sink SINK_DECOY_LABS, lab_rules "decoy-lab")
     AIR_AA_GATE = { MIN = 2000, RATIO = 1.0, STATIC_W = 0.25 },   -- user 2026-10-29 (BM_akumar6 game: 24% of metal into Shurikens / Wasps that died to flak + Hawks): none while the enemy AA is large
