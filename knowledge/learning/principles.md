@@ -32,19 +32,75 @@ Scope so far: Full Metal Plate, 1v1, Cortex, T1 into early T2.
   (t1g_48g 8:08).
 - **While raiding eco: spread into a line, kill cons first, eco second -- but kill a small responding army first.**  *user* (t1g_48f 8:30).
 - **Leave one or two units behind on undefended cons while the group moves on.**  *user* (t1g_48f 8:20).
+- **Trading well is a means; position and using the lead decide the game.**  The Brute group traded 1.4-1.6 in both a won and a lost game;
+  in the loss it never took the middle (stood at 0.23-0.35 of the way while 130-200 strong) and never fought the enemy army that grew in front
+  of it (172 -> 323 units in 2 min); in the win it held the middle but took ~4 min to turn a 5:1 lead into an attack on buildings.  *user* +
+  *observed* (`studies/2026-12-16_brute_use_win_loss.md`).
+- **Attack a held position by going around: open more fronts.**  The enemy has a finite army; force it to split over as many places as possible,
+  so any over-investment in one place can be punished somewhere else.  With a 2-3x army lead, keep ~1.5x in front of where they hold and send
+  the rest to attack somewhere else -- either they pull units off the first front, or the new front meets no real opposition.  Past ~2x local
+  lead, more units on the same front add nothing: send reinforcements to open more combat width instead.  *user* (2026-12-16).  (This is
+  what flank raids are for; the bot's raiding is a separate study.)  *observed* in the bot 2026-12-16: a second front sent straight at its target walked into the main
+  fight (one front in practice); with go-around waypoints two flank fronts hit the enemy eco (income 876 -> 489 m/s) and the game ended in a
+  commander kill (`studies/2026-12-16_brute_use_win_loss.md`).
+- **Push as far forward as the enemy lets you -- never "hold, then advance".**  A front does not stop to hold and then move: it advances and
+  takes as much ground as the enemy allows, all the time.  Holding is slow, and you almost never want to be slow.  *user* (2026-12-16).
+- **A standoff is not neutral: it favours the better eco.**  When the enemy holds and out-grows us, waiting loses; take the field or go
+  elsewhere.  *observed* (same study; t1g 144937 lost after the enemy's army went 172 -> 577 units).
+
+- **Time to value: spend where it pays off soonest.**  An army unit is worth something only once it threatens the enemy.  With a long rush
+  distance a slow unit walks 90+ s before it does anything; that metal is better in eco, tech or fast units that can force a response.
+  Close spawns (and a forward spine) shorten the walk, so slow units are fine there.  *user* (2026-12-16, corner game 6b: "the pounders got
+  no value ... the army too very 'afk' since it was pounders and could not force a response").  Fix ideas (later): eco harder / air on long
+  rush distances; proxy build power closer (user: not now).
+  *measured* (`ttv_log.lua`, game 6b corners vs fronts game 2 close): our army's value-weighted median time to first shot 97 s vs 58 s;
+  Brutes / Incisors killed 1.0x their value vs 2.4-3.3x; Pounders waited a median 182 s vs 87 s to fire.
+- **Value is more than kills.**  A threat the enemy must answer costs them units, time and attention; once their defence cannot keep up,
+  every new threat is nearly free.  *user*; *measured* (fronts game 2, from the enemy's own logs: uncovered threats 5-10 -> 35-57 a minute from
+  13 min, while their income halved).  `concepts.md` value channels.
+- **Defend with fast units; the slow main group defends only when it must.**  Incisors chase raids anyway and have local air support;
+  Brutes sent to defend over-chase and leave the fight.  *user* (game 6b).
+- **Rez bots stay with the group that is looking for a fight** -- left behind they raise nothing.  *user* (game 6b).
+- **Spawn toward the middle of the map** to cut the worst-case rush distance.  *user*.
 
 ## Fighting
 
-- **Lines out-shoot blobs** -- an instance of *combat width* (`concepts.md`).  In real-engine fights of ~50-100 Incisors a side, a blob fires ~0.55 of the time it has an enemy in range, a 1-deep
-  line at 0.95x range ~0.69, and the line won 18 of 18 fights against an equal blob, keeping 29-52% of its value.  The blob's loss is mostly "no
-  target" -- the units behind cannot shoot through their own.  *measured* (combat arena, 2026-12-16).  In small fights (12-33 units) every
-  control style fired ~0.62-0.70: the formation matters once the group is large.
+- **The side with more guns bearing on the contact front wins** -- *combat width* (`concepts.md`).  Arena, ~40 a side, equal value
+  (`studies/2026-12-16_combat_width.md`): spaced lines 2-3 deep beat an equal blob in every fight for Incisors (kept 0.62) and Brutes (0.61-0.63);
+  blob vs blob is even.  For Incisors the win is width, not kiting: lines that held still won too.  *measured*.  (Earlier numbers here -- "blob
+  fires ~0.55, line ~0.69", "50-100 a side" -- came from a referee bug and a misreading; replaced 2026-12-16.)
+- **How deep a front can usefully be depends on the weapon.**  Incisor (range 230, straight beam): ~2-3 rows fire; rows 2-3 are in range but
+  have no clear shot, rows 4+ are out of reach.  Brute (350, cannon): fires over friends (blob "no target" 0.00, duty 0.88) -- the cap is reach,
+  ~3 rows.  Artillery (710): all 6 rows fire alike.  The user's "max 4 deep" for Brutes is close; the arena says 3.  *measured* + *user*.
+- **A front wider than the enemy's is wasted.**  A 1-deep Incisor line 2 km wide had a third of its units in range and kept 0.42 against
+  0.62 at 2-3 deep.  *measured*.
+- **A narrow deep block loses to an enemy that can fire over itself.**  A held 6-deep Brute block lost all three fights to a Brute blob (its
+  back rows could not reach; the blob wrapped its front and fired 2.3x as often); the same block of Incisors won, because an Incisor blob blocks
+  itself.  What the enemy's weapons can do decides whether your shape works.  *measured*.
+- **Spacing lowers the damage each enemy shot does.**  Spaced lines took 0.4-0.6x the damage per enemy shot a blob took (splash and misses land
+  on a neighbour in a pile); a dense block of the same shape did about as badly as the blob.  *measured*.
+- **A line has a facing.**  Caught side-on (the enemy line meets its end) and left there, an Incisor line lost every fight, keeping nothing
+  against 0.44; turning to face after contact brought it back to about even.  *user* (the risk) + *measured*
+  (`studies/2026-12-16_facing_concave_exposure.md`).
+- **A concave helps a little.**  Against a blob it put more of ours in range (0.70 vs 0.52) but not fewer of theirs; kept 0.67-0.71 at 90 deg
+  vs 0.62 straight.  Against an advancing line it helped a held line (8/8 wins vs 3/8) and made no difference to a moving one.  Facing the enemy
+  and not piling up matter much more.  *user* (the idea) + *measured*.
+- **Some weapons shoot their own side in a pile.**  An Incisor blob killing a target that never fires back did 0.55-0.79 damage to itself per
+  enemy hp killed and lost 5-25 of 38 units (spaced lines 0.01-0.03; Brutes 0) -- with or without focus fire, and with the raid-style
+  move-through control.  Beam weapons must be spread.  *measured* (arena); whether the bot's raid groups suffer this in games is open.
+- **Spread units make the enemy miss.**  Shells landed per enemy shot against Brutes: blob 0.415, spaced held line 0.337, moving line 0.245;
+  against artillery: blob 0.048, moving thin line 0.011.  A miss in a pile lands on a neighbour.  Splash is a smaller effect (a Brute shell hits
+  1.59 units in a blob, 1.25-1.42 in a line).  *measured*.
+- **Artillery: moving dodges shells but stops its own fire.**  Moving artillery lines took 3-9 damage per enemy shell (blob 13) but fired 0.25-0.40
+  of the time (standing 0.66).  A thin line that only slides, or a spaced held block, won; deep moving lines lost.  Moving also made Brute shells miss more (0.245 landed per enemy shot vs 0.337 held; first read of 2026-12-16 said
+  it did not -- that measure was too coarse).  *measured*.
 - **Target switching costs shots.**  Re-picking a random target every 0.5 s fired 0.52-0.62 vs 0.79 for a steady focus.  *measured* (arena).
 - **The user's units fire 0.48-0.77 in a contest; the bot's 0.12-0.57.**  *measured* (tracker `fire_duty` on the user's Mariposa game and the
   bot's games).
 - **A fight goes in bursts.**  Fight with every gun in range, pull back a little for a few seconds (resurrected units join), fight again; push on
   once 2x the local enemy; stop pushing when critical mass is lost.  *user*.
-- **Brutes get stuck on each other and on wrecks in big groups: keep lines at most ~4 deep.**  *user*.
+- **Brutes get stuck on each other and on wrecks in big groups: keep lines at most ~4 deep.**  *user*; the arena's firing depth for Brutes is
+  ~3 (above; the sticking itself is not tested yet).
 - **D-gun: approach a commander on two arcs, few units on any line from it, from all sides at once (flanking damage).**  *user*; *idea* (the bot's
   pincer is untested against a real D-gun).
 

@@ -3339,7 +3339,10 @@ local function UpdateAttackBody(frame, g, list)
             -- the gather needs to be responsive not just units go here blindly"): armed enemy ground units seen in the last 3 s within ENGAGE_R of
             -- the holding group, worth at most 1 / RATIO of its core (the 2x local rule), are attacked -- the core MOVEs onto their centre and
             -- focus-fires -- instead of standing on the ring; the hold point stays.
-            local ex, ez = H and H.ENGAGE_R and ESC.WeakFoe(frame, cx, cz, H.ENGAGE_R, fightV / (T.RATIO or 2))
+            -- (2026-12-16 fix: was `H and H.ENGAGE_R and ESC.WeakFoe(...)` -- `a and f()` keeps one return value, so ez was nil and the MOVE
+            -- errored at Dist / the claim (click_army.lua:563 / 1340, every game): the engage-a-weak-foe rule never ran)
+            local ex, ez
+            if H and H.ENGAGE_R then ex, ez = ESC.WeakFoe(frame, cx, cz, H.ENGAGE_R, fightV / (T.RATIO or 2)) end
             -- INTERCEPT (2026-12-16, tracking_log #24, user: "they should really be going out to intercept raids as the come in"): no weak enemy
             -- near the hold -- the nearest enemy raid on OUR half of the map worth at most 1 / INTERCEPT x the core is gone after
             if not ex and H and H.INTERCEPT then

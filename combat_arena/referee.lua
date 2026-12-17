@@ -53,7 +53,7 @@ local CMD_SET_TARGET = 34923
 -- (CONTROL MODES, see ModeOrders: declared here because AssignBehaviours reads it)
 local STICKY_K = { sticky2 = 2, sticky6 = 6, sticky_nocap = 1e9, sticky_near = 6 }
 local MODES = { move_through = true, move_stop = true, ring_hold = true, move_far_st = true, fight_st = true,
-                fight_switch = true, fight_nofocus = true, spread_line = true, sticky2 = true, sticky6 = true, sticky_nocap = true,
+                fight_switch = true, fight_nofocus = true, spread_line = true, holdfire = true, dyn_concave = true, sticky2 = true, sticky6 = true, sticky_nocap = true,
                 sticky_near = true }
 local POWER = { corafus = 4, coruwadves = 1 }
 local power = {}              -- [uid] = true
@@ -153,6 +153,7 @@ local function Info(defID)
             if dps > bestDps then
                 bestDps = dps
                 s.aoe, s.vel, s.acc, s.wtype = wd.damageAreaOfEffect or 0, wd.projectilespeed or 0, wd.accuracy or 0, wd.type or ""
+                s.shot = dg
             end
         end
     end
@@ -353,6 +354,17 @@ local function SideSummary(c, side, final)
     out.fire_n, out.fire_hit = fd and fd.n or 0, fd and fd.hit or 0
     out.fire_duty = (fd and fd.n > 0) and fd.hit / fd.n or 0
     out.fire_notgt, out.fire_blocked, out.fire_aim = fd and fd.notgt or 0, fd and fd.blocked or 0, fd and fd.aim or 0
+    out.fire_all = fd and fd.all or 0
+    out.line_orders = c.orders and c.orders[side] or 0
+    if c.dynStat and c.dynStat[side] then out.dyn = c.dynStat[side] end
+    out.mv, out.rev, out.path = fd and fd.mv or 0, fd and fd.rev or 0, fd and fd.path or 0
+    local S = c.shotStat and c.shotStat[side]
+    if S then out.hits_taken, out.full_taken, out.splash_dmg_taken, out.raw_taken, out.eff_taken = S.hits, S.full, S.splash_dmg, S.raw, S.eff end
+    out.active = (fd and fd.all > 0) and fd.hit / fd.all or 0
+    if fd and next(fd.rows) then
+        out.fire_rows = {}
+        for k, rw in pairs(fd.rows) do out.fire_rows[tostring(k)] = { all = rw.all, inr = rw.inr, hit = rw.hit } end
+    end
     for _, r in ipairs(c.units[side]) do
         local s = r.s
         local alive = Spring.GetUnitDefID(r.uid) ~= nil and not Spring.GetUnitIsDead(r.uid)
@@ -686,17 +698,41 @@ end
 -- (or air) range is a sample, "firing" when its first weapon is reloading (reloadFrame after now).  Per side: c.fire[side] = { n, hit }.
 local FIRE_EVERY = 15
 local function SampleFire(c, f, list, side)
-    c.fire = c.fire or { a = { n = 0, hit = 0, notgt = 0, blocked = 0, aim = 0 }, b = { n = 0, hit = 0, notgt = 0, blocked = 0, aim = 0 } }
+    c.fire = c.fire or { a = { n = 0, hit = 0, notgt = 0, blocked = 0, aim = 0, all = 0, rows = {} },
+                         b = { n = 0, hit = 0, notgt = 0, blocked = 0, aim = 0, all = 0, rows = {} } }
     local fd = c.fire[side]
     for _, r in ipairs(list) do
         local s = r.s
         if s.armed and not s.static then
+            -- (2026-12-16, combat width study) every armed unit is a sample for the ACTIVE share (firing / all), in range or not; per row when a
+            -- line mode set r.row (1 = front)
+            fd.all = fd.all + 1
+            -- (2026-12-16, user: "re-issuing MOVE every 0.5 s ... the unit will constantly be moving in spot and changing directions") motion:
+            -- a step = the move since the last sample (0.5 s); moving if > 4 elmos; a reversal = a moving step turned > 90 deg from the last one
+            local ux_, _, uz_ = Spring.GetUnitPosition(r.uid)
+            if ux_ then
+                if r.mpx then
+                    local sx, sz = ux_ - r.mpx, uz_ - r.mpz
+                    local st = sqrt(sx * sx + sz * sz)
+                    fd.path = (fd.path or 0) + st
+                    if st > 4 then
+                        fd.mv = (fd.mv or 0) + 1
+                        if r.msx and (sx * r.msx + sz * r.msz) < 0 then fd.rev = (fd.rev or 0) + 1 end
+                        r.msx, r.msz = sx, sz
+                    end
+                else r.m0x, r.m0z = ux_, uz_ end
+                r.mpx, r.mpz = ux_, uz_
+            end
+            local rw = r.row and fd.rows[r.row]
+            if r.row and not rw then rw = { all = 0, inr = 0, hit = 0 }; fd.rows[r.row] = rw end
+            if rw then rw.all = rw.all + 1 end
             local rng = max(s.range_g or 0, s.range_a or 0)
             local e = rng > 0 and Spring.GetUnitNearestEnemy(r.uid, rng, false)
             if e then
                 fd.n = fd.n + 1
+                if rw then rw.inr = rw.inr + 1 end
                 local rf = Spring.GetUnitWeaponState(r.uid, 1, "reloadFrame")
-                if rf and rf > f then fd.hit = fd.hit + 1
+                if rf and rf > f then fd.hit = fd.hit + 1; if rw then rw.hit = rw.hit + 1 end
                 else
                     -- why not: no target picked / the line of fire is blocked (friends, ground) / it has a clear shot and is aiming (turret turn)
                     local okT, tt, _, tgt = pcall(Spring.GetUnitWeaponTarget, r.uid, 1)
@@ -721,14 +757,348 @@ end
 --   move_far_st   move_through, but each unit's SET_TARGET is the FARTHEST foe (a set target out of reach: does it still shoot the near ones?)
 --   fight_st      FIGHT at the foe centre + focus fire (level 2's FIGHT, no kite)
 local MODE_EVERY = 15
+-- RESERVE (2026-12-16, dynamic concave study): cfg.reserve = share of the side held back (900 behind, facing away from the foe) until
+-- cfg.reserve_s (default 8) seconds after first contact -- reinforcements arriving mid-fight.  Returns the units the mode should drive.
+local function ApplyReserve(c, f, mine, foes, cfg)
+    if not cfg.reserve or #mine == 0 then return mine end
+    c.res = c.res or {}
+    local R = c.res[cfg]
+    if not R or R.t0 ~= c.t0 then
+        R = { t0 = c.t0, set = {}, released = false }
+        c.res[cfg] = R
+        local k = math.floor(#mine * cfg.reserve)
+        local mx, mz = Centroid(mine, function(r) return not r.s.static end)
+        local fx, fz = Centroid(foes, function() return true end)
+        if mx and fx then
+            local dx, dz = mx - fx, mz - fz
+            local d = max(1, sqrt(dx * dx + dz * dz))
+            for i = #mine - k + 1, #mine do
+                local r = mine[i]
+                R.set[r.uid] = true
+                local tx, tz = Clamp(c, mx + dx / d * 900 + (i % 6) * 40, mz + dz / d * 900 + math.floor(i / 6) * 40)
+                Spring.GiveOrderToUnit(r.uid, CMD.MOVE, { tx, Gy(tx, tz), tz }, {})
+            end
+        end
+    end
+    if R.released then return mine end
+    local out = {}
+    for _, r in ipairs(mine) do
+        if not R.set[r.uid] then
+            out[#out + 1] = r
+            if not R.contactF then
+                local s = r.s
+                if Spring.GetUnitNearestEnemy(r.uid, s.range_g > 0 and s.range_g or s.range, false) then R.contactF = f end
+            end
+        end
+    end
+    if R.contactF and f - R.contactF >= (cfg.reserve_s or 8) * 30 then R.released = true; return mine end
+    return out
+end
+
+-- DYNAMIC CONCAVE (2026-12-16, user: "good dynamic concave logic, parts of the line that can move forward do, parts that can't kite back a
+-- little bit, and in a real game would get the reinforcing units ... kite back into a better formation if it drops and re-engage with a good
+-- angle.  Just try to apply things learned").  Every MODE_EVERY frames:
+--   frame: v = from the foe centre toward us (smoothed), p = across.  The foe's FRONT: per lateral strip (BIN), the foe unit nearest us.
+--   shape: row 0 follows that front at a standoff; beyond the foe's ends the row wraps round each end on an arc (the horns, up to cfg.horn
+--     deg, default 120).  Never wider than the foe's front + horns (combat width cap 3); fewer units -> the middle part only.
+--   depth: cfg.depth (2) rows; more (up to cfg.max_depth, 3) only when the hull is full.  Standoff: the back row just in reach of the foe's
+--     front (range - (depth-1) x gap - 20, at least 0.5 x range).  Spacing cfg.gap.  No stagger (no gain measured).
+--   segments (cfg.seg slots wide, default 5): our hp vs the foe hp near the segment; >= cfg.push (1.6) -> step in 0.25 x range, <= cfg.kite
+--     (0.7) -> step back to just outside the foe's reach; the standoff moves at most 30 a tick, so segments slide.
+--   slots: members are matched to slots in lateral order (no crossing); late units (reinforcements, cfg.reserve) take the back-row slots of the
+--     weakest segments first.  MOVE only when the slot moved > cfg.deadband (25) from the last order.
+--   reform: our in-range share < 0.3 while theirs > 0.5, or the mean slot error > 3 gaps, for 2 s -> the whole formation stands off out of the
+--     foe's reach and re-forms facing them, at most 5 s (the user's rule), 10 s apart; then engage again.
+-- v2 (2026-12-16, user: "How much counts as nearby ... I saw 6+ brutes running from one, you want to dive as soon as it will be favorable"):
+--   strength = sum hp x sum dps (Lanchester) everywhere; a segment's odds count OUR units in the same radius as theirs (v1 counted only the
+--   segment's own slots); the whole fight >= cfg.dive (3; 2 was too early) x -> "dive": every slot at cfg.dive_at (0.4) x range, out again below 1.5 x;
+--   reform only when their in-range strength > 1.5 x ours AND we are not ahead overall (v1 used in-range SHARES: one enemy left = 100%);
+--   defaults after the arena sweeps (2026-12-16, directional only): dive 3, segment push off (99), segment kite below 1.3 -- in an even fight
+--   giving ground beat pressing in (Brutes 0.83 vs 0.62); vs a foe that HOLDS every setting stalled (open).
+--   stat.retreat_ahead counts segment kites / reforms while ahead overall (>= 1.2 x).  cfg.autogap = k: spacing from the foe's median splash.
+local function DynConcave(c, f, mine, foes, cfg)
+    local side = mine[1] and unitSide[mine[1].uid]
+    if not side then return end
+    c.dyn = c.dyn or {}
+    local D = c.dyn[side]
+    if not D or D.t0 ~= c.t0 then
+        D = { t0 = c.t0, phase = "engage", segM = {}, stat = { ticks = 0, push = 0, kite = 0, regroups = 0, reform_ticks = 0, joiners = 0,
+                                                             dive_ticks = 0, dives = 0, retreat_ahead = 0 } }
+        c.dyn[side] = D
+        c.dynStat = c.dynStat or {}
+        c.dynStat[side] = D.stat
+    end
+    local U, E = {}, {}
+    local mx, mz, fx, fz = 0, 0, 0, 0
+    for _, r in ipairs(mine) do
+        if r.s.armed and not r.s.static then
+            local x, _, z = Spring.GetUnitPosition(r.uid)
+            if x then U[#U + 1] = { r = r, x = x, z = z, hp = Spring.GetUnitHealth(r.uid) or 0, dps = r.s.dps_g or 0 }; mx, mz = mx + x, mz + z end
+        end
+    end
+    local erng = 0
+    for _, e in ipairs(foes) do
+        local x, _, z = Spring.GetUnitPosition(e.uid)
+        if x then
+            E[#E + 1] = { r = e, x = x, z = z, hp = Spring.GetUnitHealth(e.uid) or 0, dps = e.s.dps_g or 0 }; fx, fz = fx + x, fz + z
+            erng = max(erng, e.s.range_g or 0)
+        end
+    end
+    if #U == 0 or #E == 0 then return end
+    mx, mz, fx, fz = mx / #U, mz / #U, fx / #E, fz / #E
+    local s0 = U[1].r.s
+    local rng = s0.range_g > 0 and s0.range_g or s0.range
+    local gap = cfg.gap or 55
+    if cfg.autogap then
+        -- (user 2026-12-16: "check the majority weapon type of the enemy ... smaller spacing vs little to no aoe, larger vs aoe") spacing from
+        -- the foe's MEDIAN splash radius: 2 x our radius + autogap x splash, at least 12 clear
+        local ao = {}
+        for _, e in ipairs(E) do ao[#ao + 1] = e.r.s.aoe or 0 end
+        table.sort(ao)
+        local med = ao[math.floor((#ao + 1) / 2)] or 0
+        local r2 = 2 * (s0.radius or 20)
+        gap = max(r2 + 12, r2 + cfg.autogap * med)
+    end
+    D.stat.gap = gap
+    D.stat.ticks = D.stat.ticks + 1
+    -- frame (smoothed so the formation does not spin)
+    local vx, vz = mx - fx, mz - fz
+    local vd = max(1, sqrt(vx * vx + vz * vz))
+    vx, vz = vx / vd, vz / vd
+    if D.vx then
+        vx, vz = 0.7 * D.vx + 0.3 * vx, 0.7 * D.vz + 0.3 * vz
+        vd = max(1e-6, sqrt(vx * vx + vz * vz)); vx, vz = vx / vd, vz / vd
+    end
+    D.vx, D.vz = vx, vz
+    local px, pz = -vz, vx
+    -- the foe's front profile
+    local BIN = max(gap, 60)
+    local front, Lmin, Lmax = {}, 1e9, -1e9
+    for _, e in ipairs(E) do
+        local a, l = (e.x - fx) * vx + (e.z - fz) * vz, (e.x - fx) * px + (e.z - fz) * pz
+        e.a, e.l = a, l
+        local k = math.floor(l / BIN)
+        if not front[k] or a > front[k] then front[k] = a end
+        Lmin, Lmax = min(Lmin, l), max(Lmax, l)
+    end
+    local function FrontAt(l)
+        local k = math.floor(l / BIN)
+        local best
+        for j = k - 1, k + 1 do if front[j] and (not best or front[j] > best) then best = front[j] end end
+        if best then return best end
+        local near, nd
+        for j, a in pairs(front) do local d = math.abs(j - k); if not nd or d < nd then near, nd = a, d end end
+        return near or 0
+    end
+    -- slots: count, depth
+    local depth, maxDepth = cfg.depth or 2, cfg.max_depth or 3
+    local stand0 = cfg.at and cfg.at * rng or max(0.5 * rng, rng - (depth - 1) * gap - 20)
+    local nMid = max(1, math.floor((Lmax - Lmin) / gap) + 1)
+    local hornMax = (cfg.horn or 120) * math.pi / 180
+    local hornSlots = math.floor(hornMax * stand0 / gap)
+    local nPer = math.ceil(#U / depth)
+    if nPer > nMid + 2 * hornSlots and depth < maxDepth then
+        depth = min(maxDepth, math.ceil(#U / (nMid + 2 * hornSlots)))
+        stand0 = cfg.at and cfg.at * rng or max(0.5 * rng, rng - (depth - 1) * gap - 20)
+        hornSlots = math.floor(hornMax * stand0 / gap)
+        nPer = math.ceil(#U / depth)
+    end
+    -- the curvilinear positions t of row-0 slots: horns at both ends, the middle in between (or a central part of the middle)
+    local ts = {}
+    local mid = (Lmin + Lmax) / 2
+    if nPer <= nMid then
+        for j = 1, nPer do ts[j] = { kind = "m", l = mid + (j - (nPer + 1) / 2) * gap } end
+    else
+        local h = nPer - nMid
+        local hl, hr = math.floor(h / 2), h - math.floor(h / 2)
+        for j = hl, 1, -1 do ts[#ts + 1] = { kind = "L", th = j * gap / stand0 } end
+        for j = 1, nMid do ts[#ts + 1] = { kind = "m", l = Lmin + (j - 1) * gap + ((Lmax - Lmin) - (nMid - 1) * gap) / 2 } end
+        for j = 1, hr do ts[#ts + 1] = { kind = "R", th = j * gap / stand0 } end
+    end
+    local segW = cfg.seg or 5
+    local nSeg = math.ceil(#ts / segW)
+    -- the whole fight's odds (Lanchester: sum hp x sum dps), and the dive: close in when >= cfg.dive (2) x, out again below 1.5 x
+    local function Str(list) local h, d = 0, 0; for _, q in ipairs(list) do h, d = h + q.hp, d + q.dps end; return h * d end
+    local G = Str(U) / max(1, Str(E))
+    D.G = G
+    if cfg.debug and D.stat.ticks % 20 == 1 then Say("DYNDBG %s G=%.2f U=%d E=%d strU=%.3g strE=%.3g u1dps=%s e1dps=%s e1hp=%s", side, G, #U, #E, Str(U), Str(E), tostring(U[1].dps), tostring(E[1].dps), tostring(E[1].hp)) end
+    -- cfg.dive default 3 (2026-12-16 arena: 2 was too early -- Brutes 0.56 vs 0.64-0.66 at 3 / off)
+    if D.phase == "engage" and G >= (cfg.dive or 3) then D.phase = "dive"; D.stat.dives = D.stat.dives + 1
+    elseif D.phase == "dive" and G < 1.5 then D.phase = "engage" end
+    local diving = D.phase == "dive"
+    if diving then D.stat.dive_ticks = D.stat.dive_ticks + 1 end
+    local reform = D.phase == "reform"
+    local reformStand = max(erng, rng) + 120
+    local frontL, frontR = FrontAt(Lmin), FrontAt(Lmax)
+    local function SlotPos(t, row, seg)
+        local st = (reform and reformStand or (diving and (cfg.dive_at or 0.4) * rng) or (stand0 + (D.segM[seg] or 0))) + row * gap
+        if t.kind == "m" then
+            local a = FrontAt(t.l)
+            return fx + px * t.l + vx * (a + st), fz + pz * t.l + vz * (a + st)
+        end
+        local sgn, l0, a0 = (t.kind == "R") and 1 or -1, (t.kind == "R") and Lmax or Lmin, (t.kind == "R") and frontR or frontL
+        local ex, ez = fx + px * l0 + vx * a0, fz + pz * l0 + vz * a0
+        local th = t.th * stand0 / max(1, st)        -- keep the arc spacing ~gap on outer rows
+        local ct, sn = math.cos(th), math.sin(th)
+        return ex + st * (vx * ct + sgn * px * sn), ez + st * (vz * ct + sgn * pz * sn)
+    end
+    -- segment strength (our hp on its slots vs foe hp near its centre) -> the standoff modifier
+    local slots = {}
+    for row = 0, depth - 1 do
+        for j, t in ipairs(ts) do
+            local seg = math.ceil(j / segW)
+            local x, z = SlotPos(t, row, seg)
+            x, z = Clamp(c, x, z)
+            slots[#slots + 1] = { x = x, z = z, row = row, j = j, seg = seg }
+        end
+    end
+    -- members vs joiners
+    local members, joiners = {}, {}
+    local anyMember = false
+    for _, u in ipairs(U) do if u.r.dcMember then anyMember = true; break end end
+    for _, u in ipairs(U) do
+        u.t = (u.x - fx) * px + (u.z - fz) * pz
+        if u.r.dcMember or not anyMember then u.r.dcMember = true; members[#members + 1] = u else joiners[#joiners + 1] = u end
+    end
+    -- weakest segments first for the joiners: rank by last tick's ratio
+    local segRank = {}
+    for g = 1, nSeg do segRank[g] = g end
+    table.sort(segRank, function(p, q) return (D.segR and D.segR[p] or 1) < (D.segR and D.segR[q] or 1) end)
+    local taken = {}
+    local nJ = min(#joiners, #slots)
+    if nJ > 0 then
+        local pickJ = {}
+        for _, g in ipairs(segRank) do
+            for row = depth - 1, 0, -1 do
+                for i, sl in ipairs(slots) do
+                    if #pickJ < nJ and sl.seg == g and sl.row == row and not taken[i] then taken[i] = true; pickJ[#pickJ + 1] = i end
+                end
+            end
+            if #pickJ >= nJ then break end
+        end
+        for _, ju in ipairs(joiners) do
+            local best, bd
+            for _, i in ipairs(pickJ) do
+                local sl = slots[i]
+                if not sl.u then local d2 = (sl.x - ju.x) ^ 2 + (sl.z - ju.z) ^ 2; if not bd or d2 < bd then best, bd = sl, d2 end end
+            end
+            if best then best.u = ju end
+        end
+    end
+    -- members: lateral order onto the remaining slots, by column (front row to the member nearest the foe)
+    table.sort(members, function(p, q) return p.t < q.t end)
+    local cols = {}
+    for i, sl in ipairs(slots) do
+        if not taken[i] then cols[sl.j] = cols[sl.j] or {}; local cl = cols[sl.j]; cl[#cl + 1] = sl end
+    end
+    local order = {}
+    for j = 1, #ts do if cols[j] then table.sort(cols[j], function(p, q) return p.row < q.row end); order[#order + 1] = cols[j] end end
+    local mi = 1
+    for _, cl in ipairs(order) do
+        local grp = {}
+        for _ = 1, #cl do if members[mi] then grp[#grp + 1] = members[mi]; mi = mi + 1 end end
+        table.sort(grp, function(p, q) return ((p.x - fx) * vx + (p.z - fz) * vz) < ((q.x - fx) * vx + (q.z - fz) * vz) end)
+        for k, u in ipairs(grp) do cl[k].u = u end
+    end
+    -- segment ratios for the next tick, in-range shares, slot error
+    local segOurs, segC = {}, {}
+    local err, nErr = 0, 0
+    for _, sl in ipairs(slots) do
+        if sl.u then
+            segOurs[sl.seg] = (segOurs[sl.seg] or 0) + sl.u.hp
+            local d = sqrt((sl.x - sl.u.x) ^ 2 + (sl.z - sl.u.z) ^ 2)
+            err, nErr = err + d, nErr + 1
+            if not sl.u.r.dcMember and d < 2 * gap then sl.u.r.dcJoined = true end   -- a joiner that reached its slot
+        end
+        if sl.row == 0 then local cc = segC[sl.seg] or { x = 0, z = 0, n = 0 }; cc.x, cc.z, cc.n = cc.x + sl.x, cc.z + sl.z, cc.n + 1; segC[sl.seg] = cc end
+    end
+    D.segR = {}
+    local reach = rng * 1.3 + segW * gap / 2
+    for g = 1, nSeg do
+        local cc = segC[g]
+        if cc and cc.n > 0 then
+            local cx, cz = cc.x / cc.n, cc.z / cc.n
+            local eh, ed, oh, od = 0, 0, 0, 0
+            for _, e in ipairs(E) do if (e.x - cx) ^ 2 + (e.z - cz) ^ 2 <= reach * reach then eh, ed = eh + e.hp, ed + e.dps end end
+            for _, u in ipairs(U) do if (u.x - cx) ^ 2 + (u.z - cz) ^ 2 <= reach * reach then oh, od = oh + u.hp, od + u.dps end end
+            local th_ = eh * ed
+            local ratio = (oh * od) / max(1, th_)
+            D.segR[g] = ratio
+            local want = 0
+            if diving then want = 0      -- the dive sets every slot; segment push / kite would be ignored (and was counted as a retreat)
+            elseif th_ > 0 and ratio >= (cfg.push or 99) then want = -0.25 * rng; D.stat.push = D.stat.push + 1
+            elseif th_ > 0 and ratio <= (cfg.kite or 1.3) then
+                want = max(0, erng + 30 - stand0); D.stat.kite = D.stat.kite + 1
+                if G >= 1.2 then D.stat.retreat_ahead = D.stat.retreat_ahead + 1 end
+            end
+            local m = D.segM[g] or 0
+            D.segM[g] = m + max(-30, min(30, want - m))
+        end
+    end
+    local uIn, eIn = {}, {}
+    for _, u in ipairs(U) do if Spring.GetUnitNearestEnemy(u.r.uid, rng, false) then uIn[#uIn + 1] = u end end
+    for _, e in ipairs(E) do
+        local er = e.r.s.range_g or 0
+        if er > 0 and Spring.GetUnitNearestEnemy(e.r.uid, er, false) then eIn[#eIn + 1] = e end
+    end
+    local ourIn = #uIn / #U
+    local outgunned = Str(eIn) > 1.5 * Str(uIn)
+    local meanErr = nErr > 0 and err / nErr or 0
+    -- reform
+    if D.phase == "engage" then
+        -- out-gunned where the guns are (their in-range strength > 1.5 x ours), or the shape broken -- and never while ahead overall
+        local bad = G < 1.2 and (outgunned or (meanErr > 3 * gap and ourIn > 0))
+        if bad then D.badF = D.badF or f else D.badF = nil end
+        if D.badF and f - D.badF >= 60 and (not D.lastReform or f - D.lastReform >= 300) then
+            D.phase, D.reformF, D.lastReform, D.badF = "reform", f, f, nil
+            D.stat.regroups = D.stat.regroups + 1
+            if G >= 1.2 then D.stat.retreat_ahead = D.stat.retreat_ahead + 1 end
+        end
+    elseif D.phase == "reform" then
+        D.stat.reform_ticks = D.stat.reform_ticks + 1
+        if f - D.reformF >= 150 or (f - D.reformF >= 45 and meanErr < 1.2 * gap) then D.phase = "engage" end
+    end
+    -- orders (deadband) + rows for the fire sampler
+    local db = cfg.deadband or 25
+    for _, sl in ipairs(slots) do
+        local u = sl.u
+        if u then
+            local r = u.r
+            r.row = sl.row + 1
+            if not r.ox or (sl.x - r.ox) ^ 2 + (sl.z - r.oz) ^ 2 > db * db then
+                Spring.GiveOrderToUnit(r.uid, CMD.MOVE, { sl.x, Gy(sl.x, sl.z), sl.z }, {})
+                r.ox, r.oz = sl.x, sl.z
+                c.orders = c.orders or { a = 0, b = 0 }
+                c.orders[side] = c.orders[side] + 1
+            end
+        end
+    end
+    for _, ju in ipairs(joiners) do if ju.r.dcJoined then ju.r.dcMember = true end end
+    D.stat.joiners = max(D.stat.joiners, #joiners)
+end
+
 local function ModeOrders(c, f, mode, mine, foes, cfg)
     cfg = cfg or {}
+    mine = ApplyReserve(c, f, mine, foes, cfg)
+    if mode == "dyn_concave" then DynConcave(c, f, mine, foes, cfg); return end
     local fx, fz = Centroid(foes, function() return true end)
     if not fx then return end
     local mx, mz = Centroid(mine, function(r) return not r.s.static end)
+    local nearX, nearZ
+    if mode == "spread_line" and cfg.near and mx then
+        local bd
+        for _, e in ipairs(foes) do
+            local ex, _, ez = Spring.GetUnitPosition(e.uid)
+            if ex then local d2 = (ex - mx) ^ 2 + (ez - mz) ^ 2; if not bd or d2 < bd then bd, nearX, nearZ = d2, ex, ez end end
+        end
+    end
     for i, r in ipairs(mine) do
         local s = r.s
-        if s.armed and not s.static and (not r.leashF or f - r.leashF > 60) then
+        if mode == "holdfire" and not r.held then
+            -- (exposure study) never shoot, stand: everything this side's foe takes is then the foe's own doing (friendly fire, death blasts)
+            Spring.GiveOrderToUnit(r.uid, CMD.FIRE_STATE, { 0 }, {}); Spring.GiveOrderToUnit(r.uid, CMD.STOP, {}, {}); r.held = true
+        end
+        if mode ~= "holdfire" and s.armed and not s.static and (not r.leashF or f - r.leashF > 60) then
             local x, _, z = Spring.GetUnitPosition(r.uid)
             if x then
                 if mode == "move_through" or mode == "move_far_st" then
@@ -772,18 +1142,64 @@ local function ModeOrders(c, f, mode, mine, foes, cfg)
                     end
                     if #cand > 0 then Spring.GiveOrderToUnit(r.uid, CMD_SET_TARGET, { cand[math.random(#cand)].uid }, {}) end
                 elseif mode == "spread_line" then
-                    -- a line abreast, 3 deep, 70 apart, facing the foe centre, 0.8 x range short of it (no stacking: every gun has a lane)
-                    local dx, dz = fx - (mx or x), fz - (mz or z)
+                    -- rows abreast facing the foe (no stacking: every gun has a lane).  cfg (2026-12-16, combat width study):
+                    --   depth (rows), gap (spacing), at (front row at at x range from the foe point), stagger (odd rows shifted half a gap),
+                    --   fixed (hold where we started: front-row centre on our starting centre; the foe walks in -- no kite),
+                    --   near (the foe point is the foe unit nearest our centre, not the foe centre: an advancing line),
+                    --   turn (degrees, fixed only: rotate the facing -- 90 = the line's long axis points at the foe), react (s: after first
+                    --   contact, pivot to face the foe), concave (degrees: bend each row into an arc of that span, ends toward the foe)
+                    local px, pz = fx, fz
+                    if cfg.near and nearX then px, pz = nearX, nearZ end
+                    local dx, dz = px - (mx or x), pz - (mz or z)
                     local d = max(1, sqrt(dx * dx + dz * dz))
                     local ux, uz = dx / d, dz / d
                     local rng = s.range_g > 0 and s.range_g or s.range
                     local depth, gap, at = cfg.depth or 3, cfg.gap or 70, cfg.at or 0.8
                     local nPer = max(1, math.ceil(#mine / depth))
                     local row, col = math.floor((i - 1) / nPer), (i - 1) % nPer
-                    local off = (col - (nPer - 1) / 2) * gap
-                    local bx, bz = fx - ux * (at * rng + row * gap), fz - uz * (at * rng + row * gap)
-                    local tx, tz = Clamp(c, bx - uz * off, bz + ux * off)
-                    Spring.GiveOrderToUnit(r.uid, CMD.MOVE, { tx, Gy(tx, tz), tz }, {})
+                    r.row = row + 1
+                    local fcx, fcz = px - ux * at * rng, pz - uz * at * rng     -- front-row centre
+                    if cfg.fixed then
+                        c.lineAt = c.lineAt or {}
+                        local A = c.lineAt[cfg]
+                        if not A or A.t0 ~= c.t0 then A = { x = mx or x, z = mz or z, ux = ux, uz = uz, t0 = c.t0 }; c.lineAt[cfg] = A end
+                        if cfg.react and not A.contactF and Spring.GetUnitNearestEnemy(r.uid, rng, false) then A.contactF = f end
+                        fcx, fcz = A.x, A.z
+                        local turned = cfg.turn and not (cfg.react and A.contactF and f - A.contactF >= cfg.react * 30)
+                        if turned then
+                            local t = cfg.turn * math.pi / 180
+                            ux, uz = A.ux * math.cos(t) - A.uz * math.sin(t), A.ux * math.sin(t) + A.uz * math.cos(t)
+                        elseif cfg.turn then
+                            local ex, ez = px - A.x, pz - A.z
+                            local e = max(1, sqrt(ex * ex + ez * ez))
+                            ux, uz = ex / e, ez / e
+                        else
+                            ux, uz = A.ux, A.uz
+                        end
+                    end
+                    local tx, tz
+                    local sh = (cfg.stagger and row % 2 == 1) and gap / 2 or 0
+                    if cfg.concave then
+                        local span = max(0.1, cfg.concave * math.pi / 180)
+                        local rad0 = max(at * rng, max(gap, (nPer - 1) * gap) / span)
+                        local acx, acz = fcx + ux * rad0, fcz + uz * rad0          -- the arc's centre, ahead of the front-row centre
+                        local rr = rad0 + row * gap
+                        local th = ((col - (nPer - 1) / 2) * gap + sh) / rr
+                        local ct, st = math.cos(th), math.sin(th)
+                        tx, tz = acx - rr * (ct * ux - st * uz), acz - rr * (ct * uz + st * ux)
+                    else
+                        local off = (col - (nPer - 1) / 2) * gap + sh
+                        local bx, bz = fcx - ux * row * gap, fcz - uz * row * gap
+                        tx, tz = bx - uz * off, bz + ux * off
+                    end
+                    tx, tz = Clamp(c, tx, tz)
+                    -- deadband (user 2026-12-16): re-order only when the slot moved more than cfg.deadband from the last order
+                    if not cfg.deadband or not r.ox or (tx - r.ox) ^ 2 + (tz - r.oz) ^ 2 > cfg.deadband * cfg.deadband then
+                        Spring.GiveOrderToUnit(r.uid, CMD.MOVE, { tx, Gy(tx, tz), tz }, {})
+                        r.ox, r.oz = tx, tz
+                        c.orders = c.orders or { a = 0, b = 0 }
+                        local sd = unitSide[r.uid]; if sd then c.orders[sd] = c.orders[sd] + 1 end
+                    end
                 end
             end
         end
@@ -887,7 +1303,7 @@ local function Level2(c, f, aliveA, aliveB, hostTick)
         for _, H in pairs(hs) do H.host:Update(f, H.ctx, true) end
     end
     if f % FOCUS_EVERY == 0 then
-        local noF = { move_far_st = true, fight_switch = true, fight_nofocus = true, sticky2 = true, sticky6 = true, sticky_nocap = true, sticky_near = true }
+        local noF = { holdfire = true, move_far_st = true, fight_switch = true, fight_nofocus = true, sticky2 = true, sticky6 = true, sticky_nocap = true, sticky_near = true }
         if not noF[modeOf.a or ""] then Focus(c, f, aliveA, aliveB) end
         if not noF[modeOf.b or ""] then Focus(c, f, aliveB, aliveA) end
     end
@@ -1037,6 +1453,11 @@ function widget:GameFrame(f)
     if finished then return end
     if f == 10 then
         RemoveUnits(Spring.GetAllUnits() or {})       -- the commanders
+        -- the arena tweakdefs (tweakdefs/arena_t2_aircon.lua): one row so a log shows whether they took
+        for _, n in ipairs({ "armaca", "coraca", "legaca", "leghaca" }) do
+            local d = UnitDefNames[n]
+            if d then Say("tweak check %s buildSpeed=%s buildDistance=%s", n, tostring(d.buildSpeed), tostring(d.buildDistance)) end
+        end
         return
     end
     if f == 12 then
@@ -1078,6 +1499,7 @@ function widget:GameFrame(f)
                 if (c.sc.level or 1) == 2 then AssignBehaviours(c) end
                 if (c.sc.level or 1) == 3 then AssignTool(c) end
                 c.state, c.t0 = "fight", f
+                c.fire, c.lineAt, c.shotStat, c.orders, c.dyn, c.dynStat, c.res = nil, nil, nil, nil, nil, nil, nil   -- per fight (2026-12-16: c.fire was per CELL, so every fight's fire stats included the earlier fights in that cell)
                 if SEAD and c.sc.kind == "sead" then SEAD.Start(c, f) end
                 local aliveA, aliveB = Alive(c, "a"), Alive(c, "b")
                 if (c.sc.level or 1) == 1 and not (c.sead and c.sead.active) then Level1(c, f, aliveA, aliveB) end
@@ -1117,4 +1539,17 @@ function widget:UnitDamaged(uid, defID, team, damage, paralyzer, weaponDefID, pr
     local s = Info(defID)
     local cur = unitDmg[uid] or 0
     unitDmg[uid] = min(s and s.hp or 1e9, cur + (damage or 0))
+    -- (2026-12-16, exposure study) per side HIT.  Widgets get no weapon / projectile / attacker, so a hit is classed by its size: >= half the
+    -- attacker's shell damage (the other side's first unit's best weapon, s.shot -- single-unit sides) = a shell that landed on this unit,
+    -- smaller = splash (or a grazing hit).  Units hit per shell ~ hits / full.  eff = damage that counted (capped at the hp left).
+    local c, vSide = unitCell[uid], unitSide[uid]
+    if c and (damage or 0) > 0 and c.units then
+        local att = c.units[vSide == "a" and "b" or "a"][1]
+        local shot = att and att.s.shot or 0
+        c.shotStat = c.shotStat or {}
+        local S = c.shotStat[vSide]
+        if not S then S = { hits = 0, full = 0, splash_dmg = 0, raw = 0, eff = 0 }; c.shotStat[vSide] = S end
+        S.hits, S.raw, S.eff = S.hits + 1, S.raw + damage, S.eff + min(damage, max(0, (s and s.hp or 1e9) - cur))
+        if shot > 0 and damage >= 0.5 * shot then S.full = S.full + 1 else S.splash_dmg = S.splash_dmg + damage end
+    end
 end

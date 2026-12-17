@@ -130,6 +130,7 @@ def pick(rng, pool, k, share):
 CTL_VARIANTS = [("fight", None), ("range_kite", None), ("group_kite", None)]   # --ctl-a: name or name:key=val,key=val
 CTL_VS = ["corgator", "corraid", "corpyro", "corsala", "correap"]                # --vs
 CTL_REPEAT = 1
+CTL_B = "fight"   # --ctl-b: side b's control (one variant, same syntax as --ctl-a)
 
 # --set sead (combat_arena/sead.lua; knowledge/combat/sead_2026-11-26.md): a block of SEAD_ROWS x SEAD_COLS flak vs Arm T2 air
 # (80% Stilettos / 20% Blizzards by value + 2 T2 air scouts) worth `mult` x the block; control "sead" (the controller) or "fight" (Level 1).
@@ -219,9 +220,10 @@ def scenarios(kind, budgets, levels, seed=1, sample=None, units=None):
     if kind == "ctl":
         # control tests: side a = the first unit of --units under each control variant (CTL_VARIANTS), side b = every --vs unit at plain FIGHT (+ focus fire)
         for (name, cfg), vs, bud, rep in itertools.product(CTL_VARIANTS, CTL_VS, budgets, range(CTL_REPEAT)):
-            ctl = {"a": ({"name": name, "cfg": cfg} if cfg else name), "b": "fight"}
+            ctl = {"a": ({"name": name, "cfg": cfg} if cfg else name), "b": CTL_B}
             add({"kind": "duel", "a": {"budget": bud, "of": [pool[0]]}, "b": {"budget": bud, "of": [vs]}, "ctl": ctl,
-                 "variant": name + (json.dumps(cfg, sort_keys=True) if cfg else "")}, 2)
+                 "variant": name + (json.dumps(cfg, sort_keys=True) if cfg else ""),
+                 "vs_ctl": CTL_B if isinstance(CTL_B, str) else CTL_B["name"] + json.dumps(CTL_B["cfg"], sort_keys=True)}, 2)
     if kind == "sead":
         for flak, mult, ctl, rep in itertools.product(SEAD_FLAK, budgets, SEAD_CTL, range(SEAD_REPEAT)):
             att, block = sead_side(flak, mult)
@@ -381,12 +383,16 @@ def referee_source(scen, cell, gap, fight_s, max_units):
 _setup_lock = threading.Lock()
 
 
+ARENA_TWEAKDEFS = ["tweakdefs/arena_t2_aircon.lua"]   # applied to every arena game (user 2026-12-16: T2 air cons 10k build power / range); --no-arena-tweakdefs
 REPLAY = False   # --replay: save the engine .sdfz (every cell in one demo; rows carry f0 / f1 / cx / cz to find a fight)
 
 
 def run_arena(referee_src, duration, max_speed=100, verbose=True, write_dirs=None):
     """One game with `referee_src` injected (unshimmed).  Returns the engine log text."""
     os.environ["METALBOT_DEATHMODE"] = "neverend"
+    if ARENA_TWEAKDEFS:
+        have = [x.strip() for x in os.environ.get("METALBOT_TWEAKDEFS", "").split(",") if x.strip()]
+        os.environ["METALBOT_TWEAKDEFS"] = ",".join(have + [t for t in ARENA_TWEAKDEFS if t not in have])
     gx, gz = gap_centre()
     os.environ["METALBOT_STARTPOS"] = f"{gx:.0f},{gz - 400:.0f};{gx:.0f},{gz + 400:.0f}"
     holder = {}
@@ -458,6 +464,7 @@ def est_seconds(scen, fight_s, n_cells=None):
 
 
 def main():
+    global ARENA_TWEAKDEFS
     global SEAD_FIGHT_S, SEAD_FLAK, SEAD_CTL, SEAD_REPEAT, SEAD_SPACING
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["run", "list", "spike"])
@@ -487,7 +494,9 @@ def main():
     ap.add_argument("--energy-per-metal", type=float, default=None, help="override the solved energy price (energy per 1 metal)")
     ap.add_argument("--bt-per-metal", type=float, default=None, help="override the solved build-time price (build time per 1 metal)")
     ap.add_argument("--ctl-a", default=None, help="--set ctl: control variants for side a, ';'-separated, e.g. 'fight;range_kite;group_kite:odds=1.2'")
+    ap.add_argument("--ctl-b", default=None, help="--set ctl: side b's control variant (default plain fight), e.g. 'spread_line:depth=2,near=1'")
     ap.add_argument("--vs", default=None, help="--set ctl: comma list of opponents")
+    ap.add_argument("--no-arena-tweakdefs", action="store_true", help=f"leave out the arena's tweakdefs ({', '.join(ARENA_TWEAKDEFS)})")
     ap.add_argument("--replay", action="store_true", help="save the .sdfz (use a small --batch; rows carry f0 / f1 / cx / cz)")
     ap.add_argument("--out", default=None, help=f"default {RESULTS} ({TOOL_RESULTS} for tools / counters)")
     ap.add_argument("--referee", default=None, help="spike: a referee .lua to run as is")
@@ -517,8 +526,12 @@ def main():
         SEAD_SPACING = a.flak_spacing
     global TOOL_REPEAT, REPLAY
     set_meq(meq_mod.Meq.from_args(a))
-    global CTL_VARIANTS, CTL_VS, CTL_REPEAT
+    global CTL_VARIANTS, CTL_VS, CTL_REPEAT, CTL_B
     CTL_REPEAT = max(1, a.repeat)
+    if a.ctl_b:
+        nm, _, kv = a.ctl_b.partition(":")
+        cfg = {k: float(x) for k, x in (p.split("=") for p in kv.split(",") if p)} if kv else None
+        CTL_B = {"name": nm, "cfg": cfg} if cfg else nm
     if a.vs:
         CTL_VS = a.vs.split(",")
     if a.ctl_a:
@@ -529,6 +542,8 @@ def main():
             CTL_VARIANTS.append((nm, cfg))
     print(MEQ.describe())
     REPLAY = a.replay
+    if a.no_arena_tweakdefs:
+        ARENA_TWEAKDEFS = []
     TOOL_REPEAT = max(1, a.repeat)
     if a.tools:
         global TOOL_FILTER
@@ -570,7 +585,7 @@ def main():
             done["fights"] += sum(1 for f in fights if f.get("kind") != "dirty")
             done["dirty"] += sum(1 for f in fights if f.get("kind") == "dirty")
             print(f"batch {bi + 1}/{len(batches)}: {len(fights)} rows of {len(batch)} scenarios")
-            for line in other[-15:]:
+            for line in [x for x in other[:-15] if "tweak check" in x] + other[-15:]:   # the tweakdefs rows always
                 print("   ", line[:220])
 
     pending = list(enumerate(batches))

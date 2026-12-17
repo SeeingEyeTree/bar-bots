@@ -130,7 +130,8 @@ function M.HealPoint(x, z, exclude, noRez)
     end
     if best then return best.x, best.z, "nano" end
 
-    local hx, hz = MM and MM.Home()
+    local hx, hz                                  -- (2026-12-16 fix: was `MM and MM.Home()` -- `a and f()` keeps one value: hz was nil)
+    if MM then hx, hz = MM.Home() end
     return hx, hz, "home"
 end
 

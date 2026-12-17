@@ -24,24 +24,103 @@ The user reviews new concepts: "Sometimes a bad abstraction might be created but
 - **Why it matters.**  Damage output scales with the units that are actually firing, not the units present.  Two equal armies: the one spread over
   a wider saturated front out-shoots the one piled on a narrow one, and the loser's extra units die without contributing.
 - **How it shows.**
-  - Arena, ~50-100 Incisors a side: a blob fires ~0.55 of the time it has an enemy in range, a 1-deep line ~0.69; the line won 18 of 18 fights.
-    The blob's loss is mostly "no target" (`fire_notgt` 0.27-0.36): the back units cannot fire through the front.  In small fights (12-33 units)
-    every formation fired about the same -- a small group does not saturate any front.  (`principles.md`, *Fighting*)
+  - Arena, ~40 a side, equal value (`studies/2026-12-16_combat_width.md`): spaced lines 2-3 deep beat an equal blob in every fight for Incisors
+    and Brutes and kept ~0.6 of their value; blob vs blob is even.  Lines that held still also won (Incisors), so the win is width, not kiting.
   - Real games: the Brute group got stuck on itself in a pile; the bot's fire rate in big fights 0.12-0.57 against the user's 0.48-0.77.
-- **How to measure.**  Fire duty against units per frontage: for a group, frontage = its width across the direction of the enemy; density =
-  units / frontage (and rows deep).  The saturation point is where adding a row stops raising the damage per second.  Arena test: the same units
-  in lines of 1, 2, 3, 4, 6 rows over a fixed frontage, and the same count over wider and narrower frontages; record `fire_duty`, `fire_notgt`
-  and damage dealt.
+- **Three caps on the guns that bear** (measured 2026-12-16; this is the revision):
+  1. *Reach* -- a row fires only if it is within range of the enemy's front: about 1 + (range - front distance) / row spacing rows.  Brute
+     (350): ~3 rows; artillery (710): 6+ rows.
+  2. *Lanes* -- a weapon that cannot fire through friends loses the rows behind even when they are in range.  Incisor (230, beam): rows 2-3
+     in range but mostly "no target"; ~2-3 rows fire.  A Brute blob is never blocked.
+  3. *The enemy's front* -- frontage wider than the enemy's front (plus reach round its ends) reaches nothing: a 1-deep 2 km Incisor line had a
+     third of its units in range and did worse than 2-3 deep.
+  4. *Facing* -- the frontage that counts is the one facing the enemy.  A line caught side-on has the width of its end: an Incisor line
+     left side-on lost every fight; turning to face after contact brought it back to even (`studies/2026-12-16_facing_concave_exposure.md`).
+     A concave bends the ends toward the enemy: a little more of ours in range, a modest gain.
+  So the objective is: **as wide as the enemy's front, as deep as the weapon's reach and lanes allow, no deeper.**
+- **At the map scale: fronts** (user 2026-12-16).  The same idea one level up: the combat width of a whole game is the number of places where we
+  can fight with a lead.  One front saturates at ~2x the enemy's local value -- beyond that, extra units are bodies, not pressure -- so the
+  surplus opens another front (around the held position, at their eco), which either pulls their units apart or meets no opposition.
+  "Open up as much combat width as you can hold a lead in."  The formation rule (as wide as their front) and the map rule (as many fronts as a
+  lead can be held in) are the same principle: every unit we have should be doing damage or forcing them to spend units to stop it.
+  The map sets how many fronts there can be: corner spawns have fewer flanks than side-by-side spawns, so less combat width at the map scale
+  (user 2026-12-16) -- in the corner games the opponent's eco sometimes still outgrew ours late (fronts game 6).  And it is relative: a
+  shape works or fails depending on what the *enemy's* weapons can do (a held 6-deep block beat an Incisor blob, which blocks itself, and lost
+  every fight to a Brute blob, which does not).
+- **How to measure.**  The arena referee's *active share*: firing samples over samples of EVERY armed unit, overall and per row (`active`,
+  `fire_rows`; `fire_duty` counts only units with an enemy in range, so it hides the back rows).  The saturating depth is the row where the
+  active share falls near zero.  In games the tracker's `fire_duty` / `shoot_frac` / `afk_frac` are the nearest measures.
 - **Where it might break (to test).**
-  - It depends on the weapon: direct-fire lasers / cannons cannot fire through friends, so maybe 1-2 rows fire; arcing artillery and missiles can
-    fire over, so more rows saturate the same front.  The saturating depth is a property of the weapon type, not a constant.
+  - Only tested against a blob.  Against an enemy *line* the contact front is set by both sides -- does the same depth hold?
   - Unit size and spacing: bigger units (T2 / T3) need more frontage each; the formula has to scale with footprint.
-  - Range: long-range units reach a wider arc from a point, so their effective frontage is wider than their line.
   - Terrain and wrecks narrow the usable frontage (chokes) -- then the width is set by the map, and the right answer may be to fight elsewhere.
   - A wider front is also thinner: it can be broken through or flanked at one point.  The trade-off with concentration is not yet understood.
-- **Status.**  `candidate` (the user's idea; the arena line-vs-blob result supports it for one direct-fire unit type).
-- **Sources.**  User 2026-12-16; arena runs 2026-12-16 (fire1-fire4, `combat_arena/referee.lua` control modes + fire-duty split); the Brute
-  "max 4 deep" note; `bar_framework/contest.lua` lines of 20 x 4 / wings as a first attempt.
+  - Mixed armies: short-range units in front and long-range ones behind may fill the depth that one unit type cannot.
+- **Status.**  `supported` for direct-fire and medium-range units on open ground (two unit types, three formations, held and moving; the map-scale
+  fronts clause is the user's, not yet tested); the
+  three caps are the revision of 2026-12-16 (the first version said only "depth depends on the weapon").
+- **Sources.**  User 2026-12-16; arena runs 2026-12-16 (`studies/2026-12-16_combat_width.md`; the earlier fire1-fire4 fire rates were void, a
+  referee counter bug); the Brute "max 4 deep" note; `bar_framework/contest.lua` lines of 20 x 4 / wings as a first attempt.
+
+## Exposure (misses, splash, friendly fire)
+
+- **Definition.**  How much of the enemy's fire turns into damage on a force depends on how the force stands, not only on the shooter.  Three
+  parts: **misses** (spread units make shells miss; a miss in a pile lands on a neighbour; moving makes slow shells miss more), **splash**
+  (how many units one shell catches), and **friendly fire** (some weapons hit their own side when it is packed).  Motion has a price for weapons
+  that must stand to aim.
+- **Why it matters.**  It is the second lever next to combat width: width sets how many of your shots there are, exposure sets what each of
+  theirs is worth -- and, through friendly fire, what some of yours cost you.
+- **How it shows** (arena 2026-12-16, `studies/2026-12-16_facing_concave_exposure.md`).
+  - Misses: shells landed per enemy firing sample against Brutes -- blob 0.415, spaced held line 0.337, moving line 0.245; against artillery --
+    blob 0.048, moving thin line 0.011.  The largest of the three parts for shell weapons.
+  - Splash: units hit per landed Brute shell -- blob 1.59, lines 1.25-1.42; artillery 2.1-2.8 whatever the spacing (its area is close to the gap).
+  - Friendly fire: an Incisor blob did itself 0.55-0.79 damage per enemy hp killed against a target that never fired back (5-25 of 38 lost);
+    spaced lines 0.01-0.03; Brutes 0.
+  - Motion's price: moving artillery fired 0.25-0.40 of the time against 0.66 standing.
+- **How to measure.**  Arena referee shot stats: `hits_taken` / `full_taken` (splash), `full_taken` per enemy `fire_hit` (misses),
+  `holdfire` opponents for friendly fire, `eff_taken` vs `raw_taken` (overkill).  In games: damage our units take with no enemy within range
+  (friendly fire) -- not tracked yet.
+- **Where it might break.**  Instant weapons (beams) cannot be dodged; slow, high shells can.  How much splash matters depends on the enemy's
+  area against your spacing.  Spreading out stretches a force (combat width's trade-off).  Shot classing by damage size cannot see beams.
+  Friendly fire is measured for one weapon (the Incisor beam); which other BAR weapons do it is unknown.
+- **Status.**  `candidate`, revised 2026-12-16 (first written as "exposure per shot: density and motion"; the split into misses / splash /
+  friendly fire is from the second study).  The mechanisms are inferred from counts, not traced shot by shot.
+- **Sources.**  `studies/2026-12-16_combat_width.md`, `studies/2026-12-16_facing_concave_exposure.md`; the user's question "is it dodging and
+  avoiding aoe?"; the user's MOVE-always contest control (units moving ~80% of the time) may partly be the misses part.
+
+## Time to value (time to pay off)
+
+- **Definition.**  The time from spending resources to that spending changing the game: for an army unit, from the order (or from being
+  finished) to the moment it threatens or damages the enemy; for eco, the payback time.  Build time + travel (distance / speed) + the wait for
+  a fight.  Every option competes on it: a slow unit on a big map, a fast unit, an eco building, tech.
+- **Why it matters.**  Value that is not yet doing anything is lost tempo; the side whose spending turns into pressure sooner forces the
+  other to react.  The same metal can be worth much more as eco (pays back in ~60-90 s) than as a unit that walks for 90 s and then fights.
+- **How it shows.**  User, corner game 6b: Pounders "got no value"; the army was "afk" because it could not reach the other side in time.
+  Close spawns tolerate slow units (short walk; the spine shortens it further).
+- **How to measure.**  `ttv_log.lua` (replay): per armed unit, built -> first enemy in range, built -> first shot; per type medians and the
+  share that never shot; value-weighted per team.  The eco side already has payback measures (`eco_sim.py` payback_s, the nano payback flag).
+- **Where it might break.**  Defensive units are worth something without shooting (they deter); a unit that never shoots because the enemy
+  never came is not wasted if it held them off.  Rush distance changes during a game (forward labs, proxies, map control).
+- **Status.**  `candidate` (user 2026-12-16; first measurement running).
+- **Sources.**  User 2026-12-16 (game 6b); `ttv_log.lua`.
+
+## Value channels (what spending buys besides kills)
+
+- **Definition.**  The ways a unit or a building changes the game: destruction; forcing a response (the enemy spends units, metal or attention
+  on our schedule); diversion (what answers us is not attacking elsewhere); slowing (their builders flee, their eco grows later); denial /
+  deterrence (they do not expand or attack where we stand); information; field control (the holder of the ground gets the wrecks); protection
+  (tanking, screening); tempo.  A unit's value is the sum over channels, not its kills.
+- **Why it matters.**  Judging units, raids or fronts by kills alone misjudges most of them: a raid that ties up three times its value for five
+  minutes, an army that keeps the enemy from expanding, a scout that turns a surprise into a warning all score zero on kills.
+- **How it shows.**  Fronts game 2: from ~13 min the enemy's defence logs show it could no longer answer our threats (uncovered 5-10 -> 35-57 a
+  minute, delay 5 -> 71 s) while their income halved -- value the kill ledgers did not show (`studies/2026-12-16_what_counts_as_value.md`).
+- **How to measure.**  Destruction: the ledgers (damage-share credit would be fairer than killing blows).  Forced response / diversion: a bot
+  opponent's own [COV] / [INTERCEPT] / [CK] rows; responding value per threat in replays.  Slowing: enemy builder idle / fleeing time near our
+  units.  Denial: enemy eco built inside vs outside our army's reach.  Information: [LED] scout lead times, targets found.  Field: rez_study_log.
+- **Where it might break.**  Many channels are counterfactual (what would have happened without the unit); proxies can mislead; a person's
+  responses are not logged (only bots' are).
+- **Status.**  `candidate` (user 2026-12-16, one game measured for forced response).
+- **Sources.**  User 2026-12-16; `studies/2026-12-16_what_counts_as_value.md`; `bar_framework/value_weights.lua` (the kill side).
 
 ## Reinforcement horizon (local advantage in time)
 
