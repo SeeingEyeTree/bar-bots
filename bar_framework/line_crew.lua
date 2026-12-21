@@ -322,6 +322,16 @@ LC.BANDS_DEFAULTS = {
     ESTOR_LANES = {},    -- lanes with an energy-storage cell (e.g. { 1, 2 }) ...
     ESTOR_COL = 6,       -- ... at this column, row 1
     VP_COLS = 2,         -- lane 3's first columns, rows 1-2, are held for the vehicle lab (line_transition PickSite opts.hold = "vp")
+    -- RADAR_GAP (user 2026-12-21: "make it so the bands build radar in them so they get more warning time ... only the commander builds a radar at the
+    -- start"): a band builder with no own radar tower standing or going up within RADAR_GAP of it builds one (corrad, 60 m, 2100 range) on a free nano
+    -- spot of its strip in reach, as an interrupt (LC.BandRadar).  nil = off.  RADAR_FROM: not before this frame
+    RADAR_GAP = nil,
+    RADAR_FROM = 0,
+    -- EXPLOITER (user 2026-12-21: "have new mexs be exploiters if there is a unmatched threat or if there is an enemy within 500 elmos"): a band mex is
+    -- ordered as an Exploiter (corexp: armed T1 mex, 240 m, 1440 hp, 435 range) while area_defence publishes an uncovered threat near the eco
+    -- (one in WG.MetalBot.cover.uncoveredList within THREAT_R: units and production cannot cover it, UNMATCHED) or an armed enemy (or an unknown radar blip) is within R of the cell.  nil = off
+    EXPLOITER = nil,     -- e.g. { FROM = 8 * 60 * 30, R = 600, UNMATCHED = true, THREAT_R = 1500, VALUE = 800 }: FROM = not before this frame; R = enemy
+                         -- distance; THREAT_R = distance to a threat area_defence cannot cover; VALUE = metal value of defence one Exploiter stands for
     LOG = true,
 }
 local function BC(k)
@@ -593,7 +603,7 @@ function LC.NewCrew(opts)
     local crew = { BP = opts.BP, L = L, cons = {}, byFrame = {}, frame = 0, onLaneDone = opts.onLaneDone,
                    nMex = 0, nWind = 0, nNano = 0, nEstor = 0, defs = {}, lanesDone = {}, laneOfBuilder = {},
                    onJobDone = opts.onJobDone, onJobStarted = opts.onJobStarted }
-    for cls, name in pairs({ mex = "cormex", wind = "corwin", nano = "cornanotc", estor = "corestor" }) do
+    for cls, name in pairs({ mex = "cormex", wind = "corwin", nano = "cornanotc", estor = "corestor", radar = "corrad", exp = "corexp" }) do
         crew.defs[cls] = UnitDefNames and UnitDefNames[name]
     end
     local free = 0
@@ -927,8 +937,127 @@ end
 
 -- --- Deciding what to build ---
 
-local function IssueBuild(crew, c, s, cls)
+-- BANDS RADAR_GAP: an own radar tower (finished or a frame) within r of (x, z), or a radar order of the crew not yet started there
+local function RadarNear(crew, x, z, r)
+    for _, uid in ipairs(Spring.GetUnitsInCylinder(x, z, r, Spring.GetMyTeamID()) or {}) do
+        local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+        if d and (d.radarDistance or d.radarRadius or 0) >= 1000 and (d.isBuilding or d.isImmobile) then return true end
+    end
+    for sp in pairs(crew.radarSpots or {}) do
+        if sp.state ~= "radar" and sp.state ~= "ordered" and sp.state ~= "building" then crew.radarSpots[sp] = nil
+        elseif Dist(x, z, sp.wx, sp.wz) <= r then return true end
+    end
+    return false
+end
+
+local IssueBuild
+-- BANDS RADAR_GAP: c builds a radar on a free nano spot of its strip in reach when no radar covers where it stands.  Checked at most every 3 s
+-- per builder (one cylinder query).  Returns true if it ordered one.
+function LC.BandRadar(crew, c, x, z, reach)
+    local gap = BC("RADAR_GAP")
+    if not gap or c.cmdr or not crew.defs.radar or crew.frame < (BC("RADAR_FROM") or 0) then return false end   -- (not the commander: its band is the start)
+    if crew.frame - (c.radarCheckF or -1e9) < 90 then return false end
+    c.radarCheckF = crew.frame
+    if RadarNear(crew, x, z, gap) then return false end
+    local sp = LC.NearestSpot(c.lane.nanoSpots or {}, x, z, reach) or LC.NearestSpot(crew.L.nanos, x, z, reach)
+    if not sp then return false end
+    if IssueBuild(crew, c, sp, "radar") then
+        crew.radarSpots = crew.radarSpots or {}
+        crew.radarSpots[sp] = true
+        crew.nRadarOrd = (crew.nRadarOrd or 0) + 1
+        if BC("LOG") then
+            Spring.Echo(string.format("[BND] %d:%02d radar #%d at (%d, %d), lane %d: none within %d", math.floor(crew.frame / 1800),
+                math.floor(crew.frame / 30) % 60, crew.nRadarOrd, sp.wx, sp.wz, c.lane.id, gap))
+        end
+        return true
+    end
+    return false
+end
+
+-- BANDS EXPLOITER: can builder id build defID (cached per builder type)
+local canBuildCache = {}
+local function CanBuild(id, defID)
+    local bd = Spring.GetUnitDefID(id)
+    if not bd then return false end
+    local key = bd * 100000 + defID
+    local v = canBuildCache[key]
+    if v == nil then
+        v = false
+        for _, o in ipairs((UnitDefs[bd] and UnitDefs[bd].buildOptions) or {}) do if o == defID then v = true; break end end
+        canBuildCache[key] = v
+    end
+    return v
+end
+
+-- BANDS EXPLOITER: own Exploiters (standing, frames, or ordered and not started) within r of (x, z)
+local function ExpNear(crew, x, z, r)
+    local n, expID = 0, crew.defs.exp.id
+    for _, uid in ipairs(Spring.GetUnitsInCylinder(x, z, r, Spring.GetMyTeamID()) or {}) do
+        if Spring.GetUnitDefID(uid) == expID then n = n + 1 end
+    end
+    for sp in pairs(crew.expOrders or {}) do
+        if sp.state ~= "ordered" or sp.defID ~= expID then crew.expOrders[sp] = nil
+        elseif Dist(x, z, sp.wx, sp.wz) <= r then n = n + 1 end
+    end
+    return n
+end
+
+-- BANDS EXPLOITER: should the mex at (wx, wz) be an Exploiter.  Not before FROM (user 2026-12-21: "Don't build exploiters till 8 minutes it is way to
+-- costly before then").  Then:
+--   UNMATCHED: a threat area_defence cannot cover with its units AND its production (cover.uncoveredList) within THREAT_R of the cell, and fewer own
+--     Exploiters near that threat than its gap needs: ceil(gap / VALUE), gap = need - have - production in metal value (user: "only make exploiters to
+--     match the size of the raid ... you only need enough to fill the gap left by area defend").  (The first version read the count uncoveredNear --
+--     standing units only, anywhere: 168 Exploiters in one game, 16:00 income 1667 vs 2667-2788.)
+--   R: an armed enemy (or an unknown radar blip) within R of the cell and no own Exploiter within R of it yet.
+local function ExpThreat(crew, wx, wz)
+    local E = BC("EXPLOITER")
+    if not E or crew.frame < (E.FROM or 0) then return false end
+    if E.UNMATCHED ~= false then
+        local mb = WG and WG.MetalBot
+        local cv = mb and mb.cover
+        if cv and cv.uncoveredList and (crew.frame - (cv.frame or crew.frame)) <= 150 then
+            local tr = E.THREAT_R or 1500
+            for _, t in ipairs(cv.uncoveredList) do
+                if t.x and (t.gap or 0) > 0 and Dist(wx, wz, t.x, t.z) <= tr then
+                    local want = math.ceil(t.gap / (E.VALUE or 800))
+                    if ExpNear(crew, t.x, t.z, tr) < want then return true, "unmatched", want end
+                end
+            end
+        end
+    end
+    local R = E.R or 600
+    for _, eid in ipairs(Spring.GetUnitsInCylinder(wx, wz, R, Spring.ENEMY_UNITS or -4) or {}) do
+        local ed = Spring.GetUnitDefID(eid)
+        local d = ed and UnitDefs[ed]
+        if not d or (d.weapons and #d.weapons > 0) then
+            if ExpNear(crew, wx, wz, R) == 0 then return true, "enemy", 1 end
+            return false
+        end
+    end
+    return false
+end
+
+-- The def a slot of class cls is ordered as: a band mex is an Exploiter while the cell is under threat (BANDS EXPLOITER) and the builder can make one
+local function DefFor(crew, c, s, cls)
     local d = crew.defs[cls]
+    if cls == "mex" and s.band and crew.defs.exp and BC("EXPLOITER") and CanBuild(c.id, crew.defs.exp.id) then
+        local hot, why, want = ExpThreat(crew, s.wx, s.wz)
+        if hot then
+            crew.nExp = (crew.nExp or 0) + 1
+            crew.expOrders = crew.expOrders or {}
+            crew.expOrders[s] = true          -- (counted by ExpNear until its frame is up; IssueBuild / QueueNext set s.state "ordered" next)
+            if BC("LOG") then
+                Spring.Echo(string.format("[BND] %d:%02d exploiter #%d (%s, want %d) at (%d, %d), lane %d", math.floor(crew.frame / 1800),
+                    math.floor(crew.frame / 30) % 60, crew.nExp, why, want or 1, s.wx, s.wz, c.lane.id))
+            end
+            return crew.defs.exp
+        end
+    end
+    return d
+end
+
+function IssueBuild(crew, c, s, cls)      -- (the local declared above LC.BandRadar)
+    local d = DefFor(crew, c, s, cls)
     if not d then return false end
     local x, z = crew.BP.SnapToBuildGrid(d.id, s.wx, s.wz, 0)
     local y = Spring.GetGroundHeight(x, z) or 0
@@ -1062,7 +1191,7 @@ local function QueueNext(crew, c, res)
     local order = wantWind and { "wind", "mex" } or { "mex", "wind" }
     if crew.slotKind and crew.slotKind(crew, c, s) == "nano" then order = { "nano" } end      -- (fields: the nano rule)
     for _, cls in ipairs(order) do
-        local d = crew.defs[cls]
+        local d = DefFor(crew, c, s, cls)
         if d then
             local bx, bz = crew.BP.SnapToBuildGrid(d.id, s.wx, s.wz, 0)
             local by = Spring.GetGroundHeight(bx, bz) or 0
@@ -1368,6 +1497,7 @@ local function Decide(crew, c, res)
     if guardOK and LC.GuardLeader(crew, c, false, LC.ORDERED_GUARD, LC.ORDERED_GUARD_R or 600) then return true end
 
     if c.lane.band and LC.BandHelp(crew, c, x, z, reach) then return true end                          -- BANDS: help a nano frame in reach first
+    if c.lane.band and LC.BandRadar(crew, c, x, z, reach) then return true end                         -- BANDS: a radar where none covers
     if c.lane.band and not c.cmdr and LC.BandNano(crew, c, x, z, reach, slot) then return true end     -- BANDS: the nano interrupt
     if slot and slot.reserve == "estor" then
         if IssueBuild(crew, c, slot, "estor") then return true end
@@ -1825,11 +1955,12 @@ function LC.OnUnitFinished(crew, unitID, defID)
     local s = crew.byFrame[unitID]
     if not s then return end
     crew.byFrame[unitID] = nil
-    s.state = (s.cls == "mex" and "mex") or (s.cls == "wind" and "wind") or (s.cls == "estor" and "estor") or "nano"
+    s.state = (s.cls == "mex" and "mex") or (s.cls == "wind" and "wind") or (s.cls == "estor" and "estor") or (s.cls == "radar" and "radar") or "nano"
     s.unitID = unitID
     if s.cls == "mex" then crew.nMex = crew.nMex + 1
     elseif s.cls == "wind" then crew.nWind = crew.nWind + 1
     elseif s.cls == "estor" then crew.nEstor = crew.nEstor + 1
+    elseif s.cls == "radar" then crew.nRadar = (crew.nRadar or 0) + 1
     else crew.nNano = crew.nNano + 1 end
     for _, c in pairs(crew.cons) do
         if c.target == s then
@@ -1862,8 +1993,9 @@ function LC.OnUnitDestroyed(crew, unitID)
     end
     for _, list in ipairs({ crew.L.slots, crew.L.nanos }) do
         for _, o in ipairs(list) do
-            if o.unitID == unitID and (o.state == "mex" or o.state == "wind" or o.state == "nano" or o.state == "estor") then
+            if o.unitID == unitID and (o.state == "mex" or o.state == "wind" or o.state == "nano" or o.state == "estor" or o.state == "radar") then
                 if o.state == "mex" then crew.nMex = crew.nMex - 1
+                elseif o.state == "radar" then crew.nRadar = (crew.nRadar or 1) - 1
                 elseif o.state == "estor" then crew.nEstor = crew.nEstor - 1
                 elseif o.state == "wind" then crew.nWind = crew.nWind - 1
                 else crew.nNano = crew.nNano - 1 end

@@ -655,11 +655,12 @@ function M.New(o)
 
         -- the published state
         local unc, uncV, cov, fight, allV = 0, 0, 0, {}, 0
+        local uncList = {}                -- (2026-12-21, line_crew BANDS EXPLOITER) where the threats are that units and production cannot cover
         local uncN, uncNV = 0, 0          -- (2026-12-15) near the eco and not covered by units that EXIST (production not counted): raids hold for these
         for _, t in ipairs(threats) do
             allV = allV + t.v
             t.covered = t.have + (t.prodCover or 0) >= t.need
-            if t.covered then cov = cov + 1 else unc, uncV = unc + 1, uncV + t.v end
+            if t.covered then cov = cov + 1 else unc, uncV = unc + 1, uncV + t.v; uncList[#uncList + 1] = { x = t.x, z = t.z, v = t.v, id = t.id, gap = t.need - t.have - (t.prodCover or 0) } end
             -- (user: "Only hold on raids when there are unmatched threats on our side"): every threat is on our side (OUTBOUND ones are only
             -- "incoming"); HOLD_NEAR_R (nil = no limit) narrows it further
             if (not C.HOLD_NEAR_R or (t.dEco or math.huge) <= C.HOLD_NEAR_R) and (t.have or 0) < (t.need or 0) then uncN, uncNV = uncN + 1, uncNV + t.v end
@@ -673,7 +674,7 @@ function M.New(o)
         local _, _, _, inc = Spring.GetTeamResources(myTeamID, "metal")
         if uncV >= math.max(C.HARD_FLOOR, C.HARD_SHARE * (inc or 0) * C.HARD_S) then st.lastHardF = frame end
         st.pub = { frame = frame, value = allV, threats = #threats, uncovered = unc, uncoveredValue = uncV, covered = cov,
-                   uncoveredNear = uncN, uncoveredNearValue = uncNV,
+                   uncoveredNear = uncN, uncoveredNearValue = uncNV, uncoveredList = uncList,
                    lastThreatF = st.lastThreatF, lastHardF = st.lastHardF }
         -- do we need more units?
         local mb = WG and WG.MetalBot
