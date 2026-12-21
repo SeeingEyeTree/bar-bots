@@ -291,6 +291,15 @@ LC.BANDS_DEFAULTS = {
     BANK_S = 30,
     NANO_M_RATE = 3.7,   -- ... over what one nano going up (one con) draws: 230 m / 62 s, 3200 E / 62 s; the smaller of the two
     NANO_E_RATE = 52,
+    EARLY_FOCUS = nil,   -- n: the first n band nanos on strip S0, by the band spot rule, whatever the budget (LC.BandNano) ...
+    EARLY_FOCUS_INC = 20,   -- ... not before this metal income ...
+    EARLY_FOCUS_LAB_R = 450,   -- ... and not on spots this close to lab #1 (they would feed the lab, not the eco) -- 0 with EARLY_FOCUS_ECO
+    EARLY_FOCUS_ECO = false,   -- the focus nanos are put on band eco frames in reach every second (LC.DirectFocus); the army's priority still wins
+    EARLY_UNTIL = nil,   -- frame: the early nano rule (BandBudget) until then ...
+    EARLY_METAL_ONLY = false,   -- ... the budget counts spare metal only (energy ignored, the real-stall guard E_STALL_FRAC still holds) ...
+    EARLY_PER = nil,     -- ... and / or one band nano per this many finished cells at least ...
+    EARLY_UTIL = nil,    -- ... and / or NEEDS' rule: nanos while metal and energy pull are both under this share of supply, EARLY_UTIL_MAX going up at once
+    EARLY_UTIL_MAX = 2,
     E_STALL_FRAC = 0.08, -- no nano while the energy bank is under this share of storage with energy pull over income
     MAX_BANDS = 14,      -- most bands (the two first ones included)
     CON_GATE_FROM = nil, -- n: con #n and later wait until every band con has CON_GATE_NANOS finished nanos in reach of its next cell (LC.BandsSaturated;
@@ -501,6 +510,24 @@ local function BandBudget(crew, res)
     local spareE = eInc - ePull + ((res.energy or 0) - BC("E_FLOOR_FRAC") * eStore) / BC("BANK_S")
     local allowM, allowE = spareM / BC("NANO_M_RATE"), spareE / BC("NANO_E_RATE")
     local allow = math.max(0, math.floor(math.min(allowM, allowE)))
+    -- EARLY (user 2026-12-21: "It is very important to get close to a zero metal bank early ... if the nano rule is relaxed or you just have a fixed amount of
+    -- nanos built quickly early it can be brought even"; real game vs NEEDS at 4:00: 2 band nanos against 5, a 490 bank against 349): before EARLY_UNTIL
+    -- the budget is metal only (EARLY_METAL_ONLY) and / or keeps a floor of one band nano per EARLY_PER finished cells (NEEDS' line floor)
+    if BC("EARLY_UNTIL") and (crew.frame or 0) < BC("EARLY_UNTIL") then
+        if BC("EARLY_METAL_ONLY") then allow = math.max(allow, math.floor(math.max(0, allowM))) end
+        -- EARLY_UTIL (NEEDS' nano-lane rule): one more nano going up while metal and energy pull are both under EARLY_UTIL of supply (income + bank over
+        -- the placer's horizon) -- the income is not all being used
+        if BC("EARLY_UTIL") and crew.BP.Utilization then
+            local um, ue = crew.BP.Utilization(res)
+            if um < BC("EARLY_UTIL") and ue < BC("EARLY_UTIL") then allow = math.max(allow, 1 + (BC("EARLY_UTIL_MAX") or 2) - 1 - rising) end
+        end
+        if BC("EARLY_PER") then
+            local standing = 0
+            for _, s in ipairs(crew.L.nanos) do if s.band and s.state == "nano" then standing = standing + 1 end end
+            local floor = math.floor(((crew.nMex or 0) + (crew.nWind or 0)) / BC("EARLY_PER"))
+            allow = math.max(allow, floor - standing - rising)
+        end
+    end
     if res.energy / eStore < BC("E_STALL_FRAC") and ePull > eInc then allow = 0 end
     crew.bandAllowM, crew.bandAllowE = allowM, allowE
     crew.bandAllow, crew.bandRising, crew.bandSurplus = allow, rising, surplus
@@ -1014,7 +1041,12 @@ local function TandemWantWind(crew, res)
     local sm = (res.metalIncomeS or res.metalIncome or 0) + LC.MEX_YIELD * pm + (res.metal or 0) / tau
     local se = (res.energyIncomeS or res.energyIncome or 0) + LC.WIND_E * pw - 3 * pm + (res.energy or 0) / tau
     local rm = sm / math.max(res.metalPullS or res.metalPull or 0, 1)
-    local re = se / math.max(res.energyPullS or res.energyPull or 0, 1)
+    local ePullT = res.energyPullS or res.energyPull or 0
+    -- LC.WIND_E_BIAS = { untilF, mult } (BANDS, user 2026-12-21: "test over building energy a tiny bit so the nanos can go up faster ... mexs and wind need
+    -- much less energy so when swapping to building a nano energy stalls"): before untilF energy demand counts mult times
+    local EB = LC.WIND_E_BIAS
+    if EB and (crew.frame or 0) < (EB.untilF or 0) then ePullT = ePullT * (EB.mult or 1) end
+    local re = se / math.max(ePullT, 1)
     if re < rm then return true, "tandem-e" end
     return false, "tandem-m"
 end
@@ -1195,8 +1227,86 @@ function LC.BandNanoSpot(crew, c, x, z, reach)
 end
 
 function LC.BandNano(crew, c, x, z, reach, slot)
+    -- EARLY_FOCUS = n (user 2026-12-21: "I do want to Concentrate the first few nanos"): the first n band nanos go on strip S0 (beside lab #1 and the
+    -- commander, where the first lanes meet), front spots first, whatever the budget says, one going up at a time; only the cons beside S0 build them
+    local nf = BC("EARLY_FOCUS")
+    local S0 = crew.L.strips and crew.L.strips[BC("X_S0")]
+    -- (only the cons beside S0; the others keep the normal rule meanwhile -- eco_sim bndG2n: holding every con until the focus nanos stood left the bank at
+    -- 730-980 at 4-5 min)
+    if nf and nf > 0 and (crew.bandFocus or 0) < nf and S0 and c.lane.nanoSpots == S0.spots and LC.BandFocus(crew, c, x, z, reach, S0, nf) then
+        return true
+    end
     if (crew.bandTokens or 0) <= 0 then return false end
     if crew.bandEligible and not crew.bandEligible[c.id] then return false end     -- (SPREAD: the least-covered cons first)
+    return LC.BandNanoNormal(crew, c, x, z, reach, slot)
+end
+
+function LC.BandFocus(crew, c, x, z, reach, S0, nf)
+    do
+        -- (eco_sim bndF2n: focus nanos at 1:21 on ~7 m/s stalled energy 26% of 0-2 min, and beside lab #1 their BP went 36% to army; so not before
+        -- EARLY_FOCUS_INC m/s, and only on S0 spots out of lab #1's reach)
+        local inc = crew.lastRes and (crew.lastRes.metalIncomeS or crew.lastRes.metalIncome) or 0
+        if inc < (BC("EARLY_FOCUS_INC") or 0) then return false end
+        for _, s in ipairs(S0.spots) do if s.state == "ordered" or s.state == "building" then return false end end
+        -- the spot: the band rule's (chained first, the least walk, the most free cells covered) on S0 -- not the front (eco_sim bndF: front spots stand
+        -- beside lab #1, the starter and the held lab cells, nothing to build; 12:00 income 609 against 1278)
+        local lx, lz = LC.World(crew.L, 64, 64)                        -- (lab #1, the line_com starter's corlab)
+        local keep = {}
+        for _, sp in ipairs(S0.spots) do
+            if sp.state == "free" and (sp.wx - lx) ^ 2 + (sp.wz - lz) ^ 2 < (BC("EARLY_FOCUS_LAB_R") or 0) ^ 2 then keep[#keep + 1] = sp; sp.state = "focusskip" end
+        end
+        local best = LC.BandNanoSpot(crew, c, x, z, reach)
+        for _, sp in ipairs(keep) do sp.state = "free" end
+        if not best then return false end
+        if IssueBuild(crew, c, best, "nano") then
+            crew.bandNanos = (crew.bandNanos or 0) + 1
+            crew.bandFocus = (crew.bandFocus or 0) + 1
+            crew.focusSpots = crew.focusSpots or {}
+            crew.focusSpots[#crew.focusSpots + 1] = best
+            if BC("LOG") then
+                Spring.Echo(string.format("[BND] %d:%02d early nano %d of %d on S0 by con %d (lane %d) at (%d, %d)", math.floor(crew.frame / 1800),
+                    math.floor(crew.frame / 30) % 60, crew.bandFocus, nf, c.id, c.lane.id, best.wx, best.wz))
+            end
+            return true
+        end
+        best.state = "dead"
+        return false
+    end
+end
+
+-- EARLY_FOCUS_ECO (user 2026-12-21: "You want them next to the lab you would just manually have them build eco.  You want the ability to make army if
+-- needed but still focus on eco"): every second a focus nano not on an eco frame is put on the nearest band mex / wind / storage frame going up in its
+-- reach (nano_broker FOCUS); with none in reach it is left to the default (the lab).  The broker's army priority (ARMY, RAID_FOCUS) beats FOCUS.
+function LC.DirectFocus(crew)
+    local NANO = crew.BP and crew.BP.NANO
+    if not (NANO and NANO.Assist and crew.focusSpots) then return end
+    local frames = {}
+    for fid, s in pairs(crew.byFrame) do
+        if s.kind == "slot" and (s.cls == "mex" or s.cls == "wind" or s.cls == "estor") and Spring.GetUnitDefID(fid) and Spring.GetUnitIsBeingBuilt(fid) then
+            frames[#frames + 1] = { id = fid, x = s.wx, z = s.wz }
+        end
+    end
+    if #frames == 0 then return end
+    local eco = {}
+    for _, f in ipairs(frames) do eco[f.id] = true end
+    local R2 = (BC("NANO_R") + 24) ^ 2
+    for _, sp in ipairs(crew.focusSpots) do
+        local id = sp.unitID
+        if id and Spring.GetUnitDefID(id) and not Spring.GetUnitIsBeingBuilt(id) then
+            local cur = Spring.GetUnitIsBuilding(id)
+            if not (cur and eco[cur]) then
+                local best, bd
+                for _, f in ipairs(frames) do
+                    local d = (f.x - sp.wx) ^ 2 + (f.z - sp.wz) ^ 2
+                    if d <= R2 and (not bd or d < bd) then best, bd = f.id, d end
+                end
+                if best and NANO.Assist(NANO.PRIO.FOCUS, id, best) then crew.focusDirected = (crew.focusDirected or 0) + 1 end
+            end
+        end
+    end
+end
+
+function LC.BandNanoNormal(crew, c, x, z, reach, slot)
     local t = slot or FirstFree(c.lane)
     if not t then return false end
     local cover = BandCover(crew, t.wx, t.wz)
@@ -1655,6 +1765,7 @@ function LC.Update(crew, frame, res)
     if frame % 30 == 0 then FocusNanosOnWind(crew, res) end
     if crew.L.isBands and res and (frame % 30 == 0 or not crew.bandTokens) then
         BandBudget(crew, res)      -- (no nano in a real energy stall: E_STALL_FRAC)
+        if BC("EARLY_FOCUS_ECO") then LC.DirectFocus(crew) end
         if BC("LOG") and frame % 1800 == 0 then
             local nb, nl = 0, 0
             for _, c in pairs(crew.cons) do if c.lane.band then nb = nb + 1 end end

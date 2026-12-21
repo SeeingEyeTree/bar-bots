@@ -45,8 +45,9 @@ local ROW_GAP, ROW_INCOME = setmetatable({ [2] = 20 * 30, [3] = 20 * 30 }, { __i
 MACRO.Install(widget, WG, {
     NAME        = "CORE_v5_BANDS",
     LINE_WIND_RULE = "tandem",   -- BANDS: wind when energy is the scarcer resource against what the builders pull (NEEDS: the bank-fraction rule, which builds mexes into a metal float under 30% of storage -- eco_sim bnd6 2:16-3:24)
-    CON_GAP_SPAN = { from = 3, to = 3, s = 10 },   -- (user 2026-12-21: "~10 seconds after the first two ... you pause the lab to get the extra mexs out but then go right back to making cons")
-    LINE_BANDS  = { CON_GATE_FROM = nil, AIR_CONS = true, ESTOR_LANES = { 1, 2 } },
+    -- (CON_GAP_SPAN pause after con #2 removed 2026-12-21: eco_sim 4 seeds, 8:00 365 -> 414, 12:00 1278 -> 1404 without it)
+    LINE_BANDS  = { CON_GATE_FROM = nil, AIR_CONS = true, ESTOR_LANES = { 1, 2 },
+                    EARLY_FOCUS = 3 },   -- the first 3 band nanos on strip S0, from 20 m/s, out of lab #1's reach (user 2026-12-21: "Concentrate the first few nanos"; eco_sim 4 seeds: 4:00 53 -> 59, 8:00 365 -> 448, 12:00 1278 -> 1685)
     LINE_WIND_SPILL = 0.9, LINE_WIND_SPILL_STORE = 3000,   -- (user 2026-12-21: "it has 30k wasted at 6:00"): no wind while the energy bank is over 90% and income over pull, once storage is past the opening's (eco_sim ewaste 31.6k at 6:00)   -- (2026-12-21: CON_GATE_FROM = 2, CON_GATE_UNTIL = 5:00 held the opening cons until each band con had a nano: eco_sim 4 seeds 8:00 278 against 335 without -- off; knowledge/plans/bands_2026-12-20.md)   -- the opening's cons wait (<= 30 s each) until every band con works with a nano (user 2026-12-21: "build the cons slightly later")
     -- BANDS (2026-12-20, user: "the starter line is basicly a stack I would just want it rotated"): the line's lanes run away from the enemy as bands of 5 rows with nano strips between (N B N B), two cons per band, nanos by a shared budget (knowledge/plans/bands_2026-12-20.md)
     GLOBAL_LEDGER = { FREE_ASSIST = true },   -- FREE_ASSIST (2026-12-15, t1g_27b: 96 free idle nanos with 81k banked). 2026-12-13 (user: "Add a global ledger and make sure no nanos are paused while metal and e are floating"): WG.GlobalLedger, [GL] rows (bar_framework/global_ledger.lua)

@@ -132,6 +132,7 @@ M.DEFAULTS = {
     -- and few guards, and killed it at 9:39 (instant loss).  Once it is in its lane, the commander walks away from
     -- armed enemies (the crew gets it back when the area is quiet) and cloaks whenever energy allows.
     CMDR_TO_SPINE       = false,     -- the commander leaves the line when its lane is done and stands at the spine (guards the nearest lab; see UpdateCommanderToSpine)
+    LINE_WIND_E_BIAS    = false,     -- { untilF = frame, mult = 1.15 }: the tandem wind rule counts energy demand mult times before untilF (a little energy over-built early)
     LINE_BANDS          = false,     -- a table = BANDS (2026-12-20, knowledge/plans/bands_2026-12-20.md): the line's lanes as bands growing away from the enemy, nanos by a shared budget (line_crew LC.BANDS_DEFAULTS has the options)
     CMDR_EVADE          = true,
     CMDR_CLOAK          = false,     -- v3b: off (cloak rarely affordable, and it toggled in the opening)
@@ -365,6 +366,7 @@ local function StartBuildOrder()
     LC.WIND_RULE = CFG.LINE_WIND_RULE
     LC.WIND_TAU = CFG.LINE_WIND_TAU or LC.WIND_TAU
     LC.WIND_SPILL = CFG.LINE_WIND_SPILL
+    LC.WIND_E_BIAS = CFG.LINE_WIND_E_BIAS        -- { untilF, mult }: early energy demand counted mult times (tandem rule)
     LC.WIND_SPILL_STORE = CFG.LINE_WIND_SPILL_STORE
     LC.GROW, LC.ROW_CONS, LC.ROW_COLS, LC.ROW_MAX = CFG.SCALE_ROWS and true or false, CFG.ROW_CONS, CFG.ROW_COLS, CFG.ROW_MAX
     LC.BANDS = CFG.LINE_BANDS or nil       -- BANDS (CORE_v5_BANDS): the line's lanes run away from the enemy as bands (line_crew LC.BandsLayout)
