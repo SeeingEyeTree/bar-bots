@@ -8,7 +8,11 @@
 --        the group centre; core = share within 600 of the centre; gx gz = centre; fwd = its forward share (0 own start, 1 enemy start)
 --   [BS] S f team x z wr nb cmd dist                                     a unit that became stuck (once per episode): wrecks within 90,
 --        friends within 100, its order id and the distance left to the order's goal
+--   [BS] F f team inrange firing notgt blocked aim aim_far              (2026-12-17) units with an enemy in range: how many fire, and why the
+--        rest do not (no target / blocked / aiming; aim_far = aiming at a set target that is out of their range)
 --   [BS] W f m n                                                          wreck metal / count within 900 of team 0's heavy-unit centre
+--   [BS] K f team cx cz n_in350 n_in600 med_d                             (2026-12-17) every PERIOD: team 1's commander position and how many of
+--        team 0's heavy units are within 350 / 600 of it, their median distance (the contest's commander override: are they in range?)
 -- Sample cost: every PERIOD frames, per tracked unit, two cylinder queries; fine for a replay (not for a bot).
 function widget:GetInfo()
     return { name = "MetalBot Brute Study Log", desc = "replay analysis: Brute use, wrecks, stuck units", author = "MetalBot",
@@ -84,6 +88,7 @@ function widget:GameFrame(f)
             gx, gz = gx / n, gz / n
             if team == 0 then heavyCentre = { gx, gz } end
             local mv, stuck, fire, inr, idle, nb, wr, spread, core = 0, 0, 0, 0, 0, 0, 0, 0, 0
+            local notgtN, blockN, aimN, aimFarN = 0, 0, 0, 0
             for _, u in ipairs(list) do
                 local t = track[u.uid] or { hist = {} }
                 track[u.uid] = t
@@ -117,7 +122,27 @@ function widget:GameFrame(f)
                 local firing = rf and rf > f
                 if firing then fire = fire + 1 end
                 local e = (rangeOf[u.d] or 0) > 0 and Spring.GetUnitNearestEnemy(u.uid, rangeOf[u.d], false)
-                if e then inr = inr + 1 end
+                if e then
+                    inr = inr + 1
+                    -- (2026-12-17, aiming study) not firing with an enemy in range: no target / line of fire blocked / aiming (a target, a clear
+                    -- shot, not reloading) -- and whether that target is out of range (a set target that wandered off)
+                    if not firing then
+                        local okT, tt, _, tgt = pcall(Spring.GetUnitWeaponTarget, u.uid, 1)
+                        if not okT or not tt or tt == 0 then notgtN = notgtN + 1
+                        else
+                            local okF, free = true, true
+                            if tt == 1 then okF, free = pcall(Spring.GetUnitWeaponHaveFreeLineOfFire, u.uid, 1, tgt) end
+                            if okF and free == false then blockN = blockN + 1
+                            else
+                                aimN = aimN + 1
+                                if tt == 1 and tgt then
+                                    local gx2, _, gz2 = Spring.GetUnitPosition(tgt)
+                                    if gx2 and math.sqrt((gx2 - u.x) ^ 2 + (gz2 - u.z) ^ 2) > (rangeOf[u.d] or 0) then aimFarN = aimFarN + 1 end
+                                end
+                            end
+                        end
+                    end
+                end
                 if not c and not firing and not e then idle = idle + 1 end
                 nb = nb + math.max(0, #(Spring.GetUnitsInCylinder(u.x, u.z, 100, team) or {}) - 1)
                 wr = wr + WrecksNear(u.x, u.z, 90)
@@ -127,6 +152,29 @@ function widget:GameFrame(f)
             end
             Echo(string.format("A %d %d %d %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.0f %.2f %.0f %.0f %.2f", f, team, n, mv / n, stuck / n, fire / n,
                 inr / n, idle / n, nb / n, wr / n, spread / n, core / n, gx, gz, Fwd(team, gx, gz)))
+            if inr > 0 then Echo(string.format("F %d %d %d %d %d %d %d %d", f, team, inr, fire, notgtN, blockN, aimN, aimFarN)) end
+        end
+    end
+    for _, cu in ipairs(Spring.GetTeamUnits(1) or {}) do
+        local cd = UnitDefs[Spring.GetUnitDefID(cu) or -1]
+        if cd and cd.customParams and cd.customParams.iscommander then
+            local kx, _, kz = Spring.GetUnitPosition(cu)
+            if kx then
+                local ds, n350, n600 = {}, 0, 0
+                for _, uid in ipairs(Spring.GetTeamUnits(0) or {}) do
+                    if heavyDef[Spring.GetUnitDefID(uid) or -1] then
+                        local x, _, z = Spring.GetUnitPosition(uid)
+                        if x then
+                            local d = math.sqrt((x - kx) ^ 2 + (z - kz) ^ 2)
+                            ds[#ds + 1] = d
+                            if d <= 350 then n350 = n350 + 1 end
+                            if d <= 600 then n600 = n600 + 1 end
+                        end
+                    end
+                end
+                table.sort(ds)
+                if n600 > 0 then Echo(string.format("K %d 1 %.0f %.0f %d %d %.0f", f, kx, kz, n350, n600, ds[math.ceil(#ds / 2)] or -1)) end
+            end
         end
     end
     if heavyCentre and f % 900 == 0 then

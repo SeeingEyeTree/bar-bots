@@ -549,7 +549,7 @@ end
 
 local function ConcaveTo(frame, units, list, cx, cz, range, stand)
     local F = C.FRONTS
-    local gap = F.GAP or C.GAP
+    local gap = G.gapNow or F.GAP or C.GAP
     local ex, ez, n = 0, 0, 0
     for _, rec in ipairs(list) do ex, ez, n = ex + rec.x, ez + rec.z, n + 1 end
     if n == 0 or #units == 0 then return end
@@ -716,6 +716,31 @@ local function FrontsUpdate(frame, units)
             end
             fr.list, fr.L, fr.near = keep, L, near
         end
+        -- BEHIND (2026-12-17, user: "the contest units are only pulled in to defend as a last resort, the scouting and gators we make with area
+        -- defense should be handling the defence ... use the contest units to push, and limit over chasing"): enemies behind the front (nearer
+        -- our home than the front by BEHIND_SLACK) are area defence's; the front counts them only as a LAST RESORT -- area defence's margin
+        -- (built / need of its worst threat) under LAST_RESORT
+        if fr.cx and #fr.list > 0 and MM.Forward then
+            local mb = WG and WG.MetalBot
+            local margin = mb and mb.defence and mb.defence.margin or 99
+            G.lastResort = margin < (F.LAST_RESORT or 0.5)
+            if not G.lastResort then
+                local ff = MM.Forward(fr.cx, fr.cz) - (F.BEHIND_SLACK or 300)
+                local keep, L, near, nd = {}, 0, nil, nil
+                for _, rec in ipairs(fr.list) do
+                    if MM.Forward(rec.x, rec.z) >= ff then
+                        keep[#keep + 1] = rec
+                        L = L + (rec.c.value or 0) * (rec.c.mobile and 1 or 2)
+                        local d2 = (rec.x - fr.cx) ^ 2 + (rec.z - fr.cz) ^ 2
+                        if not nd or d2 < nd then near, nd = rec, d2 end
+                    end
+                end
+                fr.list, fr.L, fr.near = keep, L, near
+            end
+        end
+        -- (#9: the enemy value near a front swings with every death and sighting; the state rules read it smoothed)
+        fr.Ls = fr.Ls and (0.75 * fr.Ls + 0.25 * fr.L) or fr.L
+        if fr.L == 0 and fr.Ls < 1 then fr.Ls = 0 end
         fr.need = math.max(F.MIN_V or 0, (F.SIZE or 1.8) * math.max(fr.L, fr.cx and DefenceAt(frame, fr.cx, fr.cz, 0) or 0))
             + (fr.A or 0) * (F.HOLD_S or 45)               -- what it will lose before reinforcements arrive
         -- FIELD (user: "There is almost 9k reclaim there you need to always maintain a strong position there while the reclaim is still there")
@@ -724,6 +749,12 @@ local function FrontsUpdate(frame, units)
             for _, w in ipairs(RB.AllWrecks() or {}) do if w.x and Dist(w.x, w.z, fr.cx, fr.cz) <= (F.FIELD_R or 1000) then fr.field = fr.field + (w.metal or 0) end end
         end
         if fr.field >= (F.FIELD_M or 3000) then fr.need = fr.need * (F.FIELD_K or 1.3) end
+    end
+    -- published for the needs (macro side): the main front's wreck field (user 2026-12-17: "less raiding ... when there are large reclaim fields")
+    do
+        local mb = WG and WG.MetalBot
+        local m = G.fr[1]
+        if mb and m then mb.contest = mb.contest or {}; mb.contest.field, mb.contest.frame = m.field or 0, frame end
     end
     -- new units: to the front most short of its need (front 1 on ties); they walk to its rear this tick
     for _, u in ipairs(loose) do
@@ -752,6 +783,19 @@ local function FrontsUpdate(frame, units)
                 for _, u in ipairs(fr.us) do G.of[u.uid] = main.id end
                 Echo(frame, "front %d closed (%s): %d units back to front 1", fr.id, why, #fr.us)
                 table.remove(G.fr, i)
+            end
+        end
+        -- RECALL (#6, game 3b 12:37-13:47: after front 2 opened, front 1 fell to 6.1k vs a need of 12.8k, losing 5.9k/min with 3.8k/min coming in,
+        -- and nothing called the flank back): front 1 under RECALL_K of its need and losing faster than it is reinforced -> the flank front with
+        -- no contact (the smallest) merges back
+        if main.cx and (main.Vall or 0) < (F.RECALL_K or 0.8) * main.need and (main.A or 0) > (main.R or 0) and #G.fr > 1 then
+            local pick
+            for i = 2, #G.fr do local fr = G.fr[i]; if (fr.L or 0) == 0 and (not pick or (fr.Vall or 0) < (pick.Vall or 0)) then pick = fr end end
+            if pick then
+                for _, u in ipairs(pick.us or {}) do G.of[u.uid] = main.id end
+                Echo(frame, "front %d recalled to feed front 1 (%.0f vs its need %.0f, losing %.0f/min, reinforced %.0f/min): %d units", pick.id, main.Vall or 0,
+                    main.need, (main.A or 0) * 60, (main.R or 0) * 60, #(pick.us or {}))
+                for i = #G.fr, 2, -1 do if G.fr[i] == pick then table.remove(G.fr, i) end end
             end
         end
         -- front 1 keeps its need and at least KEEP of the contest (it is the main push even when nothing is seen near it)
@@ -801,6 +845,10 @@ local function FrontsUpdate(frame, units)
                         if rec.c.mobile and not rec.c.air and rec.c.armed and frame - rec.frame <= 1800 then maxArmy = maxArmy + (rec.c.value or 0) end
                     end
                     local t = PickTarget(frame, fr.cx, fr.cz, fr.V, fr.V >= (C.PRESS or 3) * maxArmy)
+                    if t.kind == "army" and MM.Forward and not G.lastResort and MM.Forward(t.x, t.z) < MM.Forward(fr.cx, fr.cz) - (F.BEHIND_SLACK or 300) then
+                        G.ban[t.key] = frame + 30 * 30                  -- an enemy army cell behind the front: area defence's (BEHIND)
+                        t = { kind = "hold", key = "hold", x = fr.cx, z = fr.cz, v = 0 }
+                    end
                     if t.kind == "hold" or t.kind == "start" then
                         -- (user: "you push as far up as the enemy will let you"): nothing passes the odds -> advance on the nearest enemy army
                         -- cell; the contact states (engage / give / fall) decide how far it gets
@@ -810,9 +858,11 @@ local function FrontsUpdate(frame, units)
                             if c.mobile and not c.air and c.armed and not c.scout and frame - rec.frame <= C.TARGET.ARMY_FRESH then pts[#pts + 1] = { x = rec.x, z = rec.z, v = c.value or 0 } end
                         end
                         local best, bd
+                        local ff = MM.Forward and (MM.Forward(fr.cx, fr.cz) - (F.BEHIND_SLACK or 300)) or -1e9
                         for _, e in ipairs(Grid(C.TARGET.CELL, pts)) do
                             local d = Dist(fr.cx, fr.cz, e.x, e.z)
-                            if not bd or d < bd then best, bd = e, d end
+                            local ahead = G.lastResort or not MM.Forward or MM.Forward(e.x, e.z) >= ff
+                            if ahead and (not bd or d < bd) then best, bd = e, d end
                         end
                         if best then t = { kind = "front", key = "front", x = best.x, z = best.z, v = best.v } end
                     end
@@ -862,37 +912,86 @@ local function FrontsUpdate(frame, units)
             -- "pulling back for some reason": a lone Incisor (136) within ENGAGE_R made a 70-100 unit front re-form a concave round it.)  Contact
             -- counts only from IGNORE x the front's value (it scales with the front: 15% in CORE_v5_NEEDS -- 10 Incisors are 10% of 50 Brutes); below that it keeps advancing and its units shoot what they pass (Focus).
             local st = "advance"
-            local contact = fr.L > 0 and #fr.list > 0 and fr.L >= (F.IGNORE or 0.08) * fr.V
+            local contact = fr.L > 0 and #fr.list > 0 and fr.Ls >= (F.IGNORE or 0.08) * fr.V
+            -- FAST FOES (#11, Blitz dives: the spread fronts traded 1.3): value-weighted enemy speed vs ours; a faster enemy is not kited
+            -- (giving ground to a faster unit only gives it free shots) and the concave is tighter (GAP_FAST)
+            local fast = false
+            if contact then
+                local sv, sw = 0, 0
+                for _, rec in ipairs(fr.list) do
+                    local ud = rec.defID and UnitDefs[rec.defID]
+                    if ud and rec.c.mobile then local w = rec.c.value or 0; sv, sw = sv + (ud.speed or 0) * w, sw + w end
+                end
+                local my = UnitDefs[fr.core[1].defID]
+                fast = sw > 0 and my and sv / sw > (F.FAST_K or 1.15) * (my.speed or 60)
+            end
+            fr.fast = fast
             -- COMMANDER (user 2026-12-16: "I also don't know if the fronts have the same override to try and kill the enemy commander if it is
             -- seen exposed"): the enemy commander seen in the last CMDR_FRESH s within CMDR_R of the front, and the front >= CMDR_ODDS x what can
             -- defend it in time -> the front goes for it (an arc round it, every unit in range sets it as its target)
             local ccx, ccz, ccf, cuid                -- (not `EI.Commander and EI.Commander()`: `a and f()` keeps one return value)
             if EI.Commander then ccx, ccz, ccf, cuid = EI.Commander() end
             local cmdr = false
-            if ccx and frame - ccf <= (F.CMDR_FRESH or 10) * 30 and Dist(fr.cx, fr.cz, ccx, ccz) <= (F.CMDR_R or 2500) then
+            if ccx and frame - ccf <= (F.CMDR_FRESH or 20) * 30 and Dist(fr.cx, fr.cz, ccx, ccz) <= (F.CMDR_R or 2500) then
                 local def = DefenceAt(frame, ccx, ccz, Dist(fr.cx, fr.cz, ccx, ccz) / (C.SPEED or 60))
-                cmdr = fr.V >= (F.CMDR_ODDS or 1.5) * def
-                if cmdr and frame - (fr.cmLog or -1e9) >= 300 then
-                    Echo(frame, "front %d goes for the commander at (%d,%d): %.0f vs defence in time %.0f", fr.id, ccx, ccz, fr.V, def); fr.cmLog = frame
+                -- enter at CMDR_ODDS x its defence in time, stay while >= CMDR_STAY x (game 18:34 vs Blitz: in and out every few seconds at 1.5x)
+                cmdr = fr.V >= ((fr.st == "commander") and (F.CMDR_STAY or 1.0) or (F.CMDR_ODDS or 1.5)) * def
+                if cmdr and frame - (fr.cmLog or -1e9) >= 150 then
+                    -- (game 18:34: during the override no Brute was within 350 of the commander -- measure it here: the front's own units)
+                    local ds, nin = {}, 0
+                    local qx, _, qz = Spring.GetUnitPosition(cuid)
+                    qx, qz = qx or ccx, qz or ccz
+                    for _, u in ipairs(fr.core) do local d = Dist(u.x, u.z, qx, qz); ds[#ds + 1] = d; if d <= 350 then nin = nin + 1 end end
+                    table.sort(ds)
+                    Echo(frame, "front %d goes for the commander at (%d,%d)%s: %.0f vs defence in time %.0f; %d units, median %d away, %d within 350",
+                        fr.id, qx, qz, Spring.GetUnitPosition(cuid) and "" or " (last seen)", fr.V, def, #fr.core, ds[math.ceil(#ds / 2)] or -1, nin)
+                    fr.cmLog = frame
                 end
             end
             if contact then
-                local r = fr.V / math.max(1, fr.L)
+                local r = fr.V / math.max(1, fr.Ls)
                 local p = fr.st
                 if r < (F.FALL or 0.5) or (p == "fall" and r < (F.FALL or 0.5) * 1.4) then st = "fall"
                 elseif r < (F.GIVE or 0.9) or (p == "give" and r < 1.15) then st = "give"
                 elseif r >= (F.PRESS or 1.7) or (p == "press" and r >= 1.25) then st = "press"
                 else st = "engage" end
+                if st == "give" and fast then st = "engage" end
             end
             -- (game 20:52: engage <-> press flipped ~75 times) a state holds at least MIN_S (3 s) unless it is a fall
-            if fr.st and st ~= fr.st and st ~= "fall" and fr.stF and frame - fr.stF < (F.MIN_S or 3) * 30 then st = fr.st end
+            if fr.st and st ~= fr.st and st ~= "fall" and fr.stF and frame - fr.stF < (F.MIN_S or 5) * 30 then st = fr.st end
             if cmdr then st = "commander" end
             if st ~= fr.st then
                 if frame - (fr.logF or -1e9) >= 90 then Echo(frame, "front %d: %s -> %s (%d units %.0f vs enemy %.0f)", fr.id, fr.st or "-", st, #fr.core, fr.V, fr.L); fr.logF = frame end
                 fr.st, fr.stF = st, frame
             end
             if st == "commander" then
-                ConcaveTo(frame, fr.core, { { x = ccx, z = ccz, c = { range = 0 } } }, fr.cx, fr.cz, range, math.max(0.8 * range, F.CMDR_STAND or 280))
+                -- (user 2026-12-17: "I don't think it keeps the units in range to shoot the commander and does not step forward enough ... it should not
+                -- take 3 minutes to kill a commander"; game 00:57 vs Blitz: commander <-> advance every ~10 s from 13:15 to ~16:00): the arc went round
+                -- EI's LAST position (up to CMDR_FRESH old) at 0.8 x range -- a moving commander was soon elsewhere.  Now: its live position while
+                -- in sight, led CMDR_LEAD_S by its velocity; the arc CMDR_IN inside our range
+                local px, pz = ccx, ccz
+                local lx, _, lz = Spring.GetUnitPosition(cuid)
+                if lx then
+                    local vx, _, vz = Spring.GetUnitVelocity(cuid)
+                    local lead = (F.CMDR_LEAD_S or 1.5) * 30
+                    px, pz = lx + (vx or 0) * lead, lz + (vz or 0) * lead
+                end
+                -- STEP FORWARD (game 2026-12-17 10:50 vs Blitz, 18:30-19:40: 144-199 units "going for" a commander inside its base, median 1900-2200
+                -- away for 70 s, 0-5 within 350 -- the arc slots were behind the escort and nothing fought through it): while the front's median
+                -- distance is over range + CMDR_REACH and enemies stand in contact, it PRESSES through (the dive concave at DIVE_AT on the escort and
+                -- the commander together, focus fire); within reach, the arc round the commander
+                local ds = {}
+                for _, u in ipairs(fr.core) do ds[#ds + 1] = Dist(u.x, u.z, px, pz) end
+                table.sort(ds)
+                local med = ds[math.ceil(#ds / 2)] or 0
+                if med > range + (F.CMDR_REACH or 200) and #fr.list > 0 then
+                    local lst = { { x = px, z = pz, c = { range = 0 } } }
+                    for _, rec in ipairs(fr.list) do lst[#lst + 1] = rec end
+                    ConcaveTo(frame, fr.core, lst, fr.cx, fr.cz, range, (F.DIVE_AT or 0.4) * range)
+                    Focus(fr.core, fr.list)
+                else
+                    ConcaveTo(frame, fr.core, { { x = px, z = pz, c = { range = 0 } } }, fr.cx, fr.cz, range, math.max(150, range - (F.CMDR_IN or 40)))
+                end
                 for _, u in ipairs(fr.core) do
                     if focus[u.uid] ~= cuid and Dist(u.x, u.z, ccx, ccz) <= range + 20 then
                         Spring.GiveOrderToUnit(u.uid, CMD_SET_TARGET, { cuid }, {}); focus[u.uid] = cuid
@@ -939,7 +1038,9 @@ local function FrontsUpdate(frame, units)
                 local erng = 0
                 for _, rec in ipairs(fr.list) do if (rec.c.range or 0) > erng then erng = rec.c.range end end
                 local stand = (st == "press" and (F.DIVE_AT or 0.4) * range) or (st == "give" and math.max(0.9 * range, erng + 60)) or nil
+                G.gapNow = fast and (F.GAP_FAST or 40) or nil
                 ConcaveTo(frame, fr.core, fr.list, fr.cx, fr.cz, range, stand)
+                G.gapNow = nil
                 Focus(fr.core, fr.list)
             end
         end

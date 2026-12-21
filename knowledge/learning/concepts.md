@@ -104,6 +104,56 @@ The user reviews new concepts: "Sometimes a bad abstraction might be created but
 - **Status.**  `candidate` (user 2026-12-16; first measurement running).
 - **Sources.**  User 2026-12-16 (game 6b); `ttv_log.lua`.
 
+## Work in progress and local build power
+
+- **Definition.**  Spending is idle from the moment it goes into a thing until the thing is finished, and build power only works within its
+  reach.  So:
+  - concentrate the build power in reach on the fewest unfinished things;
+  - start new work where build power already stands, or place new build power where it reaches both the current and the next work;
+  - move build power only when the work in its reach is done or saturated, because moving is build time lost.
+  It extends *time to value* to building.
+- **Why it matters.**  The same metal and build power finish the same total either way, but finishing one thing first puts it to work sooner.
+  In a compounding economy (eco that builds eco) that lead grows.  Spread builders, lone builders on long items, and builders walking across
+  the base all hold metal idle, and the bank grows because the build power cannot reach the work.
+- **How it shows.**  The FIELDS opening (2026-12-20): 5 one-builder sites, nanos 62 s each built alone, cons walking 20-83 s to empty
+  fields, 300-420 metal banked to 2:00, income 34-40% behind CORE_v5_NEEDS at 3:00.  NEEDS keeps its commander, first con and first nano on one
+  site.
+- **How to measure.**
+  - builds over 20 s and over 45 s (find_weakness `slow_builds` / `build_mistakes`; by 6:00 for the opening);
+  - metal in unfinished frames over time (WIP metal-seconds; eco_sim `wip` gives counts);
+  - builders per active frame;
+  - builder travel share (eco_sim ledger `travel`);
+  - bank while BP is idle in reach.
+- **Where it might break.**
+  - Assist saturates: past some builders per frame, extra build power is better on a second frame next to it.
+  - Some things are worth starting early because they take long whatever you do (a lab whose output is needed at a time).
+  - Spreading is right when the threat is local (a raid that would kill one big site) or when the next work is only reachable elsewhere.
+  - Reclaim / rez fields and repair under fire follow the same rule with a danger term.
+- **Status.**  `candidate` (user 2026-12-20).
+- **Sources.**  User 2026-12-20 (FIELDS opening); `studies/2026-12-20_how_to_build_the_opening.md`.
+
+## Reaction capacity (ready build space, dual-use build power)
+
+- **Definition.**  How much the base can start building *right now* toward whatever it suddenly needs.  It is the empty buildable space that
+  standing build power reaches, where a builder able to start a frame can get to within a short time, counted for each kind of thing that could
+  be needed (eco, a lab, defence, a sink).  The build power over that space is **dual-use** when the same builders also reach the labs, so
+  they can switch between eco and army by need.
+- **Why it matters.**  Needs change faster than build power can move.  A raid, an air switch, a float or a lost field each call for
+  something else.  Build power spread over eco fields cannot help a lab, and a lab without eco in reach idles its nanos when the army is
+  enough.  Concentrated build power with space and builders ready turns income into whatever is needed within seconds.
+- **How it shows.**  FIELDS (2026-12-20): eco ahead at 6:00, no army at 6-8 min, base lost at 10:06; its BP was in the fields, out of the labs'
+  reach.  The opposite case: the classic fusion stack, everything inside one block of nanos.
+- **How to measure (to build).**
+  - The area (or count of slots of each footprint) that is empty, buildable, within reach of standing nanos (with their BP summed), and
+    within N s walk of a con that can place it;
+  - over time, and as "time to start X" for a few X;
+  - the share of BP that reaches both a lab and an eco slot.
+- **Where it might break.**  Space in reach is finite: T1 eco is large per income, so concentration runs out of room and must be traded
+  for spread (or for T2, which is denser).  Ready space that is never used is a cost (it is space not built on).  Concentration is a target
+  for raids, nukes and bombers.
+- **Status.**  `candidate` (user 2026-12-20).
+- **Sources.**  User 2026-12-20; `studies/2026-12-20_how_to_build_the_opening.md`; question #49.
+
 ## Value channels (what spending buys besides kills)
 
 - **Definition.**  The ways a unit or a building changes the game: destruction; forcing a response (the enemy spends units, metal or attention
@@ -137,3 +187,24 @@ The user reviews new concepts: "Sometimes a bad abstraction might be created but
   memory is right for choosing targets, wrong for turning back).  Speeds and paths matter (a fast reinforcer far away vs a slow one near).
 - **Status.**  `candidate` (from one study and the raids' contrast).
 - **Sources.**  `studies/2026-12-16_contest_push_into_base.md`; click_army TIME_DEF (2026-11-24 onward).
+
+## Contested income and its collectors
+
+- **Definition.**  Some income lies on the map and goes to whoever holds the ground it lies on -- wrecks after a fight, also expansion spots and
+  their extractors.  It is collected by a few cheap, fragile units (rez bots, constructors, workers).  Three things follow: the side that does
+  not hold the ground past the income cannot collect it; the collectors are worth far more than their cost while there is income to collect;
+  and denying the enemy's collectors (killing them, or keeping them out of reach) is worth about as much as collecting yourself.
+- **Why it matters.**  A fight is not only an exchange: the losses of both sides become income for the holder of the field ("a wreck field
+  turns a 2x won game back to even"), so an army can lose the exchange and win the game by holding the ground, and cheap units that hunt
+  collectors can outweigh the same metal in fighting units.
+- **How it shows.**  Arena field contests (`studies/2026-12-17_winning_a_reclaim_field.md`): two even lines leave the wrecks between them and
+  nobody collects; rez bots working just behind their own line at the edge of enemy reach collected ~15k in 5 min on ~30k of income; Grunts or
+  Pounders that went after the enemy's rez bots cut the enemy's reclaim from ~5k to 0.6-2.6k and won by 10-12k.
+- **How to measure.**  Per side: metal collected from the field (reclaimed + value raised) vs income; collectors built / lost; the share of
+  wreck metal out of the enemy's reach (the timeline's `wa` / `wb`); in games, `rez_study_log.lua`.
+- **Where it might break.**  Small fields (collecting costs more than it yields); fights far from the collectors' base (they arrive late);
+  collectors with escorts or out of reach of anything fast; the arena's simple rez control (it interrupts long jobs).  Collecting by raising
+  units instead of reclaiming changes the rates (raised units at 5% hp).
+- **Status.**  `candidate` (arena only, one map, one faction pair).
+- **Sources.**  User 2026-12-17 ("how to win a reclaim field ... diving to try and kill or force enemy rez bots off the field"); the study above;
+  the user's Mariposa game (principles.md, Reclaim).

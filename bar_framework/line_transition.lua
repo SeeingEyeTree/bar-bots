@@ -34,7 +34,7 @@ local LEDGER = VFS.Include("LuaUI/Widgets/bar_framework/eco_ledger.lua")   -- sp
 local UQ = VFS.Include("LuaUI/Widgets/bar_framework/unit_query.lua")   -- the per-frame unit snapshot (C5)
 local RegisterJobs                                                       -- defined below the jobs it registers
 
-LT.NIL_OPTIONS = { "NC_ESTOR", "NC_LINE_CONSOLIDATE", "GRID_FOCUS", "AIR_LAB_INCOME", "NANO_CREW_PAUSE_SHARE", "SHARE_GOV_ALPHA_FLOOR", "SHARE_GOV_ALPHA_CAP", "SHARE_GOV_MIN_ALPHA", "NANO_FIRST", "ANTINUKE_GRIDS", "BANK_LOW", "CAPSTONE_MAX", "CAP_SLACK_FRAC", "CONSOLIDATE_MAX", "CON_HOLD", "EARLY_CAPSTONES", "EARLY_CAPSTONE_NANOS", "FAST_OPEN_CAP", "HELP_ANY", "HELP_MAX", "HELP_NANOS", "NANO_CREW_NANOS", "RECLAIM_BUDGET_FRAC", "RECLAIM_EVERY", "RETROFIT_FLOAT_BATCH", "RETROFIT_FLOAT_FRAC", "SPEND_SLOW", "STACK_HALF", "TIGHT_FLOAT_FRAC", "TIGHT_FLOAT_FRAMES", "TIGHT_FLOAT_START", "WIND_LATTICE", "EP_RATIO", "EP_BANK_SECONDS", "NC_BUILD_AFTER_NANOS", "NC_WIND_UNTIL_FUSION", "NC_T2_LAB_TARGET_S", "LANE_AIR_LAB_LABS", "VP_ASSIST_PRIO" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
+LT.NIL_OPTIONS = { "NC_ESTOR", "NC_LINE_CONSOLIDATE", "GRID_FOCUS", "AIR_LAB_INCOME", "NANO_CREW_PAUSE_SHARE", "SHARE_GOV_ALPHA_FLOOR", "SHARE_GOV_ALPHA_CAP", "SHARE_GOV_MIN_ALPHA", "NANO_FIRST", "ANTINUKE_GRIDS", "BANK_LOW", "CAPSTONE_MAX", "CAP_SLACK_FRAC", "CONSOLIDATE_MAX", "CON_HOLD", "EARLY_CAPSTONES", "EARLY_CAPSTONE_NANOS", "FAST_OPEN_CAP", "HELP_ANY", "HELP_MAX", "HELP_NANOS", "NANO_CREW_NANOS", "RECLAIM_BUDGET_FRAC", "RECLAIM_EVERY", "RETROFIT_FLOAT_BATCH", "RETROFIT_FLOAT_FRAC", "SPEND_SLOW", "STACK_HALF", "TIGHT_FLOAT_FRAC", "TIGHT_FLOAT_FRAMES", "TIGHT_FLOAT_START", "WIND_LATTICE", "EP_RATIO", "EP_BANK_SECONDS", "NC_BUILD_AFTER_NANOS", "NC_WIND_UNTIL_FUSION", "NC_T2_LAB_TARGET_S", "LANE_AIR_LAB_LABS", "VP_ASSIST_PRIO", "NC_AIRLAB_INCOME", "NC_FILL_BUSY_MIN", "NC_ECO_FIRST", "NC_ECO_FIRST_FLOAT_INCOME", "NC_ECO_FIRST_NANO_SESSIONS", "NC_AIRLAB_AT", "NC_ECO_FIRST_NANO_PER_INCOME" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
 LT.CFG = {
     GAP            = 48,          -- elmos between the line's outer edge and the first grid
     NANO_FIRST     = nil,         -- n: every grid's first jobs are n nanos, chained (a nano a finished nano reaches first); nil = the blueprint's order
@@ -294,6 +294,7 @@ LT.CFG = {
     DECOY_LINE_GAP    = 1800,          -- frames between labs
     DECOY_LINE_HELPERS = 3,            -- spine cons that repair the frame
     DECOY_LINE_LAB    = ROLES.Get("lab_t2_bot"),
+    BAND_T2           = false,         -- (2026-12-21) the bands' T2 pass (line_transition/band_t2.lua): a table of its options
     LINE_LABS         = false,         -- (user 2026-12-15) T1 labs on lane-1 slots next to idle line nanos (line_transition/line_labs.lua): a table of its options
     CON_LAB2          = false,         -- (user 2026-12-15) a second T1 bot lab + 2 nanos for line cons after AFTER cons, at the start of the medoid fan row
                                        -- still to open (line_transition/con_lab.lua): { AFTER = 20, NANOS = 2 }
@@ -361,6 +362,8 @@ LT.CFG = {
     -- (B N B N B N B), built by fronts that grow up and down from the origin row and T2 cons retrofitting behind them.  See nano_cols/fronts.lua.
     NANO_COLS         = false,
     NC_NANO_COLS      = 3,             -- nano columns (building columns = this + 1); fewer when the block does not fit beyond the line
+    NC_PLACE          = false,         -- "center" (2026-12-20, STACK): the block on the layout's own frame (fields.lua LAYOUT "stack", T.L.ncFrame): the commander's start on
+                                       -- the middle nano column, rows growing both ways, no line box / enemy side (vacuum); its pre-claimed cells (lab #1's) are left alone
     NC_GAP            = 48,            -- elmos between the line's away edge (rows included) and the block
     NC_MARGIN         = 96,            -- the block keeps this far from the map edge
     NC_MIN_ROOM       = 20,            -- block rows of room (up + down) the away side must have with all NC_NANO_COLS columns; else both ends of the line are tried too
@@ -462,6 +465,13 @@ LT.CFG = {
     NC_RETRO_NANOS    = 40,            -- ... while the block has fewer nanos, T2 cons rebuild nano rows first ...
     NC_HELPER_CAP_RECOVER = 40,        -- ... and up to this many free T1 cons help the nano rows ...
     NC_REDO_CONS_PER_FRONT = 6,        -- ... and a T1 front with lost rows / blocks to rebuild takes up to this many cons
+    NC_ECO_FIRST      = nil,           -- m/s: below this metal income the block builds eco first (block jobs over nano rows, no nano reach / lead needed, nano rows only on a real float); STACK
+    NC_ECO_FIRST_NANO_PER_INCOME = nil, -- ... plus one more nano row per this many m/s of income (nil = no more)
+    NC_ECO_FIRST_NANO_SESSIONS = nil,  -- ... and at most this many nano rows at once while eco first (STACK: 1, "a con adding on nanos"); nil = NC_LEAN's
+    NC_ECO_FIRST_FLOAT_INCOME = nil,   -- ... the income a float must come with to call a nano row (nil = 15; the opening bank is no float)
+    NC_FILL_BUSY_MIN  = nil,           -- a share: a T2 fill nano row only while at least this share of the block's nanos is building (STACK); nil = always
+    NC_AIRLAB_AT      = nil,           -- frame: the block's own air lab not before this either (STACK: 8:00, bot cons until then); nil = off
+    NC_AIRLAB_INCOME  = nil,           -- m/s: the block's own air lab (NC_AIRLAB_RECOVER) not before this metal income (STACK); nil = at once
     NC_AIRLAB_RECOVER = true,          -- no T1 air lab standing: a block becomes one (a borrowed ground con builds it when no air con is left)
     NC_UNIT_FRAC      = 0.7,           -- the fronts stop while the eco units (extractors, energy, storage, nanos) are over this share of the unit cap (nc2: 0.6 / 0.7 / 0.8 = 8.7k / 8.9k / 9.1k at 20:00)
     NC_CAP_WIND_FIRST = 0.85,          -- eco units over this share of that budget: the retro fronts take wind blocks first
@@ -514,12 +524,12 @@ local X = { LT = LT, CB = CB, BC = BC, CH = CH, Clock = Clock, Key = Key, jobs =
 -- a module reading an export that no earlier module made is an install-order mistake: fail at load, not 20 minutes into a game
 setmetatable(X, { __index = function(_, k) error("line_transition: X." .. tostring(k) .. " read before a module exported it (install order)", 2) end })
 for _, name in ipairs({ "con_orders", "grid_recovery", "grid_core", "grid_interrupts", "grid_helpers", "grid_retrofit",
-                        "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "con_lab", "line_labs", "spam_lab", "scout_lab", "lane_air_lab", "line_guard", "radar_ring", "line_decoy", "spine_cons",
+                        "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "con_lab", "line_labs", "spam_lab", "scout_lab", "lane_air_lab", "line_guard", "radar_ring", "line_decoy", "spine_cons", "band_t2",
                         "nano_cols/nanos", "nano_cols/measure", "nano_cols/ferry", "nano_cols/plan", "nano_cols/fronts", "nano_cols/crews", "nano_cols/recovery" }) do
     VFS.Include(INC .. name .. ".lua").Install(X)
 end
 local JOB_ORDER = { "silo", "consolidate", "retrofit", "lab2", "linenano", "nanocrew", "grid", "fusionhelp", "gridhelp", "spine", "spinet3",
-                    "ncnano", "ncbuild", "ncretro", "nchelp", "ncradar" }   -- registration order (the nc* jobs register only with NANO_COLS; ncradar only with NC_RADAR)
+                    "ncnano", "ncbuild", "ncretro", "nchelp", "ncradar", "bandt2" }   -- registration order (the nc* jobs register only with NANO_COLS; ncradar only with NC_RADAR)
 -- NANO_COLS replaces the mex grids: their jobs are not registered
 local NC_REPLACES = { consolidate = true, retrofit = true, nanocrew = true, grid = true, fusionhelp = true, gridhelp = true }
 
@@ -552,18 +562,37 @@ function LT.New(o)
                 retrofitPaused = false, siloPending = {}, siloJobs = {}, lab2Sessions = {}, lineRecQueue = {},
                 consolidateOn = false, consolidateJobs = {}, consolidatedKeys = {}, windBlocks = {}, reclaimingWinds = {},
                 ecellBP = o.ecellBP, ecellStates = {}, ecellStarted = 0 }
+    -- FIELDS (fields.lua, 2026-12-20): the spine + fields opening -- no line, no line vehicle lab; the box is the whole layout (in place:
+    -- the modules share the table through X.LINE_BOX) and the spine's frame / lattice come from the fields
+    T.fields = o.fields
+    if o.fields then
+        local b = o.fields.LineBoxB()
+        if b then LINE_BOX.x0, LINE_BOX.x1, LINE_BOX.z0, LINE_BOX.z1 = b.x0, b.x1, b.z0, b.z1 end
+        T.vpPhase = "off"
+    end
     -- The line's footprint follows its geometry (more lanes on the away side, a longer line).
-    LINE_BOX.x1 = o.LC.X0 + 64 * o.LC.K_LAST + 48
-    for _, d in ipairs(o.LC.LANES) do LINE_BOX.z0 = math.min(LINE_BOX.z0, d.z - 24) end
-    if o.LC.GROW and o.LC.ROW_MAX then                       -- rows grown later (LC.GrowRow) are inside the box from the start, so no grid lands on them
+    if not o.fields then LINE_BOX.x1 = o.LC.X0 + 64 * o.LC.K_LAST + 48 end
+    for _, d in ipairs(o.fields and {} or o.LC.LANES) do LINE_BOX.z0 = math.min(LINE_BOX.z0, d.z - 24) end
+    if o.LC.GROW and o.LC.ROW_MAX and not o.fields then      -- rows grown later (LC.GrowRow) are inside the box from the start, so no grid lands on them
         LINE_BOX.z0 = math.min(LINE_BOX.z0, -408 - 176 * o.LC.ROW_MAX - 24)
         local c = o.LC.ROW_COLS or 16
         LINE_BOX.x1 = math.max(LINE_BOX.x1, o.LC.X0 + 64 * c + 48)
         if o.LC.ROW_BOTH then LINE_BOX.x0 = math.min(LINE_BOX.x0, o.LC.X0 - 64 * c - 48) end
     end
+    -- BANDS (line_crew LC.BANDS): the box is every band the crew may grow, from the front edge (z1: the spine goes past it) back over
+    -- COLS columns and their stops; NEEDS' starter is inside band -1 / strip S0.
+    if o.layout and o.layout.isBands then
+        local B = o.LC.BandCfg
+        local nSide = math.ceil(B("MAX_BANDS") / 2)
+        local P = B("BAND") + B("STRIP")
+        LINE_BOX.x0 = math.min(-176, B("X_S0") - B("BAND") - (nSide - 1) * P - B("STRIP"))
+        LINE_BOX.x1 = B("X_S0") + B("STRIP") + (nSide - 1) * P + B("BAND") + B("STRIP")
+        LINE_BOX.z0 = B("ZF") - 64 * B("COLS") - B("STOP_BACK")
+        LINE_BOX.z1 = B("ZF")
+    end
     -- LC.FAN behind rows run back from column FAN_K0: the box reaches back over them.  The rows past the enemy-facing edge are NOT
     -- added to z1, so the spine (placed beyond z1) does not move toward the enemy; they sit behind the starter, away from it.
-    if o.LC.GROW and o.LC.FAN then
+    if o.LC.GROW and o.LC.FAN and not o.fields then
         LINE_BOX.x0 = math.min(LINE_BOX.x0, o.LC.X0 + 64 * (o.LC.FAN_K0 - o.LC.FAN_COLS + 1) - 32 - 16)
     end
     -- Which outer lane faces the enemy (the map centre): the vehicle lab and the spine go there; the air lab and the
@@ -643,10 +672,22 @@ function LT.PickSite(T, opts)
         if bxw then
             local lane = T.L.lanes[laneID]
             local at = {}                       -- at[row][k] = slot, open ones only
-            for _, s in ipairs(lane.slots) do
-                if s.state == "free" then at[s.row] = at[s.row] or {}; at[s.row][s.k] = s end
+            -- BANDS (line_crew LC.BANDS): cells by column (s.col); opts.hold takes the cells held for it (the vehicle lab's), and any
+            -- other site only cells behind the builder's walk (in front of it in b-z), never the band it is about to walk through
+            local band, minBz = lane.band, nil
+            if band and not opts.hold then
+                local _, cbz = LC.ToB(T.L, bxw, bzw)
+                minBz = cbz + LC.BandCfg("BEHIND")
             end
-            for k0 = LC.K_FIRST, LC.K_LAST - (cols - 1) do
+            for _, s in ipairs(lane.slots) do
+                local ok
+                if opts.hold then ok = s.state == "held" and s.hold == opts.hold
+                else ok = s.state == "free" and (not minBz or s.bz >= minBz) end
+                if ok then at[s.row] = at[s.row] or {}; at[s.row][s.col or s.k] = s end
+            end
+            local kFirst, kLast = LC.K_FIRST, LC.K_LAST
+            if band then kFirst, kLast = 0, #lane.stops - 1 end
+            for k0 = kFirst, kLast - (cols - 1) do
                 local slots, ok = {}, true
                 for row = 1, 2 do
                     for k = k0, k0 + cols - 1 do
@@ -673,7 +714,8 @@ function LT.PickSite(T, opts)
     local cands = {}
     for _, s in ipairs(T.L.lanes[best.lane].slots) do
         if s.state == "free" and not inLab[s] then
-            local beside = (s.k == best.k0 - 1 or s.k == best.k0 + cols) and 0 or 1
+            local kk = s.col or s.k
+            local beside = (kk == best.k0 - 1 or kk == best.k0 + cols) and 0 or 1
             cands[#cands + 1] = { s = s, beside = beside, d = math.sqrt((s.wx - best.wx) ^ 2 + (s.wz - best.wz) ^ 2) }
         end
     end
@@ -733,7 +775,7 @@ end
 local function UpdateWait(T, frame, res)
     local LC = T.LC
     -- SPINE_EARLY: the spine starts once the vehicle lab has its site, not when the first grid opens (a late air lab must not hold the army back)
-    if (T.CFG.SPINE_EARLY or T.CFG.AIR_LAB == false) and T.spineMod and not T.spineOn and T.vpSite then X.StartSpine(T, frame) end
+    if (T.CFG.SPINE_EARLY or T.CFG.AIR_LAB == false) and T.spineMod and not T.spineOn and (T.vpSite or T.fields) then X.StartSpine(T, frame) end
     if T.CFG.AIR_LAB == false then T.phase = "noair"; return end
     -- LINE_AIR_LAB_VIA_NC (2026-12-15, user: "If you are going to make an air lab in the nano cols so quickly cut the one in the line.  You don't
     -- need too that early"): with NC_EARLY the block's own air lab is the line's air lab -- no second one.  While the block's lab is being built
@@ -1071,6 +1113,7 @@ end
 -- lab's two nanos reach it; the labs face away from the line and the stack of cells runs PARALLEL to the line.
 -- Returns { geo, baseX, baseZ } (base = one cell behind cell 1) or nil.
 local function SpineGeo(T, dbx, behind)
+    if T.fields and not dbx and not behind then return T.fields.SpineGeo() end     -- FIELDS: the fixed lattice's frame
     local SPINE, LC = T.spineMod, T.LC
     local lane = VpLane(T)
     if not lane then return nil end
@@ -1129,7 +1172,8 @@ local function SpineEnv(T, g)
         EarlyCons = T.CFG.SPINE_EARLY_CONS,    -- one ground con until cell 1 is built
         AnchorKey   = Key,
         Reserve     = function(key) T.assigned[key] = true end,
-        CellOK      = function(ax, az) return not InsideLine(T, ax, az) end,
+        CellOK      = (not T.fields) and function(ax, az) return not InsideLine(T, ax, az) end or nil,    -- (FIELDS: the lattice is inside the layout's box)
+        GridLayout  = T.fields and function() return T.fields.GridLayout() end or nil,           -- FIELDS: slot_spine GRID's fixed lattice
         TakeCon     = function(defID, t1Only) return SpineTakeCon(T, defID, t1Only) end,
         ReturnCon   = function(uid) SpineReturnCon(T, uid) end,
         QueueAirCon = function() QueueAirCon(T, T.frame) end,
@@ -1255,6 +1299,8 @@ StartSpine = function(T, frame)
     -- SPINE_AT_VP (needs clean-up A, 2026-11-29): with VP2 off the spine still waits for the line's vehicle lab (its con comes from it), and opens
     -- the moment it stands (UpdateSpineOpen: no VP2, no delay); without this the early metal float opened 4 blocks at 1:32 that no con served
     if T.CFG.SPINE_AT_VP and not T.CFG.VP2 and SPINE.SetOpenAfter then SPINE.SetOpenAfter(math.huge) end
+    -- FIELDS: the first block is lab #1's (the commander builds it): it opens once lab #1 stands (LT.FieldsLabUp)
+    if T.fields and SPINE.SetOpenAfter then SPINE.SetOpenAfter(math.huge) end
     T.spineOn = true
     -- the spine's ground cons are a broker pool (C2): the sink / the line decoy labs borrow them through CB.TakeAny and give them back by owner
     local SM = T.spineMod
@@ -1285,6 +1331,7 @@ X.StartSpine = StartSpine   -- grid_core opens the spine once the first grid sta
 -- Spot: the middle of the 2x2 block, facing outward (toward the lane's corridor, which the lab's units leave by).
 local function VpSpot(T, site)
     local out = (site.lane == 3) and 1 or -1            -- b-z outward: lane 3 is south of the line, lane 4 north
+    if T.L.isBands then out = 1 end                      -- (BANDS: both labs stand at band +1's front, doors toward the spine)
     local ox, oz = T.LC.Rotate(0, out, T.L.rot)
     local face = FacingFor(ox, oz)
     if not T.vpSpotLogged then
@@ -1304,7 +1351,7 @@ end
 
 local function ReleaseVpSite(T)
     if not T.vpSite then return end
-    for _, s in ipairs(T.vpSite.slots) do s.state = "free" end
+    for _, s in ipairs(T.vpSite.slots) do s.state = s.hold and "held" or "free" end      -- (BANDS: the lab's held cells stay held for it)
     for _, s in ipairs(T.vpSite.nanos) do s.state = "free" end
     T.vpSite = nil
 end
@@ -1317,7 +1364,7 @@ local function UpdateVehicleLab(T, frame, res)
     if T.vpSite and not LC.LaneBuilder(T.crew, T.vpSite.lane) then ReleaseVpSite(T) end
     if not T.vpSite then
         local lane = VpLane(T)
-        local site = lane and LT.PickSite(T, { lanes = { lane }, cols = T.CFG.VP_COLS })
+        local site = lane and LT.PickSite(T, { lanes = T.L.isBands and { 3, 2 } or { lane }, cols = T.CFG.VP_COLS, hold = T.L.isBands and "vp" or nil })
         if not site then
             if frame % 300 == 0 and lane and LC.LaneBuilder(T.crew, lane) then
                 local open = 0
@@ -1407,6 +1454,7 @@ end
 
 -- Called by line_crew when a job ends.
 function LT.OnJobDone(T, j, state)
+    if j.tag == "bt2nano" then return end      -- (BAND_T2: band_t2.lua watches its nano spots itself)
     if j.tag == "vp2" then j.tag = "vp"; LT.OnJobDone(Vp2(T), j, state); j.tag = "vp2"; return end
     if j.tag == "vp2nano" then j.tag = "vpnano"; LT.OnJobDone(Vp2(T), j, state); j.tag = "vp2nano"; return end
     if j.tag == "t2bot" or j.tag == "t2bnano" then T2BotJobDone(T, j, state); return end
@@ -1690,6 +1738,7 @@ function LT.Update(T, frame, res)
     end
     if T.CFG.CON_LAB2 then X.UpdateConLab2(T, frame, res) end      -- (every phase: con #20 can come before the air lab)
     if T.CFG.LINE_LABS then X.UpdateLineLabs(T, frame, res) end
+    if T.CFG.BAND_T2 then X.UpdateBandT2(T, frame, res) end
     -- NC_EARLY (2026-12-15): the nano-column block opens at FROM, before the line's air lab (UpdateGrids only runs once that stands) -- the
     -- block's air lab then comes from NC_AIRLAB_RECOVER (a ground con), and NC_FROM_LINE sends it line cons
     local NE = T.CFG.NC_EARLY
@@ -1799,6 +1848,7 @@ function LT.OnUnitFinished(T, unitID, defID, x, z)
             CB.Claim(T.CB, unitID, "spine")
         end
     end
+    if T.CFG.BAND_T2 then X.BandT2UnitFinished(T, unitID, defID) end
     if T.spineOn then T.spineMod.OnUnitFinished(unitID, defID, x, z) end
     if T.nc then X.NcUnitFinished(T, unitID, defID, x, z) end
     CB.EachSession(T.CB, function(st) T.BP.OnUnitFinished(st, unitID, defID, x, z) end)
@@ -1829,7 +1879,22 @@ function LT.AdoptCon(T, unitID, owner)
     return true
 end
 
+-- FIELDS: lab #1 stands -- the macro holds it (its cons are the fields'); the spine's first block (its cell) opens now
+function LT.FieldsLabUp(T, labID)
+    T.fieldsLab = labID
+    T.spineOpenWanted = true
+    if T.spineMod and T.spineMod.KeepLab then T.spineMod.KeepLab(labID) end
+    if T.spineMod and T.spineMod.HostHold then T.spineMod.HostHold(labID, true) end      -- (its queue is the macro's until the hand-over)
+end
+-- FIELDS: the macro lets lab #1 go -- it is the army's vehicle lab from here (RAID_FOCUS, the early-grunt stop), its cons are the spine's
+function LT.FieldsHandOver(T, labID, frame)
+    T.fieldsLab = nil
+    T.vpID, T.vpDoneFrame = labID, T.vpDoneFrame or frame
+    if T.spineMod and T.spineMod.HostHold then T.spineMod.HostHold(labID, false) end
+end
+
 function LT.OnUnitFromFactory(T, unitID, defID, factID)
+    if T.fields and factID and factID == T.fieldsLab then return end     -- FIELDS: lab #1's units are the macro's while it holds the lab
     if factID and factID == T.airLabID then Spring.GiveOrderToUnit(unitID, CMD_STOP, {}, {}) end
     local gd = UnitDefs[defID]
     if T.CFG.RADAR_RING_ANY_LAB and LT.RadarRingOwns(T, unitID) then return end   -- a radar-ring con from a spine lab is the ring's, not the spine's

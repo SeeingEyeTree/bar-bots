@@ -283,6 +283,8 @@ M.GRID_DEFAULTS = {
     BLOCK_LAB        = false,
     SWAP_NEAR_CON    = false,  -- (2026-12-15) a lab / clear job's far builder (> SWAP_FAR) is swapped for a free spine con SWAP_GAIN closer
     SWAP_FAR         = 500,
+    FLOAT_MIN_INCOME = nil,    -- (2026-12-20, FIELDS) m/s: below this income a full bank is not a float (the game's 1000-metal start opened
+                               -- all 8 fixed blocks in the first 40 s); nil = off
     SWAP_GAIN        = 300,  -- (2026-12-15) true / a lab name: a block whose nanos all stand gets a lab in its free lab slot, whatever the plan says (BlockLabs)
 }
 
@@ -1011,7 +1013,7 @@ local function RealObstacles(L)
     local items = {}
     ro.items = items
     if not any then return items end
-    local pad = (G.REAL_OBS_R or 480) + SG.CFG.PITCH          -- the next row's cells are tested too
+    local pad = (G.REAL_OBS_R or 480) + (L.grid.pitch or SG.CFG.PITCH)          -- the next row's cells are tested too
     for _, uid in ipairs(Spring.GetUnitsInRectangle(x0 - pad, z0 - pad, x1 + pad, z1 + pad) or {}) do
         if not (S.labs[uid] or S.nanos[uid]) then
             local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
@@ -1087,9 +1089,12 @@ local function GridCellOK(i, j, maxFrac, L)
     local G, env = GCfg(), S.env
     L = L or S.lat0
     local side = L.side or G.SIDE
-    if i < 0 or j < -side or j > G.COLS - 1 + side then return nil, "range" end
-    if L.maxRow and i > L.maxRow then return nil, "ring" end          -- (OFFSHOOTS ROWS: an edge strip one block deep)
     local key = i .. ":" .. j
+    if S.fixedSet and L == S.lat0 then
+        local grown = S.fixedGrow and i > S.fixedMaxI and i <= S.fixedMaxI + S.fixedGrow and (j == 0 or j == 1)
+        if not S.fixedSet[key] and not grown then return nil, "range" end           -- (FIXED LATTICE: the listed cells, then its grow rows)
+    elseif i < 0 or j < -side or j > G.COLS - 1 + side then return nil, "range" end
+    if L.maxRow and i > L.maxRow then return nil, "ring" end          -- (OFFSHOOTS ROWS: an edge strip one block deep)
     if L.cells[key] then return nil, "taken" end
     if L.badCells[key] and S.frame < L.badCells[key] then return nil, "rests" end
     local x, z = SG.ToWorld(L.grid, SG.BlockUV(L.grid, i, j))
@@ -1108,11 +1113,20 @@ local function GridCellOK(i, j, maxFrac, L)
     if env.Safe and not env.Safe(x, z, L.safeR or G.SAFE_R) then return nil, "threat" end
     if Spring.TestBuildOrder then
         local vp, nd = UnitDefNames[Cfg().FIRST_VP_NAME or "corvp"], UnitDefNames.cornanotc
-        if vp and Spring.TestBuildOrder(vp.id, x, Spring.GetGroundHeight(x, z) or 0, z, (L.geo or S.geo).facing) == 0 then return nil, "ground" end
+        -- (FIXED LATTICE: a lab / nano of ours already standing on its spot is not a blocker -- the fields' lab #1 is block 1's lab)
+        local function Own(px, pz, isLab)
+            if not S.fixedSet then return false end
+            for _, uid in ipairs(Spring.GetUnitsInCylinder(px, pz, isLab and 40 or 20, Spring.GetMyTeamID()) or {}) do
+                local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+                if d and ((isLab and d.isFactory) or (not isLab and nd and d.id == nd.id)) then return true end
+            end
+            return false
+        end
+        if vp and Spring.TestBuildOrder(vp.id, x, Spring.GetGroundHeight(x, z) or 0, z, (L.geo or S.geo).facing) == 0 and not Own(x, z, true) then return nil, "ground" end
         if nd then
             for _, c in ipairs({ { 72, 72 }, { 72, -72 }, { -72, 72 }, { -72, -72 } }) do
                 local cx, cz = x + L.grid.dx * c[1] + L.grid.px * c[2], z + L.grid.dz * c[1] + L.grid.pz * c[2]
-                if Spring.TestBuildOrder(nd.id, cx, Spring.GetGroundHeight(cx, cz) or 0, cz, 0) == 0 then return nil, "ground" end
+                if Spring.TestBuildOrder(nd.id, cx, Spring.GetGroundHeight(cx, cz) or 0, cz, 0) == 0 and not Own(cx, cz, false) then return nil, "ground" end
             end
         end
     end
@@ -1132,6 +1146,35 @@ local function GridPickCell(L)
     local px, pz, why
     if main then px, pz, why = PullPoint() else px, pz, why = L.Pull() end
     local side = L.side or G.SIDE
+    -- FIXED LATTICE: the listed cells in their order -- the first free one that passes
+    if S.fixedCells and main then
+        local fails = {}
+        for _, c in ipairs(S.fixedCells) do
+            if not L.cells[c.i .. ":" .. c.j] then
+                local x, z = GridCellOK(c.i, c.j, nil, L)
+                if x then return { i = c.i, j = c.j, x = x, z = z, why = "fixed", tier = 0 } end
+                fails[#fails + 1] = string.format("%d:%d %s", c.i, c.j, tostring(z))
+                if z ~= "rests" then L.badCells[c.i .. ":" .. c.j] = S.frame + G.BAD_CELL_S * 30 end
+            end
+        end
+        for i = S.fixedMaxI + 1, S.fixedMaxI + (S.fixedGrow or 0) do      -- (grow rows, nearest first; a row behind an unfilled one waits)
+            local open = 0
+            for _, j in ipairs(S.fixedCols) do
+                if L.cells[i .. ":" .. j] then open = open + 1
+                else
+                    local x, z = GridCellOK(i, j, nil, L)
+                    if x then return { i = i, j = j, x = x, z = z, why = "fixed+grow", tier = 0 } end
+                    fails[#fails + 1] = string.format("%d:%d %s", i, j, tostring(z))
+                end
+            end
+            if open < #S.fixedCols then break end
+        end
+        if #fails > 0 and S.frame - (L.failLogF or -1e9) >= 900 then
+            L.failLogF = S.frame
+            Log("grid: no fixed cell can open (%s)", table.concat(fails, ", "))
+        end
+        return nil
+    end
     local mine = {}
     for _, b in ipairs(S.blocks) do if b.gi and LatOf(b) == L then mine[#mine + 1] = b end end
     local cand, seen = {}, {}
@@ -1239,6 +1282,34 @@ end
 -- at the enemy (env.Foe, snapped to the 4 directions), never back into the line (the host's front, dot >= 0).
 local function GridSetup()
     local env, G = S.env, GCfg()
+    -- FIXED LATTICE (fields.lua, 2026-12-20): the host gives the origin, the axis, the pitch and the cells in the order they open
+    -- (env.GridLayout); no re-axis toward the enemy, no origin shift toward standing nanos, only the listed cells
+    local fixed = env.GridLayout and env.GridLayout()
+    if fixed then
+        local geo = SP.GeometryFor(fixed.dx, fixed.dz)
+        local pxr, pzr = RotateOffset(0, 1, geo.rot)
+        geo.px, geo.pz = pxr, pzr
+        S.geo = geo
+        S.grid = SG.New { ox = fixed.ox, oz = fixed.oz, dx = fixed.dx, dz = fixed.dz, px = pxr, pz = pzr, cols = G.COLS, pitch = fixed.pitch }
+        S.cells, S.gslots, S.badCells = {}, {}, {}
+        S.fixedCells = fixed.cells
+        S.fixedNoLanes = fixed.lanes == false
+        -- grow = n: past the listed cells, n more rows toward the enemy in the listed columns (the list's order of columns)
+        S.fixedGrow, S.fixedMaxI, S.fixedCols = fixed.grow, -1, {}
+        local seenJ = {}
+        for _, c in ipairs(fixed.cells) do
+            S.fixedMaxI = math.max(S.fixedMaxI, c.i)
+            if not seenJ[c.j] then seenJ[c.j] = true; S.fixedCols[#S.fixedCols + 1] = c.j end
+        end
+        S.fixedSet = {}
+        for _, c in ipairs(fixed.cells) do S.fixedSet[c.i .. ":" .. c.j] = true end
+        S.lat0 = { id = 0, main = true, grid = S.grid, cells = S.cells, gslots = S.gslots, badCells = S.badCells, geo = geo }
+        S.lats = { S.lat0 }
+        if env.blueprints and env.blueprints.GRID then env.blueprint = env.blueprints.GRID end
+        Log("start (GRID fixed): origin (%d, %d), axis (%d, %d), lab facing %d, pitch %d, %d cells", fixed.ox, fixed.oz, fixed.dx, fixed.dz,
+            geo.facing, fixed.pitch, #fixed.cells)
+        return
+    end
     local host = S.geo
     local ox, oz = M.BlockAnchor(host, env.baseX, env.baseZ, 1)
     ox, oz = math.floor(ox / 16 + 0.5) * 16, math.floor(oz / 16 + 0.5) * 16
@@ -1444,7 +1515,8 @@ local function OpenBlock(L)
         local nMain = 0
         for _, b in ipairs(S.blocks) do if not b.lat or b.lat == S.lat0 then nMain = nMain + 1 end end
         if not off and G.MAX_BLOCKS and nMain >= G.MAX_BLOCKS then return nil end
-        if not off and nMain == 0 then GridAnchorToLine() end
+        if not off and S.fixedCells and nMain >= #S.fixedCells + 2 * (S.fixedGrow or 0) then return nil end     -- (FIXED LATTICE: every cell is open)
+        if not off and nMain == 0 and not S.fixedCells then GridAnchorToLine() end
         -- CHAIN: the first block is the anchored cell (GridPickCell's pull point picked a cell out of the standing nanos' reach)
         if G.CHAIN and not off and nMain == 0 and S.anchorCell then
             local a = S.anchorCell
@@ -1517,7 +1589,8 @@ local function OpenBlock(L)
     if cell then
         block.gi, block.gj = cell.i, cell.j
         LatOf(block).cells[cell.i .. ":" .. cell.j] = block
-        GridAddSlots(block)
+        if not (S.fixedCells and S.fixedNoLanes) then GridAddSlots(block) end   -- (FIXED LATTICE with lanes = false: the lanes are roads)
+        if S.fixedCells and M.ClaimStandingLab then M.ClaimStandingLab(block) end   -- (FIXED LATTICE: lab #1 already stands in block 1's slot)
         if env.OnGridCell then env.OnGridCell(ax, az) end
         Log("opened block #%d at (%d, %d) [%d:%d] toward the %s: %d nanos (%d held)%s", block.index, ax, az, cell.i, cell.j, cell.why or "?", n, #block.held,
             cell.leap and " -- a LEAP" or "")
@@ -3845,6 +3918,7 @@ function M.Update(frame, res)
         if G and res and res.metal and res.metalStorage and res.metalStorage > 0 then
             local was = S.gridFloat
             S.gridFloat = res.metal >= G.FLOAT_BANK * res.metalStorage or res.metal >= G.FLOAT_S * math.max(S.income or 0, 1)
+            if G.FLOAT_MIN_INCOME and (S.income or 0) < G.FLOAT_MIN_INCOME then S.gridFloat = false end   -- (the opening's bank is not a float)
             S.bankM = res.metal
             if S.gridFloat and not was then Log("grid: metal floats (%.0f banked, income %.0f): the lattice grows fast", res.metal, S.income or 0) end
         else
@@ -4086,6 +4160,61 @@ function M.OnUnitCreated(uid, defID, builderID)
     end
 end
 
+-- A lab standing in a slot becomes the slot's lab (OnUnitFinished; ClaimStandingLab).
+local function RegisterSlotLab(uid, d, slot)
+    local absorb = (d.metalCost or 0) / Cfg().ABSORB_SECONDS
+    local L = { slot = slot, name = d.name, conMade = 0, absorb = 1 }
+    -- what the lab can absorb: the share-weighted unit cost of the comp units it builds
+    local opt = {}
+    for _, o in ipairs(d.buildOptions or {}) do opt[o] = true end
+    local sm, ss = 0, 0
+    for _, u in ipairs(S.units) do if opt[u.defID] then sm, ss = sm + u.share * Metal(u.defID), ss + u.share end end
+    if ss > 0 then absorb = sm / ss / Cfg().ABSORB_SECONDS end
+    L.absorb = math.max(absorb, 1)
+    S.labs[uid] = L
+    slot.uid, slot.labName, slot.state = uid, d.name, "lab"
+    Log("slot %d: %s stands", slot.id, d.name)
+    local G = GCfg()
+    if G then
+        if G.HIGH and BPR then BPR.SetHigh(uid, S.frame) end
+        GridOnLab(slot)
+    end
+    if S.keepLabs and S.keepLabs[uid] then L.keep, slot.keep = true, true end
+end
+
+-- FIXED LATTICE (fields.lua): a block opened over a lab of ours that already stands (lab #1, the commander's) takes it into its lab slot.
+function M.ClaimStandingLab(block)
+    for _, slot in ipairs(block.slotsIdx or {}) do
+        if slot.state == "free" then
+            for _, uid in ipairs(Spring.GetUnitsInCylinder(slot.wx, slot.wz, 70, Spring.GetMyTeamID()) or {}) do
+                local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+                if d and d.isFactory and not S.labs[uid] and not Spring.GetUnitIsBeingBuilt(uid) then
+                    RegisterSlotLab(uid, d, slot)
+                    Log("block %d: the %s already standing in lab slot %d is its lab", block.index, d.name, slot.id)
+                    break
+                end
+            end
+        end
+    end
+end
+
+-- A spine lab the host holds for a while (FIELDS: lab #1 makes the fields' cons first): lab_rules leaves its queue to the host (HostHeld).
+function M.HostHold(uid, on)
+    if not S then return end
+    S.hostHeld = S.hostHeld or {}
+    S.hostHeld[uid] = on and true or nil
+end
+function M.HostHeld(uid) return S ~= nil and S.hostHeld ~= nil and S.hostHeld[uid] == true end
+
+-- A lab the host wants kept whatever the plan says (FIELDS: lab #1): never reclaimed as unneeded or surplus.
+function M.KeepLab(uid)
+    if not S then return end
+    S.keepLabs = S.keepLabs or {}
+    S.keepLabs[uid] = true
+    local L = S.labs[uid]
+    if L then L.keep = true; if L.slot then L.slot.keep = true end end
+end
+
 function M.OnUnitFinished(uid, defID, x, z)
     if not S then return end
     S.slotLabNames = S.slotLabNames or { corlab = true, corvp = true, coralab = true, coravp = true, corgant = true }
@@ -4097,23 +4226,7 @@ function M.OnUnitFinished(uid, defID, x, z)
     if d.isFactory then
         local slot = SlotAt(x, z, d.name)
         if slot then
-            local absorb = (d.metalCost or 0) / Cfg().ABSORB_SECONDS
-            local L = { slot = slot, name = d.name, conMade = 0, absorb = 1 }
-            -- what the lab can absorb: the share-weighted unit cost of the comp units it builds
-            local opt = {}
-            for _, o in ipairs(d.buildOptions or {}) do opt[o] = true end
-            local sm, ss = 0, 0
-            for _, u in ipairs(S.units) do if opt[u.defID] then sm, ss = sm + u.share * Metal(u.defID), ss + u.share end end
-            if ss > 0 then absorb = sm / ss / Cfg().ABSORB_SECONDS end
-            L.absorb = math.max(absorb, 1)
-            S.labs[uid] = L
-            slot.uid, slot.labName, slot.state = uid, d.name, "lab"
-            Log("slot %d: %s stands", slot.id, d.name)
-            local G = GCfg()
-            if G then
-                if G.HIGH and BPR then BPR.SetHigh(uid, S.frame) end
-                GridOnLab(slot)
-            end
+            RegisterSlotLab(uid, d, slot)
         elseif BlockAt(x, z) or S.slotLabNames[d.name] then
             Log("%s finished at (%d, %d) and matches no slot", d.name, x, z)
         end

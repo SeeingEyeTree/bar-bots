@@ -250,6 +250,7 @@ function LC.Layout(comX, comZ, mapX, mapZ, starter, rotOverride)
         return lane
     end
     L.makeLane = MakeLane
+    if LC.BANDS then LC.BandsLayout(L, boxes); return L end      -- BANDS: the lanes run away from the enemy (see LC.BandsLayout)
     for _, def in ipairs(LC.LANES) do MakeLane(def) end
     for j = LC.NANO_J[1], LC.NANO_J[2] do
         local bx = LC.NANO_X0 + 48 * j
@@ -261,6 +262,301 @@ function LC.Layout(comX, comZ, mapX, mapZ, starter, rotOverride)
         end
         L.nanos[#L.nanos + 1] = s
     end    return L
+end
+
+-- ── BANDS (2026-12-20, CORE_v5_BANDS, knowledge/plans/bands_2026-12-20.md) ───────────────────────────────────────────────
+-- The line turned into bands.  The b-frame is the line's own (b+z points at the enemy, FORCE_ROT), so the starter, lab #1, the
+-- vehicle lab and the spine stay where NEEDS has them; the LANES turn: every band runs along -z (away from the enemy) from the
+-- front edge ZF, and the bands stack along b+x with a nano strip between two bands (N B N B):
+--   strip S0 x X_S0 .. X_S0 + STRIP (NEEDS' first nano is in it), band +1 just past it, band -1 just before it, then a band and a
+--   strip every BAND + STRIP outward.  A band is 5 rows across (x0 + 32 + 64 r) and COLS columns long (z = ZF - 32 - 64 c).
+-- Two lines per band: A between rows 1 / 2 (rows 1, 2, 3), B between rows 4 / 5 (rows 5, 4, 3); row 3's cells are shared objects.
+-- A line is an ORDERED lane (slots column by column, 3 per column, slot.stop = its column's stop).  A column's stop is STOP_BACK
+-- further back than its centre (the corner of four cells not built yet), and a builder only builds a cell at least BEHIND in front
+-- of it (PickSlot), so it never builds the column it stands on.  Nanos are an interrupt (LC.BandNano), from a budget the whole
+-- crew shares (LC.Update).
+LC.BANDS = nil           -- a table (options below) = on; nil = the old line
+LC.BANDS_DEFAULTS = {
+    ZF = 112,            -- the front edge (b-z) the bands start from: lab #1's front (its door faces +z, never walled in)
+    X_S0 = 112,          -- strip S0's -x edge
+    STRIP = 144,         -- a nano strip: 3 nanos (48)
+    BAND = 320,          -- a band: 5 mexes (64) = 4 fusions (80)
+    COLS = 32,           -- columns per band (cells past the map margin are dead)
+    STOP_BACK = 96,      -- a column's stop, behind its centre
+    BEHIND = 48,         -- a cell is built only when it is at least this far in front of the builder (b-z)
+    REACH_MAX = 8,       -- user: a con adds a nano only while fewer than this many nanos reach the cell it builds next
+    NANO_R = 400,        -- nano reach (cornanotc buildDistance)
+    BANK_FLOOR = 100,    -- the budget (BandBudget, in rates): metal spare = income - pull + (bank - BANK_FLOOR) / BANK_S ...
+    E_FLOOR_FRAC = 0.25, -- ... energy spare = income - pull + (bank - E_FLOOR_FRAC x storage) / BANK_S ...
+    BANK_S = 30,
+    NANO_M_RATE = 3.7,   -- ... over what one nano going up (one con) draws: 230 m / 62 s, 3200 E / 62 s; the smaller of the two
+    NANO_E_RATE = 52,
+    E_STALL_FRAC = 0.08, -- no nano while the energy bank is under this share of storage with energy pull over income
+    MAX_BANDS = 14,      -- most bands (the two first ones included)
+    CON_GATE_FROM = nil, -- n: con #n and later wait until every band con has CON_GATE_NANOS finished nanos in reach of its next cell (LC.BandsSaturated;
+    CON_GATE_NANOS = 1,  -- macro MaybeQueueNextCon), or the metal bank is over CON_GATE_BANK.  nil = NEEDS' pacing
+    CON_GATE_BANK = 400,
+    CON_GATE_UNTIL = nil,  -- frame: the gate only before it (the opening).  After it the bands' idle nanos are the sign they want cons: frames placed
+                           -- bind (eco_sim bnd9, gate all game: 16% idle BP and a 750-950 bank at 6-8 min, 8:00 income 271 against 335 without it)
+    CON_GATE_MAX_S = 30, -- ... and at most this long (user: "slightly later"; no cap held con #5 101 s: 4 cons at 4:00, 8:00 income 251 against 335, eco_sim bnd8)
+    AIR_CONS = false,    -- true (or a unit name): once the spine's T1 air lab stands the line's cons are air cons (corca) from it (macro LineConSource)
+    SPREAD = true,       -- the budget's nanos go to the cons with the fewest nanos covering their next cell (BandBudget)
+    PLACE_NANOS = 3,     -- place-and-go: a band con leaves a frame it placed to the nanos once this many finished ones reach it (0 = off) ...
+    PLACE_BANK = 50,     -- ... and the metal bank is at least this (in a metal stall more frames only spread the metal thinner)
+    HELP_MAX = 2,        -- band builders (the commander too) helping one band nano frame at most (LC.BandHelp); 0 = off
+    CMDR_WALKS = 16,     -- the commander leaves its band before its walk number this many (a con takes the band over).  (4: it left at 1:41 --
+                         -- its band's front cells are the starter's, so the first walks are quick -- and its 300 BP went to the lab's cons: eco_sim
+                         -- 4:00 income 14 against NEEDS' 39, bnd1)
+    OPEN_NANOS = nil,    -- n: a new band opens only when every band con at work has n finished nanos in reach of its next cell (LC.GrowBand) ...
+    OPEN_BANK = 1500,    -- ... or the metal bank is over this
+    NANO_WALK = 128,     -- a con may walk this far past its reach to place a nano chained to another (LC.BandNanoSpot)
+    ESTOR_LANES = {},    -- lanes with an energy-storage cell (e.g. { 1, 2 }) ...
+    ESTOR_COL = 6,       -- ... at this column, row 1
+    VP_COLS = 2,         -- lane 3's first columns, rows 1-2, are held for the vehicle lab (line_transition PickSite opts.hold = "vp")
+    LOG = true,
+}
+local function BC(k)
+    local b = LC.BANDS
+    if type(b) == "table" and b[k] ~= nil then return b[k] end
+    return LC.BANDS_DEFAULTS[k]
+end
+LC.BandCfg = BC
+
+local function BandX0(i)       -- a band's -x edge (i = +1, +2 .. or -1, -2 ..)
+    local P = BC("BAND") + BC("STRIP")
+    if i > 0 then return BC("X_S0") + BC("STRIP") + (i - 1) * P end
+    return BC("X_S0") - BC("BAND") - (-i - 1) * P
+end
+
+local function OffMap(L, wx, wz)
+    local m = LC.MAP_MARGIN
+    return wx < m or wz < m or wx > L.mapX - m or wz > L.mapZ - m
+end
+
+-- The strip of 3 x n nano spots with its -x edge at sx (made once, shared by the two bands beside it).
+local function BandStrip(L, sx)
+    L.strips = L.strips or {}
+    if L.strips[sx] then return L.strips[sx] end
+    local st = { x0 = sx, spots = {} }
+    local n = math.floor(BC("COLS") * 64 / 48)
+    for m = 0, n - 1 do
+        for j = 0, 2 do
+            local bx, bz = sx + 24 + 48 * j, BC("ZF") - 24 - 48 * m
+            local wx, wz = LC.World(L, bx, bz)
+            local s = { kind = "nano", bx = bx, bz = bz, wx = wx, wz = wz, j = j, m = m, strip = sx, state = "free", retries = 0, band = true }
+            local box = { x0 = bx - 24, x1 = bx + 24, z0 = bz - 24, z1 = bz + 24 }
+            for _, b in ipairs(L.bandBoxes or {}) do if Hits(box, b) then s.state = "starter" end end
+            if OffMap(L, wx, wz) then s.state = "dead" end
+            st.spots[#st.spots + 1] = s
+            L.nanos[#L.nanos + 1] = s
+        end
+    end
+    L.strips[sx] = st
+    return st
+end
+
+-- Band i: its 5 x COLS cells, its two strips, and its two lanes (ids idA = line A, idB = line B).  Returns the two lanes.
+local function MakeBand(L, i, idA, idB)
+    local x0, ZF = BandX0(i), BC("ZF")
+    local cols = BC("COLS")
+    local cells = {}
+    for r = 1, 5 do
+        cells[r] = {}
+        for c = 0, cols - 1 do
+            local bx, bz = x0 + 32 + 64 * (r - 1), ZF - 32 - 64 * c
+            local wx, wz = LC.World(L, bx, bz)
+            local s = { kind = "slot", bx = bx, bz = bz, wx = wx, wz = wz, col = c, state = "free", retries = 0, band = i }
+            local box = { x0 = bx - 32, x1 = bx + 32, z0 = bz - 32, z1 = bz + 32 }
+            for _, b in ipairs(L.bandBoxes or {}) do if Hits(box, b) then s.state = "starter" end end
+            if OffMap(L, wx, wz) then s.state = "dead" end
+            cells[r][c] = s
+        end
+    end
+    -- strips: inner (toward S0) and outer
+    local inner = (i > 0) and BandStrip(L, x0 - BC("STRIP")) or BandStrip(L, x0 + BC("BAND"))
+    local outer = (i > 0) and BandStrip(L, x0 + BC("BAND")) or BandStrip(L, x0 - BC("STRIP"))
+    local function Lane(id, lineX, rows, strip, name)
+        local lane = { id = id, name = name, band = i, ordered = true, x = lineX, z = lineX, rows = {}, slots = {}, stops = {},
+                       done = false, dir = 1, L = L, nanoSpots = strip.spots }
+        local k = 0
+        for c = 0, cols - 1 do
+            local sbz = ZF - 32 - 64 * c - BC("STOP_BACK")
+            local swx, swz = LC.World(L, lineX, sbz)
+            lane.stops[c + 1] = { idx = c + 1, bx = lineX, bz = sbz, wx = swx, wz = swz, lane = id, col = c }
+            local stopOff = OffMap(L, swx, swz)
+            for ri, r in ipairs(rows) do
+                local s = cells[r][c]
+                k = k + 1
+                s.k, s.stop, s.row = k, c + 1, ri          -- (row 3 gets the same k / stop / row from both lanes: 3c + 3, c + 1, 3)
+                s.lane = s.lane or id
+                if stopOff and s.state == "free" then s.state = "dead" end
+                lane.slots[#lane.slots + 1] = s
+                if not s.inL then s.inL = true; L.slots[#L.slots + 1] = s end
+            end
+        end
+        L.lanes[id] = lane
+        return lane
+    end
+    -- the line nearer S0 is the "inner" one: band +1's line A, band -1's line B
+    local A = Lane(idA, x0 + 64, { 1, 2, 3 }, (i > 0) and inner or outer, "band" .. i .. "A")
+    local B = Lane(idB, x0 + 256, { 5, 4, 3 }, (i > 0) and outer or inner, "band" .. i .. "B")
+    L.bands = L.bands or {}
+    L.bands[i] = { i = i, x0 = x0, cells = cells, A = A, B = B }
+    return A, B
+end
+
+function LC.BandsLayout(L, boxes)
+    L.bandBoxes = boxes
+    L.isBands = true
+    -- NEEDS' roles: 1 = the commander (band -1 line B, where it stands), 2 = con #1 (band +1 line A, beside S0 and the first nano),
+    -- 3 = con #2 (band +1 line B: the vehicle lab's lane), 4 = con #3 (band -1 line A)
+    MakeBand(L, 1, 2, 3)
+    MakeBand(L, -1, 4, 1)
+    -- the vehicle labs' sites: the first VP_COLS columns of band +1, rows 1-2 of lane 3 (cells 5, 4) and of lane 2 (cells 1, 2) -- NEEDS'
+    -- VP2 makes a second lab, and the spine waits for it; side by side at the front, both doors face the spine (+z)
+    for _, id in ipairs({ 3, 2 }) do
+        for _, s in ipairs(L.lanes[id].slots) do
+            if s.col < BC("VP_COLS") and s.row <= 2 and s.state == "free" then s.state, s.hold = "held", "vp" end
+        end
+    end
+    -- energy storage (user 2026-12-21: "You can add in an energy storage once the metal cost is not to much but it has 30k wasted at 6:00"): one cell of
+    -- lanes ESTOR_LANES at column ESTOR_COL, row 1, reserved for a corestor (175 m, +6000 storage) -- reached at ~2:30-3:00
+    for _, id in ipairs(BC("ESTOR_LANES") or {}) do
+        for _, s in ipairs(L.lanes[id] and L.lanes[id].slots or {}) do
+            if s.col == BC("ESTOR_COL") and s.row == 1 and s.state == "free" then s.reserve = "estor" end
+        end
+    end
+    L.bandSeq = { 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8 }
+    L.bandNext = 1
+    LC.CON_LANES = { 2, 3, 4, 1 }       -- lane 1 once the commander has left it
+    LC.LANE_ROUTES = {}                 -- (the old line's route round the starter does not apply)
+    local free = 0
+    for _, s in ipairs(L.slots) do if s.state == "free" then free = free + 1 end end
+    Spring.Echo(string.format("[BND] bands laid out: 2 bands, %d free cells, %d nano spots; front z %d, S0 x %d", free, #L.nanos, BC("ZF"), BC("X_S0")))
+end
+
+-- The next band (alternately +x / -x).  Returns true if a band with live cells was made.
+function LC.GrowBand(crew)
+    local L = crew.L
+    -- OPEN_NANOS (user 2026-12-21: "fewer bands but the bands that are working get more bp to try and balance it out"): a new band opens only once every
+    -- band con at work has OPEN_NANOS finished nanos in reach of its next cell (the budget's nanos go where the cons are), or the bank floats past OPEN_BANK
+    local k = BC("OPEN_NANOS")
+    if k and k > 0 and LC.BandsSaturated then
+        local ok, nb, short = LC.BandsSaturated(crew, k)
+        local bank = crew.lastRes and crew.lastRes.metal or 0
+        if not ok and bank < (BC("OPEN_BANK") or 1e9) then
+            if crew.frame - (crew.bandOpenLog or -1e9) >= 900 then
+                crew.bandOpenLog = crew.frame
+                Spring.Echo(string.format("[BND] %d:%02d next band waits: %d of %d band cons have fewer than %d nanos in reach (bank %d)",
+                    math.floor(crew.frame / 1800), math.floor(crew.frame / 30) % 60, short, nb, k, bank))
+            end
+            return false
+        end
+    end
+    while L.bandNext <= #L.bandSeq and L.bandNext <= BC("MAX_BANDS") - 2 do
+        local i = L.bandSeq[L.bandNext]
+        L.bandNext = L.bandNext + 1
+        local top = 0
+        for id in pairs(L.lanes) do if id > top then top = id end end
+        local A, B = MakeBand(L, i, top + 1, top + 2)
+        local live = 0
+        for _, lane in ipairs({ A, B }) do
+            local n = 0
+            for _, s in ipairs(lane.slots) do if s.state == "free" then n = n + 1 end end
+            if n >= 6 then
+                LC.CON_LANES[#LC.CON_LANES + 1] = lane.id
+                LC.LANE_CONS[lane.id] = 1
+            end
+            live = live + n
+        end
+        if live >= 12 then
+            Spring.Echo(string.format("[BND] %d:%02d band %d made (lanes %d / %d, %d free cells)", math.floor(crew.frame / 1800),
+                math.floor(crew.frame / 30) % 60, i, A.id, B.id, live))
+            return true
+        end
+        Spring.Echo(string.format("[BND] band %d is off the map (%d live cells): skipped", i, live))
+    end
+    crew.rowsExhausted = true
+    return false
+end
+
+-- The crew's nano budget, every second: nanos it may have going up.  Shared by every band (user: "you don't want every band placing a
+-- nano at the same time if there is 200 to spend but you want more ... if there is 2k").
+local function BandBudget(crew, res)
+    local inc = res.metalIncomeS or res.metalIncome or 0
+    local pull = res.metalPullS or res.metalPull or 0
+    local surplus = (res.metal or 0) - BC("BANK_FLOOR")
+    local rising = 0
+    for _, s in ipairs(crew.L.nanos) do
+        if s.band and (s.state == "ordered" or s.state == "building") then rising = rising + 1 end
+    end
+    -- In RATES: a nano going up with one con draws NANO_M_RATE m/s and NANO_E_RATE E/s (230 m / 3200 E over ~62 s); what is not being
+    -- spent is income - pull plus the bank over its floor spread over BANK_S.  Pull already counts the nanos going up, so the budget is
+    -- the number of NEW nanos the unspent resources cover, the smaller of metal and energy (a nano is the most energy-heavy T1 build:
+    -- 3200 E for 230 m, a mex 500 / 50, a wind 175 / 43).  (Metal alone, eco_sim bnd5: 15 nanos going up at 6:00, a 48% energy stall.)
+    local eStore = (res.energyStorage and res.energyStorage > 0) and res.energyStorage or 1
+    local eInc = res.energyIncomeS or res.energyIncome or 0
+    local ePull = res.energyPullS or res.energyPull or 0
+    local spareM = inc - pull + surplus / BC("BANK_S")
+    local spareE = eInc - ePull + ((res.energy or 0) - BC("E_FLOOR_FRAC") * eStore) / BC("BANK_S")
+    local allowM, allowE = spareM / BC("NANO_M_RATE"), spareE / BC("NANO_E_RATE")
+    local allow = math.max(0, math.floor(math.min(allowM, allowE)))
+    if res.energy / eStore < BC("E_STALL_FRAC") and ePull > eInc then allow = 0 end
+    crew.bandAllowM, crew.bandAllowE = allowM, allowE
+    crew.bandAllow, crew.bandRising, crew.bandSurplus = allow, rising, surplus
+    crew.bandTokens = allow        -- (new starts this second; the next second's pull carries them)
+    -- SPREAD (user 2026-12-21: "spread out the nanos a tiny bit more. It looks like all the nanos got added in on the same bands"): the budget's
+    -- nanos go to the cons whose next cell has the FEWEST finished nanos in reach, among those with a free strip spot in reach -- not to whoever
+    -- asks first
+    crew.bandEligible = nil
+    if BC("SPREAD") and allow > 0 then
+        local list = {}
+        for _, c in pairs(crew.cons) do
+            if c.lane.band and not c.cmdr then
+                local x, _, z = Spring.GetUnitPosition(c.id)
+                local t = c.target or LC.FirstFree(c.lane)
+                if x and t and LC.NearestSpot(c.lane.nanoSpots or {}, x, z, LC.ReachOf(c.id) + (BC("NANO_WALK") or 0)) then
+                    list[#list + 1] = { id = c.id, cover = #(crew.BP.NanosInRange and crew.BP.NanosInRange(t.wx, t.wz) or {}) }
+                end
+            end
+        end
+        table.sort(list, function(a, b) if a.cover ~= b.cover then return a.cover < b.cover end return a.id < b.id end)
+        crew.bandEligible = {}
+        for i = 1, math.min(allow, #list) do crew.bandEligible[list[i].id] = true end
+    end
+end
+LC.BandBudget = BandBudget
+
+-- Nanos finished or going up within NANO_R of (x, z): the engine's finished ones plus the crew's frames.
+local function BandCover(crew, x, z)
+    local n = #(crew.BP.NanosInRange and crew.BP.NanosInRange(x, z) or {})
+    local R2 = BC("NANO_R") ^ 2
+    for _, s in ipairs(crew.L.nanos) do
+        if s.band and (s.state == "ordered" or s.state == "building") and (s.wx - x) ^ 2 + (s.wz - z) ^ 2 <= R2 then n = n + 1 end
+    end
+    return n
+end
+LC.BandCover = BandCover
+
+-- BANDS con gate (user 2026-12-21: "add cons as the bands that you have are getting saturated, try to open up the bands a tiny bit later so
+-- that each con can work with a nano"): true when every band con at work (not the commander) has at least k finished nanos in reach of the
+-- cell it builds next.  Returns ok, the number of band cons, the number short.
+function LC.BandsSaturated(crew, k)
+    local n, short = 0, 0
+    for _, c in pairs(crew.cons) do
+        if c.lane.band and not c.cmdr then
+            n = n + 1
+            local t = c.target or LC.FirstFree(c.lane)
+            local have = t and #(crew.BP.NanosInRange and crew.BP.NanosInRange(t.wx, t.wz) or {}) or k
+            if have < k then short = short + 1 end
+        end
+    end
+    return short == 0, n, short
+end
+
+function LC.HasFree(lane)
+    for _, s in ipairs(lane.slots) do if s.state == "free" then return true end end
+    return false
 end
 
 -- --- The crew ---
@@ -284,6 +580,7 @@ local function ReachOf(id)
     local d = UnitDefs[Spring.GetUnitDefID(id) or -1]
     return ((d and d.buildDistance) or 128) + LC.FOOT_HALF - 8
 end
+LC.ReachOf = ReachOf
 
 local function LaneOwner(crew, laneID)
     for _, c in pairs(crew.cons) do
@@ -396,6 +693,7 @@ end
 function LC.GrowRow(crew, wx, wz)
     local L = crew.L
     if crew.rowsExhausted or not L.makeLane then return false end
+    if L.isBands then return LC.GrowBand(crew) end      -- BANDS: the next band (top / bottom)
     if LC.FAN then return GrowFan(crew, wx, wz) end
     if LC.ROW_MAX and (crew.rowsGrown or 0) >= LC.ROW_MAX then return false end
     local i = (crew.rowsGrown or 0) + 1
@@ -469,7 +767,9 @@ function LC.NearestFreeLane(crew, x, z)
     local function Scan()
         for _, id in ipairs(LC.CON_LANES) do
             local lane = crew.L.lanes[id]
-            if lane and LC.LaneFree(crew, id) and not crew.lanesDone[id] and not (crew.reserved and crew.reserved[id]) then
+            -- (BANDS: the band the commander left is "done" for the macro's commander rules, but open to a con while it has free cells)
+            local done = crew.lanesDone[id] and not (crew.bandCmdrLane == id and lane and LC.HasFree(lane))
+            if lane and LC.LaneFree(crew, id) and not done and not (crew.reserved and crew.reserved[id]) then
                 local st = lane.stops and lane.stops[1]
                 local d = st and Dist(x, z, st.wx, st.wz) or 1e9
                 if not bd or d < bd then best, bd = id, d end
@@ -557,6 +857,7 @@ end
 local function FreeSlot(crew, s)
     if s.state == "free" or s.state == "dead" or s.state == "starter" or s.state == "far" then return end
     if s.frameID then crew.byFrame[s.frameID] = nil end
+    if s.state ~= "ordered" then s.lost = true end      -- (it stood or was going up: a rebuild, not the lane's front -- ordered lanes)
     s.state, s.owner, s.frameID, s.cls, s.defID = "free", nil, nil, nil, nil
     s.retries = s.retries + 1
     if s.retries >= MAX_RETRIES then s.state = "dead" end
@@ -642,6 +943,41 @@ local function Nearest(list, x, z, reach, wantLane)
     end
     return best
 end
+LC.NearestSpot = Nearest
+
+-- ORDERED LANES (fields.lua, 2026-12-20): a lane with `ordered` has its slots in build order (slot.k = list index) and every slot names
+-- the stop it is built from (slot.stop).  Its builder takes the first free slot in reach, at most ORDER_WINDOW past the first free one of
+-- the lane (so it never fills the column it walks on before the one beside it), and walks to the first free slot's stop.
+LC.ORDER_WINDOW = 4
+LC.ORDERED_GUARD = nil    -- k: on an ordered lane a builder guards a leader with fewer than k guards (nil = each drops its own frames)
+LC.ORDERED_GUARD_R = 600
+LC.ORDERED_GUARD_STALL = nil   -- true: ORDERED_GUARD only while metal is stalled
+local function FirstFree(lane)
+    for _, s in ipairs(lane.slots) do if s.state == "free" then return s end end
+    return nil
+end
+local function PickSlot(lane, x, z, reach)
+    if not lane.ordered then return Nearest(lane.slots, x, z, reach) end
+    -- BANDS: only a cell at least BEHIND in front of the builder (b-z): never the column it stands on
+    local minBz
+    if lane.band then
+        local _, cbz = LC.ToB(lane.L, x, z)
+        minBz = cbz + BC("BEHIND")
+    end
+    -- the window counts from the lane's FRONT (the first free slot never built): a lost one behind it (raided, s.lost) is rebuilt by a builder
+    -- in reach of it but does not hold the lane (2026-12-20, real game: 18 field cons walked to one lost square and nothing else could be placed)
+    local first
+    for _, s in ipairs(lane.slots) do
+        if s.state == "free" then
+            if not s.lost then first = first or s.k end
+            if first and s.k > first + LC.ORDER_WINDOW then return nil end
+            if Dist(x, z, s.wx, s.wz) <= reach and (not minBz or s.bz >= minBz) then return s end
+        end
+    end
+    return nil
+end
+LC.PickSlot, LC.FirstFree = PickSlot, FirstFree
+-- crew.slotKind (optional, fields.lua): function(crew, c, slot) -> "nano" or nil; a "nano" slot gets a nano instead of a mex / wind
 
 -- Wind or mex for the next slot?  Returns true for wind, plus a short reason for the log.
 --   * energy stalled / draining: bank under WIND_LOW_FRAC, or utilisation over WIND_U      -> wind
@@ -658,7 +994,14 @@ LC.WIND_RULE = nil
 LC.WIND_TAU = 60
 LC.MEX_YIELD = 2.37      -- T1 mex on a metal map (Full Metal Plate); the rule only compares the two ratios, so it is not sensitive to it
 LC.WIND_E = 25
+LC.WIND_SPILL = nil      -- a fraction: no wind while the energy bank is over it and income is above pull (the energy is spilling, not short)
+LC.WIND_SPILL_STORE = nil   -- ... only with more energy storage than this (2026-12-20: the opening's ~1.3k bank is full and still nothing -- one nano
+                            -- frame pulls 3200 E; the spill rule there gave the field cons a 41% energy stall at 1:30-2:00, eco_sim)
 local function TandemWantWind(crew, res)
+    if LC.WIND_SPILL and (res.energyStorage or 0) > (LC.WIND_SPILL_STORE or 0) and res.energy / res.energyStorage >= LC.WIND_SPILL
+       and (res.energyIncomeS or res.energyIncome or 0) > (res.energyPullS or res.energyPull or 0) then
+        return false, "tandem-spill"
+    end
     local pm, pw = 0, 0
     for _, c in pairs(crew.cons) do
         for _, s in ipairs({ c.target or false, c.next or false }) do
@@ -681,10 +1024,11 @@ local function QueueNext(crew, c, res)
     if c.next or c.hold or c.preempt or (c.jobs and #c.jobs > 0) or LC.PAUSED or LC.CAP_FULL then return end
     local x, _, z = Spring.GetUnitPosition(c.id)
     if not x then return end
-    local s = Nearest(c.lane.slots, x, z, ReachOf(c.id))
+    local s = PickSlot(c.lane, x, z, ReachOf(c.id))
     if not s or s.reserve == "estor" then return end
     local wantWind = LC.WantWind(crew, res)
     local order = wantWind and { "wind", "mex" } or { "mex", "wind" }
+    if crew.slotKind and crew.slotKind(crew, c, s) == "nano" then order = { "nano" } end      -- (fields: the nano rule)
     for _, cls in ipairs(order) do
         local d = crew.defs[cls]
         if d then
@@ -748,12 +1092,19 @@ end
 
 -- The builder that started the item it is on (a leader), nearest first: on the con's own lane, or (anyLane) on any other lane that still has slots.
 -- The con guards it (follows it and assists what it builds; the engine's normal way to help another builder).  Returns true if it did.
-function LC.GuardLeader(crew, c, anyLane)
+-- maxGuards / maxDist (optional, LC.ORDERED_GUARD): only a leader with fewer guards than that, within that distance
+function LC.GuardLeader(crew, c, anyLane, maxGuards, maxDist)
     local x, _, z = Spring.GetUnitPosition(c.id)
     if not x then return false end
-    local lead, bd = nil, math.huge
+    local guards
+    if maxGuards then
+        guards = {}
+        for _, o in pairs(crew.cons) do if o.guard then guards[o.guard] = (guards[o.guard] or 0) + 1 end end
+    end
+    local lead, bd = nil, maxDist or math.huge
     for _, o in pairs(crew.cons) do
         local t = o ~= c and not o.cmdr and (anyLane or o.lane.id == c.lane.id) and not o.guard and o.phase == "build" and o.target
+        if t and guards and (guards[o.id] or 0) >= maxGuards then t = nil end
         if t and t.owner == o.id and (t.state == "ordered" or t.state == "building") and Spring.GetUnitDefID(o.id) then
             local ox, _, oz = Spring.GetUnitPosition(o.id)
             local d = ox and Dist(x, z, ox, oz) or 0
@@ -766,6 +1117,106 @@ function LC.GuardLeader(crew, c, anyLane)
     return true
 end
 
+-- BANDS: the nano interrupt.  A band con builds a nano on the strip beside it (the spot nearest it, in reach: no walk) when the crew's
+-- budget has a nano to spare (BandBudget: metal is not all being spent) and fewer than REACH_MAX nanos reach the cell it builds next.
+-- Can builder c place slot t from (x, z)?  In reach; on a band also at least BEHIND in front of it.
+function LC.CanBuildFrom(c, t, x, z)
+    if Dist(x, z, t.wx, t.wz) > ReachOf(c.id) - 24 then return false end
+    if c.lane.band then
+        local _, cbz = LC.ToB(c.lane.L, x, z)
+        return t.bz >= cbz + BC("BEHIND")
+    end
+    return true
+end
+
+-- BANDS: finish before starting (study 2026-12-20_how_to_build_the_opening).  A band nano frame going up in reach of a band builder
+-- gets its help (REPAIR) before that builder starts a cell of its own, at most HELP_MAX helpers a frame.  The commander cannot start a
+-- nano but can help one (eco_sim bnd3: 1 nano at 4:00 against NEEDS' 6 -- each band nano was one con alone, ~62 s).
+function LC.BandHelp(crew, c, x, z, reach)
+    if (BC("HELP_MAX") or 0) <= 0 then return false end
+    local helpers = {}
+    for _, o in pairs(crew.cons) do if o.helpFrame then helpers[o.helpFrame] = (helpers[o.helpFrame] or 0) + 1 end end
+    local best, bd = nil, math.huge
+    for _, s in ipairs(c.lane.nanoSpots or {}) do
+        if s.state == "building" and s.frameID and s.owner ~= c.id and (helpers[s.frameID] or 0) < BC("HELP_MAX") then
+            local d = Dist(x, z, s.wx, s.wz)
+            if d <= reach + 8 and d < bd then best, bd = s, d end
+        end
+    end
+    if not best or not Spring.GetUnitDefID(best.frameID) then return false end
+    Spring.GiveOrderToUnit(c.id, CMD_REPAIR, { best.frameID }, {})
+    c.helpFrame, c.phase, c.helpSince = best.frameID, "bandhelp", crew.frame
+    crew.bandHelps = (crew.bandHelps or 0) + 1
+    if c.cmdr then crew.bandCmdrHelps = (crew.bandCmdrHelps or 0) + 1 end
+    return true
+end
+
+-- BANDS: where a new nano goes (user 2026-12-21: "cover as much open build area as possible but you still don't want to con to walk at all ...
+-- also want to place it in range of at least 1 nano if possible"): among the free strip spots in the con's reach (no walk), those within NANO_R of
+-- a standing or rising nano first (the nanos chain: each new one is helped and helps); then the most free band cells within NANO_R; then the nearest.
+-- (Geometry: the middle columns of two strips are 464 apart, past a nano's ~424 reach; the columns facing each other across a band are 368 apart.)
+function LC.BandNanoSpot(crew, c, x, z, reach)
+    local R2 = BC("NANO_R") ^ 2
+    -- (user 2026-12-21: "Let cons walk a little bit to place a nano in range.  I think it is better to walk a little and place a nano in range than to
+    -- place one out of range"): spots up to NANO_WALK past the con's reach count too; a chained spot first, then the least walk, then the most cover
+    local walkMax = BC("NANO_WALK") or 0
+    local best, bChain, bCover, bD, bWalk
+    for _, sp in ipairs(c.lane.nanoSpots or {}) do
+        if sp.state == "free" then
+            local d = Dist(x, z, sp.wx, sp.wz)
+            local walk = math.max(0, d - reach)
+            if walk <= walkMax then
+                local chain = #(crew.BP.NanosInRange and crew.BP.NanosInRange(sp.wx, sp.wz) or {}) > 0
+                if not chain then
+                    for _, o in ipairs(crew.L.nanos) do
+                        if o.band and (o.state == "ordered" or o.state == "building") and (o.wx - sp.wx) ^ 2 + (o.wz - sp.wz) ^ 2 <= R2 then chain = true; break end
+                    end
+                end
+                local cover = 0
+                for _, s in ipairs(crew.L.slots) do
+                    if s.state == "free" and (s.wx - sp.wx) ^ 2 + (s.wz - sp.wz) ^ 2 <= R2 then cover = cover + 1 end
+                end
+                local wb = math.ceil(walk / 32)       -- (walk in steps of 32: a few elmos do not beat cover)
+                local better
+                if not best then better = true
+                elseif chain ~= bChain then better = chain
+                elseif wb ~= bWalk then better = wb < bWalk
+                elseif cover ~= bCover then better = cover > bCover
+                else better = d < bD end
+                if better then best, bChain, bCover, bD, bWalk = sp, chain, cover, d, wb end
+            end
+        end
+    end
+    if best then
+        crew.bandChained = (crew.bandChained or 0) + (bChain and 1 or 0)
+        if (bWalk or 0) > 0 then crew.bandNanoWalks = (crew.bandNanoWalks or 0) + 1 end
+    end
+    return best, bCover
+end
+
+function LC.BandNano(crew, c, x, z, reach, slot)
+    if (crew.bandTokens or 0) <= 0 then return false end
+    if crew.bandEligible and not crew.bandEligible[c.id] then return false end     -- (SPREAD: the least-covered cons first)
+    local t = slot or FirstFree(c.lane)
+    if not t then return false end
+    local cover = BandCover(crew, t.wx, t.wz)
+    if cover >= BC("REACH_MAX") then return false end
+    local sp = LC.BandNanoSpot(crew, c, x, z, reach)
+    if not sp then return false end
+    if IssueBuild(crew, c, sp, "nano") then
+        crew.bandTokens = crew.bandTokens - 1
+        crew.bandNanos = (crew.bandNanos or 0) + 1
+        if BC("LOG") then
+            Spring.Echo(string.format("[BND] %d:%02d con %d (lane %d) nano at (%d, %d): %d in reach of its next cell, budget %d of %d (surplus %.0f)",
+                math.floor(crew.frame / 1800), math.floor(crew.frame / 30) % 60, c.id, c.lane.id, sp.wx, sp.wz, cover,
+                crew.bandTokens, crew.bandAllow or 0, crew.bandSurplus or 0))
+        end
+        return true
+    end
+    sp.state = "dead"
+    return false
+end
+
 -- Next job for an idle builder standing at (x, z).  Returns true if it ordered a build.
 local function Decide(crew, c, res)
     local x, _, z = Spring.GetUnitPosition(c.id)
@@ -773,7 +1224,7 @@ local function Decide(crew, c, res)
     local reach = ReachOf(c.id)
     local um, ue = crew.BP.Utilization(res)
     local U = crew.BP.BALANCE_BP_U or 0.8
-    local slot = Nearest(c.lane.slots, x, z, reach)
+    local slot = PickSlot(c.lane, x, z, reach)
 
     -- Build power: neither resource under pressure -> money goes unspent, so spend capacity is short.
     -- Only the nano lane can reach the nano column; the commander cannot build nanos at all.
@@ -794,12 +1245,25 @@ local function Decide(crew, c, res)
     -- Lanes shared by several builders (LC.LANE_CONS > 1): the builder that STARTED an item is its leader; the others GUARD it (they follow it and
     -- assist whatever it builds, the engine's normal way to help another builder) instead of each picking a slot of its own.  A mate that is
     -- not building anything for a moment keeps its guards for 2 s; after that they pick their own slots (and one of them leads).
-    if (LC.LANE_CONS[c.lane.id] or 1) > 1 and LC.GuardLeader(crew, c, false) then return true end
+    if (LC.LANE_CONS[c.lane.id] or 1) > 1 and not c.lane.ordered and LC.GuardLeader(crew, c, false) then return true end   -- (ordered lanes: each builder drops its own frames)
+    -- LC.ORDERED_GUARD = k (2026-12-20, study how_to_build_the_opening: field mexes took 19 s median against the line's 7 -- every frame had one
+    -- con): on an ordered lane a builder guards the nearest leader within ORDERED_GUARD_R that has fewer than k guards, else drops its own frames
+    -- ORDERED_GUARD_STALL: only while metal is stalled (then metal, not frames dropped, is the limit; floating, every con drops its own)
+    local guardOK = LC.ORDERED_GUARD and c.lane.ordered
+    if guardOK and LC.ORDERED_GUARD_STALL and res and crew.BP.Utilization then
+        local umG = crew.BP.Utilization(res)
+        local mFracG = (res.metalStorage and res.metalStorage > 0) and res.metal / res.metalStorage or 0
+        guardOK = umG > 0.9 and mFracG < 0.2
+    end
+    if guardOK and LC.GuardLeader(crew, c, false, LC.ORDERED_GUARD, LC.ORDERED_GUARD_R or 600) then return true end
 
+    if c.lane.band and LC.BandHelp(crew, c, x, z, reach) then return true end                          -- BANDS: help a nano frame in reach first
+    if c.lane.band and not c.cmdr and LC.BandNano(crew, c, x, z, reach, slot) then return true end     -- BANDS: the nano interrupt
     if slot and slot.reserve == "estor" then
         if IssueBuild(crew, c, slot, "estor") then return true end
         slot.reserve = nil                 -- storage cannot go here: an ordinary slot after all
     end
+    if slot and crew.slotKind and crew.slotKind(crew, c, slot) == "nano" and IssueBuild(crew, c, slot, "nano") then return true end   -- (fields)
     if slot then
         -- Mex or wind: see LC.WantWind.  (Utilisation alone sits at ~0.99 in a stall and never clears 1.0, which is why
         -- the old rule left every slot a mex with the energy bank at 3-4%; WantWind also reads pull vs income and the
@@ -826,6 +1290,28 @@ end
 local function NextStop(crew, c)
     local reach = ReachOf(c.id)
     local x, _, z = Spring.GetUnitPosition(c.id)
+    if c.lane.ordered then              -- ORDERED LANES: the first free slot's own stop (back too: a lost square is rebuilt)
+        -- ... whose stop no other builder of the lane is heading for (2026-12-20, real game: 10-20 field cons all walked to the first free
+        -- square's stop and crowded it -- 58 of 79 builders "walking" at 11:45; eco_sim lets units overlap, so it never showed); every stop in
+        -- the ORDER_WINDOW taken -> the first free one, as before
+        local taken = {}
+        for _, o in pairs(crew.cons) do
+            if o ~= c and o.lane == c.lane and o.orderTarget and o.orderTarget.stop then taken[o.orderTarget.stop] = true end
+        end
+        -- (a lost slot behind the front: one builder for its stop, never the fallback for all)
+        local s, first, anyFree = nil, nil, nil
+        for _, o in ipairs(c.lane.slots) do
+            if o.state == "free" then
+                anyFree = anyFree or o
+                if not o.lost then first = first or o end
+                if first and o.k > first.k + LC.ORDER_WINDOW then break end
+                if not taken[o.stop] then s = o; break end
+            end
+        end
+        s = s or first or anyFree
+        c.orderTarget = s
+        return s and c.lane.stops[s.stop] or nil
+    end
     local from = c.ptr or 1          -- builders only walk AHEAD, away from the start of the line, never back
     for _, st in ipairs(c.lane.stops) do
         if st.idx >= from and not (c.skip and c.skip[st.idx])
@@ -942,6 +1428,11 @@ local ROUTE_ARRIVE, ROUTE_TIMEOUT = 40, 900
 
 local function Step(crew, c, res)
     if c.phase == "help" then return end       -- guarding another builder (the macro ends it)
+    if c.phase == "bandhelp" then              -- BANDS: helping a band nano frame (LC.BandHelp) until it stands
+        local f = c.helpFrame
+        if f and Spring.GetUnitDefID(f) and Spring.GetUnitIsBeingBuilt(f) and crew.frame - (c.helpSince or 0) < 1800 then return end
+        c.helpFrame, c.phase = nil, "idle"
+    end
     if c.phase == "suspended" then return end  -- LC.Suspend: someone else commands it (the commander evading)
     -- An urgent job (the vehicle lab) drops whatever the builder is on: a slot frame it was "stuck" on stays in the
     -- world for the nanos / a later visit, and the builder goes straight to the job.
@@ -991,7 +1482,9 @@ local function Step(crew, c, res)
             if sp and sp < 0.3 then c.stillSince = c.stillSince or crew.frame else c.stillSince = nil end
             still = c.stillSince ~= nil and crew.frame - c.stillSince >= 20 and crew.frame - c.moveFrame >= 45
         end
-        if x and (d <= ARRIVE or (shared and (d <= 64 or (still and d <= 150)))) then
+        local t = c.lane.ordered and c.orderTarget        -- (ORDERED LANES: close enough to build the target counts as there)
+        if x and (d <= ARRIVE or (shared and (d <= 64 or (still and d <= 150)))
+                  or (t and t.state == "free" and LC.CanBuildFrom(c, t, x, z))) then
             c.phase, c.stillSince = "idle", nil
         elseif x and crew.frame - c.moveFrame > (c.moveTimeout or MOVE_TIMEOUT) then
             -- Never arrived (blocked path, cliff, wreck in the corridor).  Retrying the same stop forever left builders
@@ -1035,6 +1528,30 @@ local function Step(crew, c, res)
                 return
             end
         elseif s.state == "building" then
+            -- BANDS place-and-go (user 2026-12-21: "they don't need to finish building a frame once they place it.  If the con knows there are
+            -- many nanos working in the area they can place all 3 frames and then walk again ... Its own bp is negligible and it is more important
+            -- to keep it moving"): with PLACE_NANOS finished nanos in reach of the frame (and the bank not empty) the con leaves it to them and
+            -- places its next cell at once.  The slot stays "building" (byFrame) until the frame finishes or dies.
+            if c.lane.band and not c.cmdr and not s.placeChecked and (BC("PLACE_NANOS") or 0) > 0 then
+                s.placeChecked = true
+                local cover = #(crew.BP.NanosInRange and crew.BP.NanosInRange(s.wx, s.wz) or {})
+                -- spare BP, not just nanos: the nanos in reach must outnumber the frames already left to them nearby (PLACE_NANOS each).  (Any 3
+                -- nanos, eco_sim bndS: builds over 20 s 66-101 -> 252-613, the frames queued on nanos that were already busy.)
+                local wip, R2 = 0, BC("NANO_R") ^ 2
+                for fid, o in pairs(crew.byFrame) do
+                    if o ~= s and o.band and (o.wx - s.wx) ^ 2 + (o.wz - s.wz) ^ 2 <= R2 then
+                        local own = crew.cons[o.owner or -1]
+                        if not (own and own.target == o) then wip = wip + 1 end        -- (left to the nanos: its builder has moved on)
+                    end
+                end
+                if cover >= BC("PLACE_NANOS") * (wip + 1) and (res and (res.metal or 0) >= BC("PLACE_BANK")) then
+                    DropNext(crew, c)
+                    c.target, c.phase = nil, "idle"
+                    crew.bandPlaced = (crew.bandPlaced or 0) + 1
+                    Decide(crew, c, res)
+                    return
+                end
+            end
             if LC.QUEUE2 and not c.next then QueueNext(crew, c, res) end      -- LC.QUEUE2: the next item queued behind this frame
             return                       -- stay on the frame until it is finished
         else
@@ -1064,11 +1581,30 @@ local function Step(crew, c, res)
     if stop then
         local x, _, z = Spring.GetUnitPosition(c.id)
         local d = x and Dist(x, z, stop.wx, stop.wz) or 0
+        local t = c.lane.ordered and c.orderTarget
+        -- BANDS: the commander builds its band for CMDR_WALKS walks, then leaves it to a con (user: "it can't build nanos so it should
+        -- eventually get taken over by a con and it can go guard a lab"); the macro sends it to a lab (crew.bandCmdrOut)
+        if c.cmdr and c.lane.band and d > ARRIVE and (c.walks or 0) >= BC("CMDR_WALKS") then
+            crew.lanesDone[c.lane.id] = crew.frame
+            crew.bandCmdrOut, crew.bandCmdrLane = crew.frame, c.lane.id
+            Spring.Echo(string.format("[BND] %d:%02d commander leaves band lane %d after %d walks: a con takes it over",
+                math.floor(crew.frame / 1800), math.floor(crew.frame / 30) % 60, c.lane.id, c.walks or 0))
+            LC.Release(crew, c.id)             -- (lanesDone[1] stays set: the macro's CMDR_TO_SPINE / CMDR_HIDE read it; FreeConLane still offers the lane)
+            return
+        end
+        if t and t.state == "free" and x and LC.CanBuildFrom(c, t, x, z) then
+            -- ORDERED LANES: in reach of the first free slot and Decide placed nothing there -> it cannot be built from here: give it up
+            t.state = "far"
+            Spring.Echo(string.format("[LN] builder %d: %s slot %d cannot be placed from its stop (%d, %d): given up", c.id, c.lane.name or "?", t.k, t.wx, t.wz))
+            return
+        end
         if d <= ARRIVE or ((LC.LANE_CONS[c.lane.id] or 1) > 1 and d <= 64) then
             -- Standing on the stop and Decide found nothing in reach.  Nano lane with the nano rule gated
             -- off: wait.  Otherwise the stop has nothing this builder can place (a slot Nearest sees from
             -- the stop but not from here): skip the stop for good instead of waiting on it forever.
-            if not c.lane.nano or LaneRemaining(c.lane) > 0 then
+            if c.lane.ordered then
+                if t then t.state = "far" end     -- (ordered: the target slot is out of reach of its own stop)
+            elseif not c.lane.nano or LaneRemaining(c.lane) > 0 then
                 c.skip = c.skip or {}
                 c.skip[stop.idx] = true
                 Spring.Echo(string.format("[LN] builder %d skips stop %d of lane %d (nothing placeable from it)",
@@ -1115,7 +1651,19 @@ end
 
 function LC.Update(crew, frame, res)
     crew.frame = frame
+    crew.lastRes = res
     if frame % 30 == 0 then FocusNanosOnWind(crew, res) end
+    if crew.L.isBands and res and (frame % 30 == 0 or not crew.bandTokens) then
+        BandBudget(crew, res)      -- (no nano in a real energy stall: E_STALL_FRAC)
+        if BC("LOG") and frame % 1800 == 0 then
+            local nb, nl = 0, 0
+            for _, c in pairs(crew.cons) do if c.lane.band then nb = nb + 1 end end
+            for _, s in ipairs(crew.L.nanos) do if s.band and s.state == "nano" then nl = nl + 1 end end
+            Spring.Echo(string.format("[BND] %d:00 status: %d band builders, band nanos standing %d going up %d (ordered %d in all), budget %d (metal %.1f energy %.1f), helps %d (commander %d), placed-and-left %d, chained %d of %d (%d with a walk)",
+                frame / 1800, nb, nl, crew.bandRising or 0, crew.bandNanos or 0, crew.bandAllow or 0, crew.bandAllowM or 0, crew.bandAllowE or 0,
+                crew.bandHelps or 0, crew.bandCmdrHelps or 0, crew.bandPlaced or 0, crew.bandChained or 0, crew.bandNanos or 0, crew.bandNanoWalks or 0))
+        end
+    end
     for id, c in pairs(crew.cons) do
         if not Spring.GetUnitDefID(id) then
             Spring.Echo(string.format("[LN] builder %d on lane %d died", id, c.lane.id))

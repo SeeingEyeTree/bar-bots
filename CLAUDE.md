@@ -35,7 +35,9 @@ understanding the game better, not the goal.  (Until 2026-12-09 this repo was Me
 ## Current state (update in place; history goes to knowledge/sessions/)
 
 - **Main bot:** `bots/fmp/candidates/CORE_v5_NEEDS` (production by need; Incisor raids + a Brute / rez-bot reclaim contest, `bar_framework/contest.lua`);
-  hand-play it as `CORE_v5_NEEDS_HUMAN`.  Opponent for tests: `candidates/CORE_T1G`.  `candidates/CORE_v5` is the stance-based reference that
+  hand-play it as `CORE_v5_NEEDS_HUMAN`.  Opponent for tests: `candidates/CORE_T1G`.  **Best eco yet (user 2026-12-21):** `candidates/CORE_v5_BANDS`
+  = NEEDS with the line turned into bands (line_crew `LC.BANDS`) and a T2 pass on idle BP (`line_transition/band_t2.lua`); plan + results
+  `knowledge/plans/bands_2026-12-20.md`.  Eco tests: vs INACTIVE_BOT with `METALBOT_VACUUM=45` (our army self-destructs, the cap stays the eco's).  `candidates/CORE_v5` is the stance-based reference that
   `deploy.ps1` / `eco_sim.py` still default to.  Design notes and the pass-by-pass log: `knowledge/plans/core_v5_complete_2026-12-14.md`,
   `knowledge/bots/game_phases_t1.md`.  Other families: `bots/supreme/` (Supreme Isthmus team bots), frozen bots in `bots/fmp/frozen/`.
 - **A real game:** `python bot_testing.py --bot1 candidates/CORE_v5_NEEDS --bot2 candidates/CORE_T1G --server single --end-minutes 20 --save-replay`

@@ -297,6 +297,10 @@ label { font-size: 12px; color: #8b949e; }
     <button id="btn-undo" title="Ctrl+Z">↩</button>
     <button id="btn-redo" title="Ctrl+Y">↪</button>
   </div>
+  <div class="toolbar-sep"></div>
+  <div class="toolbar-group" title="Range rings are always drawn for the building being placed and the selected one; tick to draw every building's (G)">
+    <input type="checkbox" id="cb-all-ranges"><label for="cb-all-ranges">All ranges</label>
+  </div>
   <div class="toolbar-group" style="margin-left:auto">
     <button id="btn-bld-file" class="warning" title="Pick buildings database file">Bld File</button>
     <button id="btn-reset-bar" title="Forget saved BAR blueprints.json path" style="font-size:10px;padding:2px 6px">Reset BAR</button>
@@ -345,6 +349,9 @@ label { font-size: 12px; color: #8b949e; }
           <div class="facing-big" id="ii-facing">→</div>
           <div class="facing-hint">R to rotate</div>
         </div>
+        <div class="irow" id="ii-ranges-row"><label>Ranges</label><span id="ii-ranges">–</span></div>
+        <div class="irow"><label>Nanos in range</label><span id="ii-nanos">–</span></div>
+        <div class="irow" id="ii-reach-row" style="display:none"><label>Buildings it reaches</label><span id="ii-reach">–</span></div>
         <div class="irow">
           <label>Build Order</label>
           <input type="number" id="ii-order" min="1">
@@ -444,6 +451,7 @@ label { font-size: 12px; color: #8b949e; }
         <tr><td>Drag on empty grid</td><td>Box-select multiple</td></tr>
         <tr><td>Shift + click</td><td>Add to selection</td></tr>
         <tr><td>R</td><td>Rotate selected building(s)</td></tr>
+        <tr><td>G</td><td>Toggle every building's range rings</td></tr>
         <tr><td>Delete / Backspace</td><td>Delete selected</td></tr>
         <tr><td>Escape</td><td>Cancel / deselect</td></tr>
         <tr><td>Ctrl+Z</td><td>Undo</td></tr>
@@ -615,6 +623,81 @@ function effSz(bld,facing){
   return { w:rot?bld.height:bld.width, h:rot?bld.width:bld.height };
 }
 
+// ─── Range rings (from ecosim/unitdefs.lua via blueprint_index.py) ────────────
+// BP_INDEX.ranges[unitDef] = {radius, bs, rings:[{kind,r,label}]}; r in world units.
+const RING_STYLE={
+  build:{color:'#7ee787',dash:[]},       weapon:{color:'#ff6b6b',dash:[]},
+  aa:{color:'#4fc3f7',dash:[]},          cover:{color:'#ffd54a',dash:[10,6]},
+  radar:{color:'#a5e36b',dash:[6,6]},    jammer:{color:'#ff9f43',dash:[6,6]},
+};
+let showAllRanges=false;
+function rangeInfo(def){ return window.BP_INDEX?.ranges?.[(def||'').toLowerCase()]||null; }
+function buildReach(bld){ const ri=rangeInfo(bld?.unitDef); const r=ri?.rings.find(x=>x.kind==='build'); return r?r.r:0; }
+// Engine radius of a building (its model radius); a placeholder without data falls back to half its footprint.
+function bldRadius(bld,facing){ const ri=rangeInfo(bld?.unitDef); if(ri&&ri.radius) return ri.radius; const{w,h}=effSz(bld,facing); return Math.min(w,h)*WU/2; }
+// Centre of a footprint in world units (cells × WU), same frame as toWorld.
+function centreW(col,row,bld,facing){ const{w,h}=effSz(bld,facing); return {x:(col+w/2)*WU, z:(row+h/2)*WU}; }
+// A builder reaches a target when the centres are within buildDistance + the target's radius (engine rule, flat ground).
+function reaches(nano,nc,target,tc){
+  const d=buildReach(nano); if(!d) return false;
+  return Math.hypot(nc.x-tc.x,nc.z-tc.z)<=d+bldRadius(target.bld,target.facing);
+}
+function nanosReaching(bld,col,row,facing,skipId){
+  const tc=centreW(col,row,bld,facing); let n=0,bp=0;
+  for(const p of state.placements){
+    if(p.id===skipId) continue;
+    const nb=getBld(p.buildingId); if(!nb||!buildReach(nb)) continue;
+    if(reaches(nb,centreW(p.col,p.row,nb,p.facing),{bld,facing},tc)){ n++; bp+=rangeInfo(nb.unitDef)?.bs||0; }
+  }
+  return {n,bp};
+}
+function drawRings(bld,col,row,facing,alpha=1,labels=false){
+  const ri=rangeInfo(bld?.unitDef); if(!ri||!ri.rings.length) return;
+  const cs=CELL*vScale, c=centreW(col,row,bld,facing), cx=c.x/WU*cs+vX, cy=c.z/WU*cs+vY;
+  for(const ring of ri.rings){
+    const st=RING_STYLE[ring.kind]||RING_STYLE.weapon, rp=ring.r/WU*cs;
+    ctx.globalAlpha=alpha; ctx.strokeStyle=st.color; ctx.lineWidth=1.5; ctx.setLineDash(st.dash);
+    ctx.beginPath(); ctx.arc(cx,cy,rp,0,Math.PI*2); ctx.stroke();
+    if(ring.kind==='build'||ring.kind==='cover'){ ctx.fillStyle=hexRgba(st.color,0.05*alpha); ctx.fill(); }
+    if(labels&&rp>30){
+      ctx.setLineDash([]); ctx.fillStyle=st.color; ctx.font='10px sans-serif'; ctx.textAlign='left'; ctx.textBaseline='bottom';
+      ctx.fillText(`${ring.label} ${ring.r}`,cx+rp*0.71+3,cy-rp*0.71-1);
+    }
+  }
+  ctx.setLineDash([]); ctx.globalAlpha=1;
+}
+// Outline every placed building a builder at (col,row) would reach.
+function drawReached(bld,col,row,facing,skipId){
+  if(!buildReach(bld)) return 0;
+  const cs=CELL*vScale, nc=centreW(col,row,bld,facing); let n=0;
+  ctx.strokeStyle='#7ee787'; ctx.lineWidth=2; ctx.setLineDash([]);
+  for(const p of state.placements){
+    if(p.id===skipId) continue;
+    const b=getBld(p.buildingId); if(!b) continue;
+    if(!reaches(bld,nc,{bld:b,facing:p.facing},centreW(p.col,p.row,b,p.facing))) continue;
+    const{w,h}=effSz(b,p.facing); n++;
+    ctx.strokeRect(p.col*cs+vX+2.5,p.row*cs+vY+2.5,w*cs-5,h*cs-5);
+  }
+  return n;
+}
+// Outline every placed nano that reaches a building at (col,row).
+function drawNanosReaching(bld,col,row,facing,skipId){
+  const cs=CELL*vScale, tc=centreW(col,row,bld,facing);
+  ctx.strokeStyle='#7ee787'; ctx.lineWidth=2; ctx.setLineDash([]);
+  for(const p of state.placements){
+    if(p.id===skipId) continue;
+    const nb=getBld(p.buildingId); if(!nb||!buildReach(nb)) continue;
+    if(!reaches(nb,centreW(p.col,p.row,nb,p.facing),{bld,facing},tc)) continue;
+    const{w,h}=effSz(nb,p.facing);
+    ctx.strokeRect(p.col*cs+vX+2.5,p.row*cs+vY+2.5,w*cs-5,h*cs-5);
+  }
+}
+function ghostTag(txt,px,py){
+  ctx.font='bold 11px sans-serif'; const tw=ctx.measureText(txt).width;
+  ctx.fillStyle='rgba(0,0,0,0.75)'; ctx.fillRect(px,py-16,tw+8,16);
+  ctx.fillStyle='#e6edf3'; ctx.textAlign='left'; ctx.textBaseline='middle'; ctx.fillText(txt,px+4,py-8);
+}
+
 // ─── Coordinate conversion ────────────────────────────────────────────────────
 function gc(){ return { c:Math.floor(state.gw/2), r:Math.floor(state.gh/2) }; }
 
@@ -658,6 +741,7 @@ function recomputeConflicts(){
   for(const[k,v] of cnt) if(v>1) conflicts.add(k);
   const n=conflicts.size;
   el('s-conflict').textContent=n>0?`⚠ ${n} overlap`:'';
+  updateInspector();   // nano counts change with any placement edit
 }
 
 // ─── Undo/Redo ────────────────────────────────────────────────────────────────
@@ -890,22 +974,51 @@ function render(){
     }
   }
 
+  // Range rings: every building (toggle), then the selected ones (or where they are being dragged to)
+  if(showAllRanges) for(const p of state.placements){
+    if(selIds.has(p.id)) continue;
+    const b=getBld(p.buildingId); if(b) drawRings(b,p.col,p.row,p.facing,0.4);
+  }
+  {
+    const mdc=iMode==='move'&&moveState?hover.c-dragCell.c-moveState.adc:0, mdr=iMode==='move'&&moveState?hover.r-dragCell.r-moveState.adr:0;
+    const one=selIds.size===1;
+    for(const p of state.placements){
+      if(!selIds.has(p.id)) continue;
+      const b=getBld(p.buildingId); if(!b) continue;
+      const m=moveState?.items.find(x=>x.id===p.id), col=m?m.oc+mdc:p.col, row=m?m.or+mdr:p.row;
+      if(one){ if(buildReach(b)) drawReached(b,col,row,p.facing,p.id); else drawNanosReaching(b,col,row,p.facing,p.id); }
+      drawRings(b,col,row,p.facing,1,one);
+    }
+  }
+
   // Ghost: armed building or drag-over
   const ghostId=armedId||curDragBldId;
   if(ghostId&&hover.c>=0){
     const b=getBld(ghostId); if(b){
       const facing=ghostId===armedId?armedFacing:0;
+      if(!(iMode==='linedrag'&&lineDragStart)){
+        // What the game shows while placing: the new building's rings, what a nano would reach, and how many nanos reach this spot
+        const nReach=drawReached(b,hover.c,hover.r,facing,null);
+        if(!buildReach(b)) drawNanosReaching(b,hover.c,hover.r,facing,null);
+        drawRings(b,hover.c,hover.r,facing,1,true);
+        const{w}=effSz(b,facing), gx=(hover.c+w)*cs+vX+4, gy=hover.r*cs+vY;
+        const nr=nanosReaching(b,hover.c,hover.r,facing,null);
+        ghostTag(buildReach(b)?`reaches ${nReach} · ${nr.n} nano${nr.n===1?'':'s'} reach it`:`${nr.n} nano${nr.n===1?'':'s'} in range${nr.bp?` (${nr.bp} BP)`:''}`,gx,gy);
+      }
       ctx.fillStyle=hexRgba(b.color,0.38); ctx.strokeStyle='#f0883e'; ctx.lineWidth=2; ctx.setLineDash([4,4]);
       if(iMode==='linedrag'&&lineDragStart&&ghostId===armedId){
         // Draw the full line of ghost buildings
         const cells=getLineCells(lineDragStart,hover,b,armedFacing);
         const{w,h}=effSz(b,armedFacing);
         for(const cell of cells){
+          ctx.fillStyle=hexRgba(b.color,0.38); ctx.strokeStyle='#f0883e'; ctx.lineWidth=2; ctx.setLineDash([4,4]);
           ctx.fillRect(cell.c*cs+vX,cell.r*cs+vY,w*cs,h*cs);
           ctx.strokeRect(cell.c*cs+vX+1,cell.r*cs+vY+1,w*cs-2,h*cs-2);
+          drawRings(b,cell.c,cell.r,armedFacing,0.5);
         }
       } else {
         const{w,h}=effSz(b,facing);
+        ctx.fillStyle=hexRgba(b.color,0.38); ctx.strokeStyle='#f0883e'; ctx.lineWidth=2; ctx.setLineDash([4,4]);
         ctx.fillRect(hover.c*cs+vX,hover.r*cs+vY,w*cs,h*cs);
         ctx.strokeRect(hover.c*cs+vX+1,hover.r*cs+vY+1,w*cs-2,h*cs-2);
       }
@@ -941,6 +1054,20 @@ function updateInspector(){
   el('ii-size').textContent=b?`${b.width}×${b.height}`:'?';
   el('ii-facing').textContent=ARROWS[p.facing]+' '+FACING_NAME[p.facing];
   el('ii-order').value=p.buildOrder;
+  const ri=b?rangeInfo(b.unitDef):null;
+  el('ii-ranges').textContent=ri&&ri.rings.length?ri.rings.map(x=>`${x.label} ${x.r}`).join(', '):(ri?'none':'no data');
+  if(b){
+    const nr=nanosReaching(b,p.col,p.row,p.facing,p.id);
+    el('ii-nanos').textContent=`${nr.n}${nr.bp?`  (${nr.bp} BP)`:''}`;
+    const reach=buildReach(b);
+    el('ii-reach-row').style.display=reach?'':'none';
+    if(reach){
+      const nc=centreW(p.col,p.row,b,p.facing); let n=0;
+      for(const q of state.placements){ if(q.id===p.id) continue; const qb=getBld(q.buildingId);
+        if(qb&&reaches(b,nc,{bld:qb,facing:q.facing},centreW(q.col,q.row,qb,q.facing))) n++; }
+      el('ii-reach').textContent=String(n);
+    }
+  } else { el('ii-nanos').textContent='–'; el('ii-reach-row').style.display='none'; }
 }
 
 // ─── Canvas events ────────────────────────────────────────────────────────────
@@ -1078,6 +1205,7 @@ document.addEventListener('keydown',e=>{
     armedId=null; armedFacing=0; selIds.clear(); iMode=null; selBox=null; moveState=null; lineDragStart=null;
     renderPalette(); updateInspector(); sched(); return;
   }
+  if(e.key==='g'||e.key==='G'){ showAllRanges=!showAllRanges; el('cb-all-ranges').checked=showAllRanges; sched(); return; }
   if(e.key==='?'||e.key==='/'){ showM('modal-help'); return; }
   if(e.ctrlKey||e.metaKey){
     if(e.key==='z'){ undo(); e.preventDefault(); return; }
@@ -1413,6 +1541,7 @@ el('bp-name').oninput=e=>state.name=e.target.value;
 el('gw').onchange=e=>{ state.gw=Math.max(5,Math.min(300,+e.target.value||40)); e.target.value=state.gw; recomputeConflicts(); sched(); };
 el('gh').onchange=e=>{ state.gh=Math.max(5,Math.min(300,+e.target.value||40)); e.target.value=state.gh; recomputeConflicts(); sched(); };
 
+el('cb-all-ranges').onchange=e=>{ showAllRanges=e.target.checked; sched(); };
 el('palette-search').oninput=renderPalette;
 el('btn-add-bld').onclick=()=>openBldModal(null);
 el('btn-edit-blds').onclick=openEditBldsModal;

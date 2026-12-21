@@ -766,6 +766,13 @@ def copy_shared_deps(widgets_dir: Path, skip: set) -> None:
             pflag.write_text(prof_spec + chr(10), encoding="utf-8")
         elif pflag.exists():
             pflag.unlink()
+        # METALBOT_VACUUM=<seconds>: the eco test mode -- the macro self-destructs our armed mobile units that long after they finish (macro_runtime)
+        vac_spec = os.environ.get("METALBOT_VACUUM", "").strip()
+        vflag = fw_dst / "metalbot_vacuum.flag"
+        if vac_spec:
+            vflag.write_text(vac_spec + chr(10), encoding="utf-8")
+        elif vflag.exists():
+            vflag.unlink()
         log_spec = os.environ.get("METALBOT_LOG", "").strip()
         flag = fw_dst / "metalbot_log.flag"
         if log_spec:
@@ -1096,7 +1103,7 @@ def _common_script_body(game_type, map_name, save_replay,
         # maxunits=3000: all testing uses a 3k unit cap (BAR's default is 2k) so a larger
         # economy is worth building. 5k (used until 2026-10-09) made the late game too slow.
         # The tracker's unit_cap field reads it back.
-        f"        deathmode={os.environ.get('METALBOT_DEATHMODE', 'com')};\n        maxunits=3000;\n"
+        f"        deathmode={os.environ.get('METALBOT_DEATHMODE', 'com')};\n        maxunits={os.environ.get('METALBOT_MAXUNITS', '3000')};\n"
         f"        maxspeed={speeds[1]:g};\n        minspeed={speeds[0]:g};\n"
         + tweakdefs_modoption() +
         "        allowuserwidgets=1;\n        allowunitcontrolwidgets=1;\n"
@@ -1270,7 +1277,7 @@ def _parse_tracker(text: str, team: int) -> list:
     return rows
 
 
-BOT_ECHO_TAGS = ("[DTH]", "[DTHS]", "[LT]", "[CB]", "[AUDIT]", "[LN]", "[CFG]", "[LB]", "[NANO]", "[SW]", "[CK]", "[FSM]", "[HG]", "[IDLE]", "[INTERCEPT]", "[UC/", "[COVER]", "[LabCtrl]", "[LUAERR]", "[LED] spend", "[GOAL]", "[BR]", "[OFF]", "[COV]", "[HT]", "[NEED]", "[CP]", "[STRAT]", "[RB]", "[NC]", "[OFF]", "[SLOT]", "[PUSH]", "[GUARD]", "[NCBP]", "[GL]", "[EW]", "[RAIDPHASE]", "[FS]", "[LL]", "[CG]", "[PUSH]", "[CONTEST]", "[RETREAT]")   # [LUAERR]: a subsystem error the runtimes contained (unit_runtime NET.Safe; match_summary.py prints them)   # [SW]: the scout wing (bar_framework/scout_wing.lua)
+BOT_ECHO_TAGS = ("[DTH]", "[DTHS]", "[LT]", "[CB]", "[AUDIT]", "[LN]", "[CFG]", "[LB]", "[NANO]", "[SW]", "[CK]", "[FSM]", "[HG]", "[IDLE]", "[INTERCEPT]", "[UC/", "[COVER]", "[LabCtrl]", "[LUAERR]", "[LED] spend", "[GOAL]", "[BR]", "[OFF]", "[COV]", "[HT]", "[NEED]", "[CP]", "[STRAT]", "[RB]", "[NC]", "[OFF]", "[SLOT]", "[PUSH]", "[GUARD]", "[NCBP]", "[GL]", "[EW]", "[RAIDPHASE]", "[FS]", "[LL]", "[CG]", "[PUSH]", "[CONTEST]", "[RETREAT]", "[FLD]", "[STK]", "[STKD]", "[BND]", "[BT2]", "[CAP]")   # [LUAERR]: a subsystem error the runtimes contained (unit_runtime NET.Safe; match_summary.py prints them)   # [SW]: the scout wing (bar_framework/scout_wing.lua)
 
 
 def _parse_state_dump(text: str, team: int) -> dict:

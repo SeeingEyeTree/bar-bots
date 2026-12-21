@@ -941,3 +941,18 @@ corlevlr (released anchors / rezzed Pounders sat idle with heavy_push off), `MAX
 click_army SWEEP_PLUS `FIGHT_MAX` 0.7 / `AVOID_R` 1000 (48g 8:08: a sweeping group walked into an army it had just seen -- now an army worth
 more than 0.7x the core is not fought: the sweep goes on over eco >= 1000 from it).  48g 11:00: COVER 52 + ANCHOR 15 and no raid group at all
 (the defence held every Incisor) -- open.
+
+
+## Needs: targets, not blankets (user 2026-12-17 -- the intended design, not built yet)
+"I think you are using the needs system wrong it is not swap to 50% spending on Incisors it is make 20 as close as we can to the path of the raid,
+or what ever number you would need to cover it.  I want to use it as more of a target system than blanket ... there is a need to defend this
+raid make enough units and of the right mix to defend it.  There is a reclaim field make contest units and rez bots to claim it.  Some things
+might be % based like how to decide how much goes into contest or how much goes into raid units but interrupts like defending should be
+making enough units to deal with the thing and no more."
+- **Standing splits may be shares:** contest vs raiders, eco vs army.
+- **Interrupts are targeted needs:** one need per thing to answer -- a raid (the count and mix that covers it, from the labs nearest its path,
+  by its deadline), a reclaim field (contest units + rez bots to claim it, sized to the field and its defence), and so on -- each made to
+  "enough and no more", and dropped when the thing is gone.
+- The guard needs (`needs/guard.lua`: `guard:<block>`, `eco:<threat>`) already work this way for some threats (count from the shortfall,
+  labs that can deliver in time, a deadline).  The 2026-12-17 DEF_FRAC switch in `needs.lua` (raider share 20% -> 50% while area defence is
+  short) is a blanket stopgap to be replaced by this.

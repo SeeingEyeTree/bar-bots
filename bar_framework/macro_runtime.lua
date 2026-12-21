@@ -36,6 +36,8 @@ M.DEFAULTS = {
     -- Only before UNTIL (frame) and while the starter lab stands and makes cons.  { ON = 1.1, OFF = 0.9, TAU = 60, MIN_S = 10, UNTIL = 6 * 60 * 30 }
     CMDR_ASSIST_LAB     = nil,
     LINE_WIND_RULE      = nil,
+    LINE_WIND_SPILL_STORE = nil,     -- "tandem" + LINE_WIND_SPILL: the spill rule only with more energy storage than this (nil = any)
+    LINE_WIND_SPILL     = nil,       -- "tandem": no wind while the energy bank is over this fraction and income is above pull (energy spilling: 2026-12-20, FIELDS eco_sim 2-3k e/s wasted at 12-14 min, the bank/TAU term made a 10k metal bank look like metal income); nil = off
     LINE_WIND_TAU       = nil,       -- "tandem": the bank counts as income spread over this many s (nil = line_crew's 60)       -- "tandem": the line's mex / wind choice by supply over pull (line_crew LC.WIND_RULE); nil = the bank-fraction rule
     STARTER_LAB_HIGH    = false,     -- the starter bot lab at HIGH builder priority (its cons are not starved first when the bank runs dry)
     EARLY_GRUNTS        = 2,         -- user 2026-10-26: an enemy unit / radar blip seen before EARLY_GRUNTS_BY: the starter bot lab makes this many Grunts first (0 = off)
@@ -68,6 +70,11 @@ M.DEFAULTS = {
     CON_HOLD_VALUE      = 800,             -- a live ground raid worth at least this holds new air/T2 con orders
     LATE_CAP_FRAC       = 0.75,        -- ... cap share at which it is taken (not before LATE_MINUTE)
     LATE_MINUTE         = 12,
+    LINE_UNTIL          = nil,       -- frame (2026-12-20, STACK_LINE, user: "Try and get the first 5 min even"): NEEDS' line opening until then; from it the
+                                     -- line's cons (not the commander) go to the con broker (the nano-column block's jobs), new cons too, and the starter
+                                     -- lab makes a con only while every ground con is busy (LINE_UNTIL_MAX_CONS at most).  nil = the line for good
+    LINE_UNTIL_MAX_CONS = nil,
+    LINE_UNTIL_GRADUAL  = nil,       -- true: at LINE_UNTIL only new cons go to the broker; a line con follows once its lane has nothing free
     ARMY_SHARE_FIXED    = nil,       -- a number 0..1: the army share is ALWAYS this (pure-economy tests: 0 = no army); nil = the share machine / hooks
     SHARE               = {},        -- strategy_hooks.v16_share / match_enemy options (start, floor, hold, ratio, ...)
     CAP_T1_FRAC         = 0.6,       -- user 2026-10-25: from this unit-cap fill the stances' T1 combat units are dropped (strategy.lua CapFiltered:
@@ -125,6 +132,7 @@ M.DEFAULTS = {
     -- and few guards, and killed it at 9:39 (instant loss).  Once it is in its lane, the commander walks away from
     -- armed enemies (the crew gets it back when the area is quiet) and cloaks whenever energy allows.
     CMDR_TO_SPINE       = false,     -- the commander leaves the line when its lane is done and stands at the spine (guards the nearest lab; see UpdateCommanderToSpine)
+    LINE_BANDS          = false,     -- a table = BANDS (2026-12-20, knowledge/plans/bands_2026-12-20.md): the line's lanes as bands growing away from the enemy, nanos by a shared budget (line_crew LC.BANDS_DEFAULTS has the options)
     CMDR_EVADE          = true,
     CMDR_CLOAK          = false,     -- v3b: off (cloak rarely affordable, and it toggled in the opening)
     -- ...and once its lane is done, or from this frame on, it retires: leaves the line (game_mechanics 1.5: after the
@@ -191,8 +199,9 @@ M.DEFAULTS = {
 }
 
 -- Options whose default is nil on purpose (a key set to nil is "absent", so these are the only ones not in M.DEFAULTS).
-M.NIL_OPTIONS = { ECO_WINDOW = true, DEMAND_GRUNTS = true,PLACER_TEAM_BUILD = true, NEEDS = true, GUARDS = true, UNIT_SWAP = true, ARMY_SHARE_FIXED = true, ARMY_SHARE_MAX = true, ROW_MAX = true, SITE_K_LAST = true, ESTOR_KMAX = true, MACHINE = true, MANUAL_STANCES = true, CMDR_RETIRE_FRAME = true, INCOME_SWITCH = true, INCOME_SWITCH2 = true, BURST_SWITCH = true,
-                  CMDR_ASSIST_LAB = true, LINE_WIND_RULE = true, LINE_WIND_TAU = true,
+M.NIL_OPTIONS = { ECO_WINDOW = true, DEMAND_GRUNTS = true,PLACER_TEAM_BUILD = true, NEEDS = true, GUARDS = true, UNIT_SWAP = true, ARMY_SHARE_FIXED = true, ARMY_SHARE_MAX = true, LINE_UNTIL = true, LINE_UNTIL_MAX_CONS = true, LINE_UNTIL_GRADUAL = true, ROW_MAX = true, SITE_K_LAST = true, ESTOR_KMAX = true, MACHINE = true, MANUAL_STANCES = true, CMDR_RETIRE_FRAME = true, INCOME_SWITCH = true, INCOME_SWITCH2 = true, BURST_SWITCH = true,
+                  CMDR_ASSIST_LAB = true, LINE_WIND_RULE = true, LINE_WIND_TAU = true, LINE_WIND_SPILL = true, LINE_WIND_SPILL_STORE = true,
+                  FIELDS = true,           -- (2026-12-20) {} or fields.lua CFG overrides: the spine + fields opening instead of the line (bar_framework/fields.lua)
                   GLOBAL_LEDGER = true }   -- (2026-12-13) {} or global_ledger CFG overrides: WG.GlobalLedger + no paused nanos while both banks float
 
 function M.Install(widget, WG, K)
@@ -243,6 +252,7 @@ local NET_SMOOTH  = 0.1
 
 
 local BP_PLACER, LC, LT, BUILD_ORDER, GRID_BP, UPGRADE_BP, ECELL_BP
+local FLD = nil      -- bar_framework/fields.lua (CFG.FIELDS: the spine + fields opening)
 local CB, MS = nil, nil   -- bar_framework/con_broker.lua and metal_sink.lua (CFG.SINK only)
 local HD = nil     -- bar_framework/home_defence.lua
 local DC = nil     -- bar_framework/defense_crew.lua (LINE_CLICK_v16), nil if it failed to load
@@ -354,7 +364,11 @@ local function StartBuildOrder()
     LC.CON_HIGH = CFG.LINE_CONS_HIGH and true or false
     LC.WIND_RULE = CFG.LINE_WIND_RULE
     LC.WIND_TAU = CFG.LINE_WIND_TAU or LC.WIND_TAU
+    LC.WIND_SPILL = CFG.LINE_WIND_SPILL
+    LC.WIND_SPILL_STORE = CFG.LINE_WIND_SPILL_STORE
     LC.GROW, LC.ROW_CONS, LC.ROW_COLS, LC.ROW_MAX = CFG.SCALE_ROWS and true or false, CFG.ROW_CONS, CFG.ROW_COLS, CFG.ROW_MAX
+    LC.BANDS = CFG.LINE_BANDS or nil       -- BANDS (CORE_v5_BANDS): the line's lanes run away from the enemy as bands (line_crew LC.BandsLayout)
+    if LC.BANDS then LC.ROW_MAX = nil end  -- (bands grow to their own MAX_BANDS)
     LC.FAN = CFG.ROW_FAN and true or false
     LC.FAN_K0, LC.FAN_COLS, LC.FAN_ENEMY, LC.FAN_ENEMY_PEN = CFG.FAN_K0, CFG.FAN_COLS, CFG.FAN_ENEMY, CFG.FAN_ENEMY_PEN
     LC.SITE_K_LAST = CFG.SITE_K_LAST
@@ -362,7 +376,11 @@ local function StartBuildOrder()
     if (CFG.LINE_K_LAST or 15) ~= 15 then LC.SetLength(CFG.LINE_K_LAST) end
     LC.LANE_MAX_K = CFG.LANE_MAX_K
     LC.NANO_CAP = CFG.LINE_NANO_CAP
-    layout = LC.Layout(cx, cz, (Game and Game.mapSizeX) or 8192, (Game and Game.mapSizeZ) or 8192, BUILD_ORDER)
+    if FLD then
+        local mb = WG and WG.MetalBot
+        layout = FLD.Layout(LC, cx, cz, (Game and Game.mapSizeX) or 8192, (Game and Game.mapSizeZ) or 8192, mb and mb.foeX, mb and mb.foeZ)
+    end
+    layout = layout or LC.Layout(cx, cz, (Game and Game.mapSizeX) or 8192, (Game and Game.mapSizeZ) or 8192, BUILD_ORDER)
     startPending = true
 end
 
@@ -394,12 +412,13 @@ local function BeginBuildOrder()
     local ltArgs = { "line_transition" }
     for _, g in ipairs(CFG.LT_PRESETS) do ltArgs[#ltArgs + 1] = g end
     ltArgs[#ltArgs + 1] = ltOwn
+    if FLD and layout.fields then crew.slotKind = FLD.SlotKind end      -- FIELDS: the nano rule on the field squares
     trans = LT.New{ BP = BP_PLACER, LC = LC, crew = crew, layout = layout, gridBP = GRID_BP, upgradeBP = UPGRADE_BP, ecellBP = ECELL_BP,
-                    teamID = myTeamID, spine = SPINE, spineBPs = SPINE_BPS, WG = WG,
+                    teamID = myTeamID, spine = SPINE, spineBPs = SPINE_BPS, WG = WG, fields = (FLD and layout.fields) and FLD or nil,
                     cfg = BC.Preset(unpack(ltArgs)), label = CFG.NAME }
     BP_PLACER.BALANCE_BP_U = CFG.NANO_U
     LC.WIND_U = CFG.WIND_U
-    crew.reserved = { [2] = true }       -- the nano lane is con #1's, whenever it is released from the starter
+    crew.reserved = (FLD and layout.fields) and {} or { [2] = true }       -- the nano lane is con #1's, whenever it is released from the starter (FIELDS: no nano lane)
     startPending = false
 end
 
@@ -652,13 +671,33 @@ local function EarlyScouts(frame)
 end
 
 -- One con at a time.  Reason is logged: the thresholds are what the test is for.
+-- BANDS AIR_CONS (user 2026-12-21: "Once the air lab is up in the spine you can move over to using air cons since they can place frames faster
+-- and can move faster, you want to use bot cons unitl the air lab is up"): the line's cons come from the spine's T1 air lab once one stands.
+local function LineConSource()
+    local A = LC.BANDS and LC.BandCfg("AIR_CONS")
+    if A and TS.bandAirLab and spGetUnitDefID(TS.bandAirLab) and not Spring.GetUnitIsBeingBuilt(TS.bandAirLab) then
+        local d = UnitDefNames and UnitDefNames[type(A) == "string" and A or "corca"]
+        if d then return TS.bandAirLab, d.id, true end
+    end
+    return TS.botLabID, TS.conDefID, false
+end
+
 local function MaybeQueueNextCon(frame, res)
+    if LC.BANDS and TS.conOrderOpen and TS.conOpenF and frame - TS.conOpenF > 90 * 30 then     -- (BANDS: a lost order -- the air lab died, the broker dropped it)
+        TS.conOrderOpen = false
+        TS.lineAirPending = math.max(0, (TS.lineAirPending or 0) - 1)
+        Spring.Echo(string.format("[BND] %s the open con order is 90 s old: given up", Clock(frame)))
+    end
     if TS.conOrderOpen or not TS.lastConFrame or not TS.conDefID then return end
-    if not (TS.botLabID and spGetUnitDefID(TS.botLabID)) then return end
+    local conLab, conDef, conAir = LineConSource()
+    if not (conLab and spGetUnitDefID(conLab)) then return end
     if TS.queuedCount >= CFG.MAX_CONS then return end
     -- DEMAND_GRUNTS PAUSE_CONS: no new con while a scouted shortfall is being answered (the lab makes army units instead)
     if CFG.DEMAND_GRUNTS and CFG.DEMAND_GRUNTS.PAUSE_CONS and frame - (TS.demandShortF or -1e9) <= 60 then return end
-    if CFG.SCALE_ROWS and crew and TS.queuedCount >= 3 then
+    if TS.lineEnded then         -- LINE_UNTIL: a con only while every ground con of the broker is busy
+        local cb = trans and trans.CB
+        if not cb or CB.NFree(cb, 1, nil, "ground") > 0 or CB.Count(cb, 1, nil, "ground") >= (CFG.LINE_UNTIL_MAX_CONS or 60) then return end
+    elseif CFG.SCALE_ROWS and crew and TS.queuedCount >= 3 then
         if frame < (CFG.ROW_START_FRAME or 0) then return end
         -- the share governor (line_transition SHARE_GOV) has paused the eco pipeline: the army is starved of metal, so no new row con either
         if CFG.GOV_ROWS and trans and trans.ecoPaused then return end
@@ -668,6 +707,8 @@ local function MaybeQueueNextCon(frame, res)
         if not LC.FreeConLane(crew) and not LC.GrowRow(crew) then return end
     end
     local n = TS.queuedCount + 1                    -- the con about to be queued
+    if FLD and crew and crew.L.fields and not FLD.WantCon(crew) and not TS.FieldsSpineShort() then return end   -- FIELDS: a con only for a field with room (or the spine)
+    if FLD and crew and crew.L.fields and TS.FieldsCanBorrow() and not TS.FieldsSpineShort() then return end      -- FIELDS BORROW: an idle spine con first
     if CFG.CON_HOLD_VP and trans and n >= (CFG.CON_HOLD_VP_FROM or 4) then
         -- which vehicle lab is under way: the first (its nanos queued or its frame up), or VP2 (from VP2's earliest start: it waits for the bank)
         local which
@@ -687,6 +728,27 @@ local function MaybeQueueNextCon(frame, res)
     local since = frame - TS.lastConFrame
     if since < (CFG.CON_GAP[n] or 0) then return end
     if n == 2 and CFG.CON2_AFTER_NANO and distState and BP_PLACER.CountBuilt(distState, "nano") < 1 then return end   -- CON2_AFTER_NANO
+    -- BANDS con gate (line_crew LC.BandsSaturated): a new con only once every band con works with a nano (or the bank floats)
+    if LC.BANDS and crew and crew.L.isBands and LC.BandCfg("CON_GATE_FROM") and n >= LC.BandCfg("CON_GATE_FROM")
+       and res.metal < LC.BandCfg("CON_GATE_BANK") and frame < (LC.BandCfg("CON_GATE_UNTIL") or 1e12) then
+        local ok, nb, short = LC.BandsSaturated(crew, LC.BandCfg("CON_GATE_NANOS"))
+        if not ok and TS.bandGateN == n and frame - TS.bandGateF >= LC.BandCfg("CON_GATE_MAX_S") * 30 then
+            ok = true
+            Spring.Echo(string.format("[BND] %s con #%d let through after %ds (CON_GATE_MAX_S)", Clock(frame), n, LC.BandCfg("CON_GATE_MAX_S")))
+            TS.bandGateN = nil
+        end
+        if not ok then
+            if TS.bandGateN ~= n then
+                TS.bandGateN, TS.bandGateF = n, frame
+                Spring.Echo(string.format("[BND] %s con #%d held: %d of %d band cons have no nano in reach yet", Clock(frame), n, short, nb))
+            end
+            return
+        end
+        if TS.bandGateN == n then
+            Spring.Echo(string.format("[BND] %s con #%d let through after %ds (every band con has a nano)", Clock(frame), n, math.floor((frame - TS.bandGateF) / 30)))
+            TS.bandGateN = nil
+        end
+    end
     local span = CFG.CON_GAP_SPAN
     if span and n >= (span.from or 1) and n <= (span.to or 1e9) and since < (span.s or 0) * 30 then return end
     -- CON_ARMY_GATE (2026-11-30, user: "add some simple gates to how bot cons get made so it gets enough army value"; cons back to back gave
@@ -711,8 +773,9 @@ local function MaybeQueueNextCon(frame, res)
     elseif res.metal >= CFG.CON_BANK_TRIGGER then reason = "bank"
     elseif since >= CFG.CON_FALLBACK_FRAMES then reason = "timer" end
     if not reason then return end
-    LT.OrderCon(WG, TS.botLabID, TS.conDefID, frame)
-    TS.conOrderOpen = true
+    LT.OrderCon(WG, conLab, conDef, frame, conAir or nil)          -- (BANDS AIR_CONS: the spine's air lab, ahead of its queue)
+    if conAir then TS.lineAirPending = (TS.lineAirPending or 0) + 1 end     -- (only the air cons the line ordered are the line's: the spine orders its own)
+    TS.conOrderOpen, TS.conOpenF = true, frame
     TS.queuedCount = n
     Spring.Echo(string.format("[LN] %s con #%d queued (reason %s): income %.1f pull %.1f bank %d",
         Clock(frame), n, reason, res.metalIncome, res.metalPull, res.metal))
@@ -749,7 +812,7 @@ end
 -- The starter bot lab has made its 3 cons: reclaim it (its metal pays for the vehicle lab).  Waits until the air lab
 -- is queued (so the metal is wanted) and the lab's queue is empty; nanos in reach do the work (NANO.PRIO.CLEAR).
 local function ReclaimStarterLab(frame)
-    if not CFG.RECLAIM_STARTER_LAB or TS.labReclaimDone then return end
+    if not CFG.RECLAIM_STARTER_LAB or TS.labReclaimDone or FLD then return end      -- (FIELDS: lab #1 is the spine's first lab)
     local lab = TS.botLabID
     if not (lab and spGetUnitDefID(lab)) then TS.labReclaimDone = TS.labReclaimStart ~= nil; return end
     if not TS.labReclaimStart then
@@ -803,9 +866,534 @@ local function ReleaseCon1(frame)
     TS.starterNanos = BP_PLACER.CountBuilt(distState, "nano")
 end
 
+-- ── FIELDS (bar_framework/fields.lua) ───────────────────────────────────────
+
+-- A con out of lab #1: con #1 builds block 1's nanos for the spine; the others take a field that has no builder (the spine when none is free).
+-- the spine has fewer of lab #1's cons alive than FIELDS SPINE_CONS (it has no lab of its own to make them until block 2's lab stands)
+-- FIELDS: nanos standing anywhere (the spine's block nanos are not the crew's)
+local function NanosStanding()
+    local nd = UnitDefNames and UnitDefNames.cornanotc
+    if not nd then return 0 end
+    local n = 0
+    for _, uid in ipairs(Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), nd.id) or {}) do
+        if not Spring.GetUnitIsBeingBuilt(uid) then n = n + 1 end
+    end
+    return n
+end
+function TS.FieldsSpineShort()
+    local n = 0
+    for _, id in ipairs(TS.fieldSpineCons or {}) do if spGetUnitDefID(id) and not (TS.fieldTakenBack and TS.fieldTakenBack[id]) then n = n + 1 end end
+    if TS.fieldTakenBack and next(TS.fieldTakenBack) then          -- (SPINE_FIRST_NANOS took con #1 back: the spine waits for SPINE_AGAIN income)
+        local K = FLD.CFG
+        if not (K.SPINE_AGAIN and (TS.fieldIncome or 0) >= K.SPINE_AGAIN) then return false end
+    end
+    return n < (FLD.CFG.SPINE_CONS or 0)
+end
+local function FieldsToSpine(uid, why)
+    local SPm = trans and trans.spineOn and trans.spineMod
+    if not (SPm and SPm.AdoptCon and SPm.AdoptCon(uid)) then return false end
+    if trans then LT.AdoptCon(trans, uid, "spine") end
+    TS.fieldSpineCons = TS.fieldSpineCons or {}
+    local have = false
+    for _, id in ipairs(TS.fieldSpineCons) do if id == uid then have = true end end
+    if not have then TS.fieldSpineCons[#TS.fieldSpineCons + 1] = uid end
+    Spring.Echo(string.format("[FLD] %s con %d goes to the spine (%s)", Clock(currentFrame), uid, why))
+    return true
+end
+-- STACK_CMDR_HELP_R: the commander's opening lane has nothing left in reach of where it stands -> it guards the nearest con that is building
+-- something within that radius (it never walks off for work of its own); a con it guards that stops building or moves away is dropped
+function TS.StackCmdrHelp(frame)
+    -- (2026-12-20, real game: GUARD made the commander follow the con it helped -- 26-40% moving at 2:30-4:00, 50-80% after the hand-over.  It now
+    -- never guards: with nothing of its own in reach it REPAIRs a frame already in its build reach, so it stays where it is like a 300-BP nano.)
+    local R = FLD.CFG.STACK_CMDR_HELP_R
+    if not (R and commanderID and spGetUnitDefID(commanderID)) then return end
+    local static = TS.cmdPhase == "static"
+    if not (static or (TS.cmdPhase == "lane" and not TS.stkOpenDone)) then return end
+    local cx, _, cz = spGetUnitPosition(commanderID)
+    if not cx then return end
+    local c = crew.cons[commanderID]
+    if c and not static then
+        local mine = false
+        for _, sl in ipairs(c.lane.slots) do
+            if (sl.state == "free" or sl.state == "ordered" or sl.state == "building") and (sl.wx - cx) ^ 2 + (sl.wz - cz) ^ 2 <= 200 * 200 then mine = true; break end
+        end
+        if mine then
+            if TS.stkCmdrHelping then TS.stkCmdrHelping = nil; LC.Resume(crew, commanderID) end
+            return
+        end
+    end
+    local cur = TS.stkCmdrHelping
+    if cur and spGetUnitDefID(cur) and Spring.GetUnitIsBeingBuilt(cur) then return end           -- still on its frame
+    local ud = UnitDefs[spGetUnitDefID(commanderID)]
+    local reach = math.min(R, ((ud and ud.buildDistance) or 145) + 24)
+    local best, bd
+    for _, u in ipairs(Spring.GetUnitsInCylinder(cx, cz, reach + 40, myTeamID) or {}) do
+        if Spring.GetUnitIsBeingBuilt(u) then
+            local x, _, z = spGetUnitPosition(u)
+            local d = x and ((x - cx) ^ 2 + (z - cz) ^ 2)
+            if d and (not bd or d < bd) then best, bd = u, d end
+        end
+    end
+    if best then
+        if c and not TS.stkCmdrHelping then LC.Suspend(crew, commanderID) end
+        spGiveOrderToUnit(commanderID, 40, { best }, {})          -- CMD.REPAIR: assist that frame, from here
+        TS.stkCmdrHelping = best
+    elseif TS.stkCmdrHelping then
+        TS.stkCmdrHelping = nil
+        if c then LC.Resume(crew, commanderID) end
+    end
+end
+-- LINE_UNTIL: the line's cons (the commander stays on its lane) go to the con broker once, at the line's time (the block must be open)
+function TS.LineUntilTick(frame)
+    if not CFG.LINE_UNTIL or TS.lineEnded or frame < CFG.LINE_UNTIL then return end
+    if not (crew and trans and trans.CB and trans.nc and not trans.nc.off) then return end
+    TS.lineEnded = frame
+    if CFG.LINE_UNTIL_GRADUAL then         -- each line con finishes its lane first (TS.LineDrain); new cons go to the broker
+        Spring.Echo(string.format("[LN] %s LINE_UNTIL: the line ends -- new cons to the con broker, the line's cons as their lanes run out", Clock(frame)))
+        return
+    end
+    local ids = {}
+    for id, c in pairs(crew.cons) do if not c.cmdr then ids[#ids + 1] = id end end
+    for _, id in ipairs(ids) do
+        LC.Release(crew, id)
+        CB.Release(trans.CB, id)              -- (claimed "line": now free for the block's jobs)
+        LT.AdoptCon(trans, id, nil)
+        Spring.GiveOrderToUnit(id, CMD_STOP, {}, {})
+    end
+    Spring.Echo(string.format("[LN] %s LINE_UNTIL: the line ends, %d cons to the con broker (the nano-column block's jobs)", Clock(frame), #ids))
+end
+-- LINE_UNTIL_GRADUAL: past the line's time a line con whose lane has nothing free left goes to the con broker (one a second); the commander stays
+-- (2026-12-20, eco_sim: all 21 line cons released at once walked 84% of 5-6 min to the block)
+function TS.LineDrain(frame)
+    if not (CFG.LINE_UNTIL_GRADUAL and TS.lineEnded and crew and trans and trans.CB) then return end
+    for id, c in pairs(crew.cons) do
+        if not c.cmdr and c.phase ~= "build" and not c.curJob then
+            local free = false
+            for _, sl in ipairs(c.lane.slots) do if sl.state == "free" then free = true; break end end
+            if not free then
+                LC.Release(crew, id)
+                CB.Release(trans.CB, id)
+                LT.AdoptCon(trans, id, nil)
+                Spring.GiveOrderToUnit(id, CMD_STOP, {}, {})
+                TS.lineDrained = (TS.lineDrained or 0) + 1
+                Spring.Echo(string.format("[LN] %s con %d: its lane is done -- to the con broker (%d so far)", Clock(frame), id, TS.lineDrained))
+                return
+            end
+        end
+    end
+end
+-- the opening's inefficiencies ([STK] walk rows): the commander's moving share and distance, the T1 ground cons' building / moving / idle shares
+-- (15-frame samples; "moving" = over 0.5 elmo a frame)
+function TS.StackSample(frame)
+    local W0 = TS.stkW or { cm = 0, cn = 0, cd = 0, mv = 0, bd = 0, id = 0, n = 0 }
+    TS.stkW = W0
+    if commanderID and spGetUnitDefID(commanderID) then
+        local x, _, z = spGetUnitPosition(commanderID)
+        local vx, _, vz = Spring.GetUnitVelocity(commanderID)
+        W0.cn = W0.cn + 1
+        if math.sqrt((vx or 0) ^ 2 + (vz or 0) ^ 2) > 0.5 then W0.cm = W0.cm + 1 end
+        if TS.stkCX and x then W0.cd = W0.cd + math.sqrt((x - TS.stkCX) ^ 2 + (z - TS.stkCZ) ^ 2) end
+        TS.stkCX, TS.stkCZ = x, z
+    end
+    TS.stkConDef = TS.stkConDef or {}
+    for _, uid in ipairs(Spring.GetTeamUnits(myTeamID) or {}) do
+        local d = spGetUnitDefID(uid)
+        local isCon = d and TS.stkConDef[d]
+        if d and isCon == nil then
+            local ud = UnitDefs[d]
+            isCon = (ud and ud.isBuilder and not ud.isFactory and (ud.speed or 0) > 0 and not ud.canFly and not (ud.customParams and ud.customParams.iscommander)) and true or false
+            TS.stkConDef[d] = isCon
+        end
+        if isCon and not Spring.GetUnitIsBeingBuilt(uid) then
+            local vx, _, vz = Spring.GetUnitVelocity(uid)
+            W0.n = W0.n + 1
+            if Spring.GetUnitIsBuilding(uid) then W0.bd = W0.bd + 1
+            elseif math.sqrt((vx or 0) ^ 2 + (vz or 0) ^ 2) > 0.5 then W0.mv = W0.mv + 1
+            else W0.id = W0.id + 1 end
+        end
+    end
+end
+-- STACK_OPENING's end: at its frame, or when no opening square is left, every builder goes to the block's jobs and the cells / nano rows are
+-- registered as the block's (an ordinary T1 "slots" block each, retrofitted later; a nano row with an opening nano is the block's built row)
+function TS.StackOpeningEnd(frame)
+    local O = crew.L.stackOpening
+    local free = 0
+    for _, sl in ipairs(crew.L.slots) do if sl.state == "free" or sl.state == "ordered" or sl.state == "building" then free = free + 1 end end
+    if frame < O.untilF and free > 0 then return end
+    local nc = trans and trans.nc
+    if not (nc and nc.blocks and trans.CB) then return end
+    TS.stkOpenDone = frame
+    O.done = true
+    local ids = {}
+    for id in pairs(crew.cons) do ids[#ids + 1] = id end
+    for _, id in ipairs(ids) do
+        local c = crew.cons[id]
+        local cmdr = c and c.cmdr
+        LC.Release(crew, id)
+        if cmdr and FLD.CFG.STACK_CMDR_STATIC then
+            StopGuard()
+            TS.cmdPhase, TS.stkCmdrHelping = "static", nil     -- STACK_CMDR_STATIC: it stays where it is and assists frames in its reach
+        elseif cmdr then
+            StopGuard()
+            CB.Add(trans.CB, id, spGetUnitDefID(id))
+            TS.cmdPhase = "block"
+        else
+            LT.AdoptCon(trans, id, nil)
+            Spring.GiveOrderToUnit(id, CMD_STOP, {}, {})
+        end
+    end
+    local nb, nm, nw = 0, 0, 0
+    for _, lane in ipairs(crew.L.lanes) do
+        for _, cell in ipairs(lane.stackCells or {}) do
+            local cells = {}
+            for _, sl in ipairs(lane.slots) do
+                if sl.stackJ == cell.j and sl.stackR == cell.r and (sl.state == "mex" or sl.state == "wind") then
+                    cells[sl.stackCell] = sl.state
+                    if sl.state == "mex" then nm = nm + 1 else nw = nw + 1 end
+                end
+            end
+            nc.blocks[cell.j .. ":" .. cell.r] = { j = cell.j, r = cell.r, kind = "slots", state = "t1done", cells = cells, fixed = true }
+            nb = nb + 1
+        end
+    end
+    local rows = 0
+    for _, sp in ipairs(crew.L.nanos) do
+        if sp.state == "nano" then
+            local key = O.col .. ":" .. sp.stackQ
+            if not nc.rows[key] then rows = rows + 1 end
+            nc.rows[key] = "built"
+        end
+    end
+    Spring.Echo(string.format("[STK] %s opening done (%s): %d cons + the commander to the block's jobs; %d cells (%d mex, %d wind), %d nanos in %d rows (%d free squares left)",
+        Clock(frame), frame >= O.untilF and "its time" or "its cells are full", #ids - 1, nb, nm, nw, crew.nNano or 0, rows, free))
+end
+-- STACK commander boost (2026-12-20, user: "use com to boost out nanos to catch up"; the commander never helped the first nano): while a nano row of
+-- the block is going up within FIELDS STACK_BOOST_R of the commander, the commander leaves its broker job and guards that row's builder (300 BP
+-- on a 5300-build-time nano: 14 s with a con instead of 62); with no nano row going up it is a free con of the broker again
+function TS.StackBoost(frame)
+    local cb = trans and trans.CB
+    if not (cb and commanderID and spGetUnitDefID(commanderID) and TS.cmdPhase == "block") then return end
+    local R = FLD.CFG.STACK_BOOST_R or 0
+    if R <= 0 then return end
+    local cx, _, cz = spGetUnitPosition(commanderID)
+    local best, bd
+    for _, st in ipairs((trans.ncSessions and trans.ncSessions.nano) or {}) do
+        local b = st.builderID
+        if not st.done and b and b ~= commanderID and spGetUnitDefID(b) then
+            local x, _, z = spGetUnitPosition(b)
+            local d = x and cx and ((x - cx) ^ 2 + (z - cz) ^ 2)
+            if d and d <= R * R and (not bd or d < bd) then best, bd = b, d end
+        end
+    end
+    if best then
+        if TS.stkBoost ~= best and (TS.stkBoost or CB.Seize(cb, commanderID, "stkboost")) then      -- (already held: just the new row)
+            Guard(best)
+            TS.stkBoost = best
+            TS.stkBoostN = (TS.stkBoostN or 0) + 1
+            Spring.Echo(string.format("[STK] %s commander boosts the nano row of con %d (%d)", Clock(frame), best, TS.stkBoostN))
+        end
+    elseif TS.stkBoost then
+        StopGuard()
+        CB.Release(cb, commanderID, true)
+        TS.stkBoost = nil
+    end
+end
+-- STACK milestones ([STK] rows): full T1 = no T1 build front can open a row (unit budget, map edge) and no T1 block is going up; full T2 = no T1
+-- eco block is left to retrofit and none is being retrofitted.  Every 30 s also a status row.
+function TS.StackMilestones(frame, res)
+    local nc = trans and trans.nc
+    if not (nc and nc.fronts and not nc.off) then return end
+    local t1Open, t1Left, t2Left, retroOn = false, 0, 0, 0
+    local cnt = { mex = 0, wind = 0, moho = 0, fusion = 0, nano = 0 }
+    local budget = trans.CFG.NC_UNIT_FRAC * ((Spring.GetTeamMaxUnits and Spring.GetTeamMaxUnits(myTeamID)) or 3000)
+    local room = (nc.ecoUnits or 0) + (nc.added or 0) + 24 <= budget          -- (fronts.lua Startable: a build block needs 24 units of room)
+    for _, f in ipairs(nc.fronts) do if f.kind == "build" and not f.done and room then t1Open = true end end
+    for _, b in pairs(nc.blocks) do
+        if b.state == "t1" then t1Left = t1Left + 1 end
+        if b.kind ~= "conlab" and b.kind ~= "lab" and b.kind ~= "airlab" and b.kind ~= "rsv" and b.kind ~= "nursery" and b.kind ~= "estor" then
+            if b.state == "t1done" or b.state == "redo" then t2Left = t2Left + 1 end
+            if b.state == "retro" then retroOn = retroOn + 1 end
+        end
+    end
+    for _, uid in ipairs(Spring.GetTeamUnits(myTeamID) or {}) do
+        local d = UnitDefs[spGetUnitDefID(uid) or -1]
+        local n = d and d.name
+        if n and not Spring.GetUnitIsBeingBuilt(uid) then
+            if n == "cormex" then cnt.mex = cnt.mex + 1 elseif n == "corwin" then cnt.wind = cnt.wind + 1
+            elseif n == "cormoho" then cnt.moho = cnt.moho + 1 elseif n == "corfus" then cnt.fusion = cnt.fusion + 1
+            elseif n == "cornanotc" then cnt.nano = cnt.nano + 1 end
+        end
+    end
+    local inc = res and (res.metalIncomeS or res.metalIncome) or 0
+    local what = string.format("%d mex, %d wind, %d moho, %d fusion, %d nano, income %.0f m/s, eco units %d of %d", cnt.mex, cnt.wind, cnt.moho,
+        cnt.fusion, cnt.nano, inc, nc.ecoUnits or 0, math.floor(trans.CFG.NC_UNIT_FRAC * ((Spring.GetTeamMaxUnits and Spring.GetTeamMaxUnits(myTeamID)) or 3000)))
+    -- (by counts: at the unit cap blocks stay "going up" / "retrofitting" for good, so the front states never clear)
+    local t1n, t2n = cnt.mex + cnt.wind, cnt.moho + cnt.fusion
+    if not TS.stkBlockFull and (nc.ecoUnits or 0) >= 0.95 * budget then
+        TS.stkBlockFull = frame
+        Spring.Echo(string.format("[STK] %s BLOCK FULL (eco units at 95%% of the budget): %s", Clock(frame), what))
+    end
+    if t1n > (TS.stkT1Max or 0) then TS.stkT1Max, TS.stkT1MaxF, TS.stkT1MaxWhat = t1n, frame, what end
+    if not TS.stkT1Peak and (TS.stkT1Max or 0) >= 100 and t1n < 0.9 * TS.stkT1Max then
+        TS.stkT1Peak = TS.stkT1MaxF
+        Spring.Echo(string.format("[STK] %s T1 PEAK was at %s: %s", Clock(frame), Clock(TS.stkT1MaxF), TS.stkT1MaxWhat))
+    end
+    if not TS.stkFullT2 and nc.t2 and t2n > 50 and t1n <= 0.02 * t2n then
+        TS.stkFullT2 = frame
+        Spring.Echo(string.format("[STK] %s FULL T2 (T1 eco under 2%% of T2): %s", Clock(frame), what))
+    end
+    -- [STKD] (2026-12-20, real games: 15-36 block sessions sat "going up" for minutes from ~7-8 min, eco_sim never): every 60 s, the block sessions
+    -- older than 60 s -- the builder's position and first command, its next unbuilt item, how far, and whether the engine would place it there
+    if frame % 1800 == 0 then
+        TS.stkSesSeen = TS.stkSesSeen or {}
+        local shown, old, cmdCount = 0, 0, {}
+        for _, st in ipairs((trans.ncSessions and trans.ncSessions.build) or {}) do
+            if not st.done then
+                TS.stkSesSeen[st] = TS.stkSesSeen[st] or frame
+                if frame - TS.stkSesSeen[st] >= 1800 then
+                    old = old + 1
+                    local b = st.builderID
+                    local bx, bz
+                    if b then local px, _, pz = spGetUnitPosition(b); bx, bz = px, pz end      -- (not `b and f()`: that keeps one return value)
+                    local cmds = b and Spring.GetUnitCommands and Spring.GetUnitCommands(b, 1)
+                    local c1 = cmds and cmds[1]
+                    local cid = c1 and (c1.id or c1[1]) or "none"
+                    cmdCount[tostring(cid)] = (cmdCount[tostring(cid)] or 0) + 1
+                    local it, nb = nil, 0
+                    for _, q in ipairs(st.queue or {}) do
+                        if not q.built and q.status ~= "built" then nb = nb + 1; it = it or q end
+                    end
+                    if shown < 6 and it and bx then
+                        shown = shown + 1
+                        local d = math.sqrt((bx - it.wx) ^ 2 + (bz - it.wz) ^ 2)
+                        local tb = Spring.TestBuildOrder(it.defID, it.wx, Spring.GetGroundHeight(it.wx, it.wz) or 0, it.wz, 0)
+                        local vx, _, vz = Spring.GetUnitVelocity(b)
+                        local onIt = {}
+                        for _, u in ipairs(Spring.GetUnitsInCylinder(it.wx, it.wz, 40) or {}) do
+                            local ud = UnitDefs[spGetUnitDefID(u) or -1]
+                            onIt[#onIt + 1] = (ud and ud.name or "?") .. (Spring.GetUnitIsBeingBuilt(u) and "*" or "")
+                        end
+                        local ctgt = ""
+                        if c1 and c1.params and c1.params[3] and (c1.id or 0) < 0 then
+                            local cx, cz = c1.params[1], c1.params[3]
+                            ctgt = string.format(" -> %s at (%d, %d) %d away, TestBuildOrder %s", (UnitDefs[-c1.id] or {}).name or "?", cx, cz,
+                                math.sqrt((bx - cx) ^ 2 + (bz - cz) ^ 2), tostring(Spring.TestBuildOrder(-c1.id, cx, Spring.GetGroundHeight(cx, cz) or 0, cz, 0)))
+                        end
+                        cid = tostring(cid) .. ctgt .. " | on the next item: " .. (#onIt > 0 and table.concat(onIt, ",") or "nothing")
+                        Spring.Echo(string.format("[STKD] %s session of con %d (%d s old): at (%d, %d) moving %.1f, first command %s; %d items left, next %s at (%d, %d) %d away, status %s, TestBuildOrder %s",
+                            Clock(frame), b, (frame - TS.stkSesSeen[st]) / 30, bx, bz, math.sqrt((vx or 0) ^ 2 + (vz or 0) ^ 2), tostring(cid), nb,
+                            (UnitDefs[it.defID] or {}).name or "?", it.wx, it.wz, d, tostring(it.status), tostring(tb)))
+                    end
+                end
+            end
+        end
+        if old > 0 then
+            local parts = {}
+            for k, v in pairs(cmdCount) do parts[#parts + 1] = k .. "x" .. v end
+            table.sort(parts)
+            Spring.Echo(string.format("[STKD] %s %d block sessions older than 60 s; their builders' first commands: %s", Clock(frame), old, table.concat(parts, " ")))
+        end
+    end
+    if frame % 900 == 0 and TS.stkW then
+        local W0 = TS.stkW
+        Spring.Echo(string.format("[STK] %s walk: commander moving %d%% (%d elmos in 30 s); T1 ground cons building %d%%, moving %d%%, idle %d%%",
+            Clock(frame), W0.cn > 0 and math.floor(100 * W0.cm / W0.cn) or 0, W0.cd, W0.n > 0 and math.floor(100 * W0.bd / W0.n) or 0,
+            W0.n > 0 and math.floor(100 * W0.mv / W0.n) or 0, W0.n > 0 and math.floor(100 * W0.id / W0.n) or 0))
+        TS.stkW = nil
+    end
+    if frame % 900 == 0 then
+        Spring.Echo(string.format("[STK] %s status: %s; T1 fronts open %s, T1 blocks going up %d, T1 eco blocks left to retrofit %d (%d retrofitting), t2 %s",
+            Clock(frame), what, tostring(t1Open), t1Left, t2Left, retroOn, tostring(nc.t2)))
+    end
+end
+-- FIELDS BORROW: the spine has an idle con to lend (more than BORROW_KEEP idle)
+function TS.FieldsCanBorrow()
+    local SPm = FLD and FLD.CFG.BORROW and trans and trans.spineOn and trans.spineMod
+    return (SPm and SPm.PoolCount and trans.CB and SPm.PoolCount().idle > (FLD.CFG.BORROW_KEEP or 0)) and true or false
+end
+function TS.FieldsCon(uid)
+    if not TS.con1ID then TS.con1ID, TS.con1JoinFrame, TS.con1Released, TS.con1ReleaseFrame = uid, currentFrame, true, currentFrame end
+    if crew.L.stack then      -- STACK: every con drives off lab #1's pad, then is a free con of the broker (FieldsTick)
+        local x, _, z = spGetUnitPosition(uid)
+        local ex, ez
+        if x then ex, ez = FLD.ExitPoint(x, z) end
+        if ex then spGiveOrderToUnit(uid, 10, { ex, Spring.GetGroundHeight(ex, ez) or 0, ez }, {}) end      -- CMD.MOVE
+        TS.stackExits = TS.stackExits or {}
+        TS.stackExits[uid] = currentFrame
+        return
+    end
+    if TS.FieldsSpineShort() and trans and trans.spineOn then
+        -- off the lab's pad first (the lab builds nothing while a unit stands on it), then to the spine (FieldsTick)
+        local x, _, z = spGetUnitPosition(uid)
+        local ex, ez
+        if x then ex, ez = FLD.ExitPoint(x, z) end
+        TS.fieldSpineCons = TS.fieldSpineCons or {}
+        TS.fieldSpineCons[#TS.fieldSpineCons + 1] = uid          -- (counted now: the next con goes to a field)
+        TS.fieldExits = TS.fieldExits or {}
+        TS.fieldExits[uid] = currentFrame
+        if ex then spGiveOrderToUnit(uid, 10, { ex, Spring.GetGroundHeight(ex, ez) or 0, ez }, {}) end      -- CMD.MOVE
+        Spring.Echo(string.format("[FLD] %s con #%d (%d) drives off the lab's pad for the spine", Clock(currentFrame), TS.conCount, uid))
+        return
+    end
+    local x, _, z = spGetUnitPosition(uid)
+    local lane = FLD.PickField(crew, x, z)
+    if lane and LC.AddCon(crew, uid, lane) then
+        if trans then LT.AdoptCon(trans, uid, "line") end
+        return
+    end
+    if FieldsToSpine(uid, "no field has room") then return end
+    if LC.AddCon(crew, uid, lane or 1) and trans then LT.AdoptCon(trans, uid, "line") end     -- (no spine: a field after all)
+end
+
+-- Every 10 frames: the [FLD] status row; lab #1 let go (every field has its con / the army is short / RELEASE_AT); a con whose field is done
+-- takes a field with no builder, else joins the spine.
+function TS.FieldsTick(frame, res)
+    if not (FLD and crew and crew.L.fields) then return end
+    FLD.SetRes(res)
+    if crew.L.stack then
+        FLD.SetCB(trans and trans.CB, CB)
+        for uid, f0 in pairs(TS.stackExits or {}) do
+            local x, _, z = spGetUnitPosition(uid)
+            local lx, _, lz = spGetUnitPosition(TS.botLabID or -1)
+            if not x then TS.stackExits[uid] = nil
+            elseif (lx and (x - lx) ^ 2 + (z - lz) ^ 2 >= 120 * 120) or frame - f0 >= 240 then
+                TS.stackExits[uid] = nil
+                if crew.L.stackOpening and not TS.stkOpenDone then
+                    local lane = TS.stkNanoCon and 3 or 2                    -- con #1 is the nano-lane con, the rest work the con cells
+                    if lane == 2 then TS.stkNanoCon = uid end
+                    LC.AddCon(crew, uid, lane)
+                    Spring.Echo(string.format("[STK] %s con %d starts the opening's %s", Clock(frame), uid, lane == 2 and "nano lane" or "con cells"))
+                else
+                    if trans then LT.AdoptCon(trans, uid, nil) end
+                    Spring.Echo(string.format("[STK] %s con %d joins the block's jobs (%d cons)", Clock(frame), uid, TS.conCount or 0))
+                end
+            end
+        end
+        if frame % 30 == 0 then TS.StackMilestones(frame, res) end
+        if frame % 30 == 0 and crew.L.stackOpening and not TS.stkOpenDone then TS.StackOpeningEnd(frame) end
+        if frame % 15 == 0 then TS.StackBoost(frame) end
+        if frame % 15 == 0 then TS.StackSample(frame) end
+        if frame % 30 == 0 then TS.StackCmdrHelp(frame) end
+        return
+    end
+    FLD.Status(crew, frame)
+    if frame % 30 == 0 then FLD.Grow(crew, frame) end
+    if frame % 15 == 0 then FLD.HelpFrames(crew, BP_PLACER.NANO, BP_PLACER.NanosInRange) end
+    local K = FLD.CFG
+    local lab = TS.botLabID
+    TS.fieldsLabID = TS.fieldsLabID or lab
+    if lab and not TS.fieldsReleased and spGetUnitDefID(lab) and not Spring.GetUnitIsBeingBuilt(lab) then
+        local fieldCons = 0
+        for _, c in pairs(crew.cons) do if not c.cmdr then fieldCons = fieldCons + 1 end end
+        local why
+        if not FLD.WantCon(crew) and not TS.FieldsSpineShort() and not TS.conOrderOpen and not FactoryBusy(lab) then why = "every field has its cons"
+        elseif K.RELEASE_ON_DEMAND and CFG.DEMAND_GRUNTS and fieldCons >= (tonumber(K.RELEASE_ON_DEMAND) or 0)
+               and frame - (TS.demandShortF or -1e9) <= 60 then why = "the army is short (DEMAND_GRUNTS)"
+        elseif K.RELEASE_AT and frame >= K.RELEASE_AT then why = "RELEASE_AT" end
+        if why then
+            TS.fieldsReleased = frame
+            TS.fieldsLabID = lab
+            TS.botLabID = nil
+            if trans then LT.FieldsHandOver(trans, lab, frame) end
+            Spring.Echo(string.format("[FLD] %s lab #1 (%d) released to the army: %s (cons out %d, %d in the fields)", Clock(frame), lab, why,
+                TS.conCount or 0, fieldCons))
+        end
+    end
+    -- cons driving off lab #1's pad for the spine: they join it once 120 from the lab (or after 8 s)
+    for uid, f0 in pairs(TS.fieldExits or {}) do
+        local x, _, z = spGetUnitPosition(uid)
+        local lx, _, lz = spGetUnitPosition(TS.fieldsLabID or lab or -1)
+        local away = x and lx and ((x - lx) ^ 2 + (z - lz) ^ 2 >= 120 * 120)
+        if not x then TS.fieldExits[uid] = nil
+        elseif away or frame - f0 >= 240 then
+            TS.fieldExits[uid] = nil
+            FieldsToSpine(uid, away and "block nanos, off the pad" or "block nanos (pad timeout)")
+        end
+    end
+    if frame % 30 ~= 0 then return end
+    local SPm = trans and trans.spineOn and trans.spineMod
+    TS.fieldIncome = res and (res.metalIncomeS or res.metalIncome) or TS.fieldIncome
+    -- SPINE_FIRST_NANOS: con #1 has built the block's first nanos (with the commander): it takes the nearest field now
+    if K.SPINE_FIRST_NANOS and not TS.fieldTakenBack and SPm and trans.CB and NanosStanding() >= K.SPINE_FIRST_NANOS then
+        local c1 = TS.fieldSpineCons and TS.fieldSpineCons[1]
+        if c1 and spGetUnitDefID(c1) then
+            local x, _, z = spGetUnitPosition(c1)
+            local lane = x and FLD.PickField(crew, x, z)
+            local mexD = UnitDefNames and UnitDefNames.cormex
+            local uid = lane and (CB.TakeAny(trans.CB, "fields", { defID = mexD and mexD.id, kind = "ground", near = { x, z }, allowBlock = true }))
+            if uid then
+                TS.fieldTakenBack = { [uid] = frame }
+                if LC.AddCon(crew, uid, lane) then
+                    TS.fieldBorrowed = TS.fieldBorrowed or {}
+                    TS.fieldBorrowed[uid] = frame
+                    Spring.Echo(string.format("[FLD] %s con %d leaves block 1 for field %d (%d nano(s) stand)", Clock(frame), uid, lane, NanosStanding()))
+                else
+                    CB.GiveBack(trans.CB, uid, "fields")
+                end
+            end
+        end
+    end
+    -- FIELDS BORROW: a field with room takes a free spine con (one a second) before anything makes a new con
+    if TS.FieldsCanBorrow() then
+        local lane = FLD.PickField(crew)
+        if lane then
+            local first = LC.FirstFree(crew.L.lanes[lane])
+            local mex = UnitDefNames and UnitDefNames.cormex
+            local uid = first and (CB.TakeAny(trans.CB, "fields", { defID = mex and mex.id, kind = "ground", near = { first.wx, first.wz } }))
+            if uid then
+                local cx, _, cz = spGetUnitPosition(uid)
+                lane = FLD.PickField(crew, cx, cz) or lane
+                if LC.AddCon(crew, uid, lane) then
+                    TS.fieldBorrowed = TS.fieldBorrowed or {}
+                    TS.fieldBorrowed[uid] = frame
+                    TS.fieldBorrowN = (TS.fieldBorrowN or 0) + 1
+                    Spring.Echo(string.format("[FLD] %s borrows spine con %d for field %d (%d borrowed so far)", Clock(frame), uid, lane, TS.fieldBorrowN))
+                else
+                    CB.GiveBack(trans.CB, uid, "fields")
+                end
+            end
+        end
+    end
+    for id, c in pairs(crew.cons) do
+        if not c.cmdr and crew.lanesDone[c.lane.id] and c.phase ~= "suspended" and c.phase ~= "build" and not c.curJob then
+            local cx, _, cz = spGetUnitPosition(id)
+            local from = c.lane.id
+            local to = FLD.PickField(crew, cx, cz, from)
+            LC.Release(crew, id)
+            if to and LC.AddCon(crew, id, to) then
+                Spring.Echo(string.format("[FLD] %s con %d: field %d done, takes field %d", Clock(frame), id, from, to))
+            elseif TS.fieldBorrowed and TS.fieldBorrowed[id] then         -- a borrowed spine con goes back to the pool it came from
+                TS.fieldBorrowed[id] = nil
+                CB.GiveBack(trans.CB, id, "fields")
+                Spring.Echo(string.format("[FLD] %s con %d: field %d done, no field left -- back to the spine", Clock(frame), id, from))
+            elseif SPm and SPm.AdoptCon and SPm.AdoptCon(id) then
+                if trans then LT.AdoptCon(trans, id, "spine") end
+                Spring.Echo(string.format("[FLD] %s con %d: field %d done, no field left -- it joins the spine", Clock(frame), id, from))
+            end
+            break           -- (one per tick: crew.cons changed)
+        end
+    end
+end
+
 -- ── Commander ────────────────────────────────────────────────────────────────
 
 local function JoinLane(why)
+    if FLD and crew and crew.L.stack and crew.L.stackOpening and not TS.stkOpenDone then      -- STACK_OPENING: the commander's cells first
+        StopGuard()
+        BP_PLACER.RemoveBuilder(distState, commanderID)
+        LC.AddCommander(crew, commanderID)
+        TS.cmdPhase = "lane"
+        Spring.Echo(string.format("[STK] %s commander starts the opening's cells (%s)", Clock(currentFrame), why))
+        return
+    end
+    if FLD and crew and crew.L.stack then
+        StopGuard()
+        BP_PLACER.RemoveBuilder(distState, commanderID)
+        if trans and trans.CB then CB.Add(trans.CB, commanderID, spGetUnitDefID(commanderID)) end
+        TS.cmdPhase = "block"
+        Spring.Echo(string.format("[STK] %s commander joins the block's jobs (%s)", Clock(currentFrame), why))
+        return
+    end
     StopGuard()
     BP_PLACER.RemoveBuilder(distState, commanderID)
     LC.AddCommander(crew, commanderID)
@@ -817,11 +1405,25 @@ end
 local function Con1BuildsNano()
     local id = TS.con1ID
     if not (id and spGetUnitDefID(id)) then return false end
+    -- STACK_HELP_R (user 2026-12-20: "The com walks away from the second nano and then needs to walk all the way to it and then back"): only a nano
+    -- this close to the commander counts
+    local HR = FLD and crew and crew.L.stack and FLD.CFG.STACK_HELP_R
+    if HR and commanderID then
+        local c0 = crew.cons[id]
+        local s0 = c0 and c0.target
+        local cx, _, cz = spGetUnitPosition(commanderID)
+        if not (s0 and cx and s0.cls == "nano" and (s0.wx - cx) ^ 2 + (s0.wz - cz) ^ 2 <= HR * HR) then return false end
+    end
     if not TS.con1Released then
         local claim = BP_PLACER.GetClaim(distState, id)
         return claim ~= nil and claim.cls == "nano"
     end
     local c = crew.cons[id]
+    if not c and FLD and crew.L.fields then          -- FIELDS: con #1 is the spine's (block 1's nanos): what is it building?
+        local b = Spring.GetUnitIsBuilding(id)
+        local nd = UnitDefNames and UnitDefNames.cornanotc
+        return (b and nd and spGetUnitDefID(b) == nd.id) and true or false
+    end
     local s = c and c.target
     return s ~= nil and s.cls == "nano" and (s.state == "ordered" or s.state == "building")
 end
@@ -908,7 +1510,7 @@ local function UpdateCommander(frame, res)
     if UpdateCommanderAssist(frame, res) then return end
     local c = crew.cons[commanderID]
     if not c then return end
-    local nanos = BP_PLACER.CountBuilt(distState, "nano") + crew.nNano
+    local nanos = (FLD and crew.L.fields) and NanosStanding() or (BP_PLACER.CountBuilt(distState, "nano") + crew.nNano)
     if CFG.CMDR_RADAR and not TS.cmdRadarQueued and nanos >= CFG.CMDR_RADAR_NANOS and c.phase ~= "help" then
         local rd = UnitDefNames and UnitDefNames[CFG.CMDR_RADAR]
         local cx, _, cz = spGetUnitPosition(commanderID)
@@ -1069,6 +1671,46 @@ end
 -- CMDR_TO_SPINE (user 2026-10-27: "move the commander to the spine after it finishes its part of the row, that is where we are trying to protect"): once the
 -- commander's lane (lane 1) is done it leaves the line, walks to the spine's first block (a little behind its anchor) and guards the nearest spine lab, so its
 -- 300 build power adds to the units and it stands where the garrison and the army are.  No evading from then on (it stays with the garrison).
+-- VACUUM (user 2026-12-21: "have army units self d after being built so the cap does not get taken up ... I think there is a vacume eco test mode"):
+-- METALBOT_VACUUM=<seconds> (env, or the harness's bar_framework/metalbot_vacuum.flag): every armed mobile non-builder of ours self-destructs that many
+-- seconds after it finishes, so an eco test against INACTIVE_BOT keeps the unit cap for the eco (the commander never).  Off when unset.
+local VACUUM_S
+do
+    local v = os and os.getenv and os.getenv("METALBOT_VACUUM") or nil
+    if (not v or v == "") and VFS and VFS.FileExists and VFS.LoadFile then
+        local okE, ex = pcall(VFS.FileExists, "LuaUI/Widgets/bar_framework/metalbot_vacuum.flag")
+        if okE and ex then local okL, t = pcall(VFS.LoadFile, "LuaUI/Widgets/bar_framework/metalbot_vacuum.flag"); if okL then v = t end end
+    end
+    VACUUM_S = tonumber(v and v:match("%d+") or "")
+end
+local function VacuumWatch(unitID, unitDefID)
+    if not VACUUM_S then return end
+    local d = UnitDefs[unitDefID]
+    if not d or d.isBuilder or not d.canMove or IsCommander(unitDefID) or not (d.weapons and #d.weapons > 0) then return end
+    TS.vacQ = TS.vacQ or {}
+    TS.vacQ[unitID] = currentFrame + VACUUM_S * 30
+end
+local function UpdateVacuum(frame)
+    if not (VACUUM_S and TS.vacQ) then return end
+    for id, f in pairs(TS.vacQ) do
+        if frame >= f then
+            TS.vacQ[id] = nil
+            if spGetUnitDefID(id) then Spring.GiveOrderToUnit(id, CMD.SELFD, {}, {}); TS.vacN = (TS.vacN or 0) + 1 end
+        end
+    end
+    if frame % 1800 == 0 and (TS.vacN or 0) > 0 then Spring.Echo(string.format("[BND] %s vacuum: %d army units self-destructed so far", Clock(frame), TS.vacN)) end
+end
+
+-- BANDS: the commander has left its band (line_crew crew.bandCmdrOut): it guards lab #1 (its 300 BP on the cons) until CMDR_TO_SPINE /
+-- CMDR_HIDE take it to the spine (user: "it should eventually get taken over by a con and it can go guard a lab or something").
+local function UpdateBandsCommander(frame)
+    if not (crew and crew.bandCmdrOut and commanderID) or TS.bandCmdrGuard or TS.cmdAtSpine or TS.cmdRetired then return end
+    if not (TS.botLabID and spGetUnitDefID(TS.botLabID)) then return end
+    TS.bandCmdrGuard = frame
+    Spring.GiveOrderToUnit(commanderID, 25, { TS.botLabID }, {})       -- CMD.GUARD
+    Spring.Echo(string.format("[BND] %s commander guards lab #1", Clock(frame)))
+end
+
 local function UpdateCommanderToSpine(frame)
     if not (CFG.CMDR_TO_SPINE and crew and commanderID and SPINE and SPINE.Front and TS.cmdPhase == "lane") then return end
     if TS.cmdRetired then return end        -- CMDR_HIDE: commander_guard has it now
@@ -1122,6 +1764,18 @@ function widget:Initialize()
     if not ok4 then Spring.Echo("[LN] ERROR loading line_transition: " .. tostring(r4)); return end
     if not ok5 then Spring.Echo("[LN] ERROR loading mex_grid_alab: " .. tostring(r5)); return end
     BP_PLACER, BUILD_ORDER, LC, LT, GRID_BP = r1, r2, r3, r4, r5
+    -- FIELDS (2026-12-20, user: "Trying to expand as fast as possible in t1"): the spine + fields opening (bar_framework/fields.lua): the
+    -- commander's starter is lab #1 + the field squares nearest it, the fields are line_crew lanes, the spine a fixed lattice
+    if CFG.FIELDS then
+        local okF, rF = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/fields.lua")
+        if okF and rF then
+            FLD = rF
+            if type(CFG.FIELDS) == "table" then BC.Apply("fields", FLD.CFG, CFG.FIELDS, CFG.NAME) end
+            local sb = FLD.StarterBlueprint()
+            if sb then BUILD_ORDER = sb else FLD = nil end
+        end
+        if not FLD then Spring.Echo("[FLD] ERROR loading fields.lua (" .. tostring(rF) .. "): the line opening instead") end
+    end
     if CFG.PLACER_FOREIGN_IDLE then BP_PLACER.FOREIGN_IDLE = true end     -- (blueprint_placer FOREIGN_IDLE: a stock widget's guard / repair is not 'busy')
     local ok6, r6 = pcall(VFS.Include, "LuaUI/Widgets/blueprints/general/upgrade.lua")
     if ok6 then UPGRADE_BP = r6 else Spring.Echo("[LN] no upgrade blueprint; retrofits disabled") end
@@ -1469,7 +2123,11 @@ function widget:UnitCreated(unitID, unitDefID, teamID, builderID)
         end
         return
     end
-    if builderID and builderID == TS.botLabID and unitDefID == TS.conDefID and not (trans and LT.RadarRingOwns(trans, unitID)) then   -- (a radar-ring con is not a line con)
+    if builderID and builderID == TS.bandAirLab and TS.bandAirLab and (TS.lineAirPending or 0) > 0 and UnitDefs[unitDefID]
+       and UnitDefs[unitDefID].name == (type(LC.BandCfg and LC.BANDS and LC.BandCfg("AIR_CONS")) == "string" and LC.BandCfg("AIR_CONS") or "corca") then
+        TS.lineAirPending = TS.lineAirPending - 1
+        TS.pendingCons[unitID] = "air"                 -- BANDS AIR_CONS: a line con from the spine's air lab
+    elseif builderID and builderID == TS.botLabID and unitDefID == TS.conDefID and not (trans and LT.RadarRingOwns(trans, unitID)) then   -- (a radar-ring con is not a line con)
         TS.pendingCons[unitID] = true
     elseif builderID and trans and builderID == trans.conLab2ID and unitDefID == TS.conDefID then
         TS.pendingCons[unitID] = "lab2"                -- CON_LAB2: a line con from the second con lab
@@ -1481,6 +2139,12 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
         TS.gruntsFinished = (TS.gruntsFinished or 0) + 1
     end
     if teamID ~= myTeamID then return end
+    VacuumWatch(unitID, unitDefID)
+    if LC.BANDS and LC.BandCfg("AIR_CONS") and not (TS.bandAirLab and spGetUnitDefID(TS.bandAirLab)) and UnitDefs[unitDefID]
+       and UnitDefs[unitDefID].name == "corap" then
+        TS.bandAirLab = unitID
+        Spring.Echo(string.format("[BND] %s air lab %d stands: the line's cons are air cons from now on (AIR_CONS)", Clock(currentFrame), unitID))
+    end
     if MS then MS.OnFinished(unitID, currentFrame) end
     if TS.DI then TS.DI.OnFinished(unitID) end
     if IsCommander(unitDefID) and not commanderID then
@@ -1494,6 +2158,8 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
             TS.labHighAt = currentFrame + 30
         end
         TS.conDefID = FindConBotDefID(unitDefID)
+        if FLD and trans and layout and layout.fields and layout.stack then trans.fieldsLab = unitID      -- STACK: lab #1 is the block's con lab
+        elseif FLD and trans and layout and layout.fields then LT.FieldsLabUp(trans, unitID) end      -- FIELDS: lab #1 stands -- the spine's first block opens on it
         if TS.conDefID then
             LT.OrderCon(WG, TS.botLabID, TS.conDefID, currentFrame)       -- through the lab broker when the bot has one
             TS.conOrderOpen, TS.queuedCount = true, 1
@@ -1504,6 +2170,7 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
     end
     if TS.pendingCons[unitID] then
         local fromLab2 = TS.pendingCons[unitID] == "lab2"
+        local fromAir = TS.pendingCons[unitID] == "air"
         TS.pendingCons[unitID] = nil
         TS.conCount = TS.conCount + 1
         if trans then trans.lineConCount = TS.conCount end          -- (CON_LAB2 waits for this many)
@@ -1513,15 +2180,21 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
         -- SPINE_FROM_LINE: this con goes to the spine instead of a lane
         local SFL, toSpine = CFG.SPINE_FROM_LINE, false
         local SPm = trans and trans.spineOn and trans.spineMod
-        if SFL and crew and TS.con1ID and SPm and SPm.AdoptCon and (not SPm.IsOpen or SPm.IsOpen()) then   -- (only to an OPEN spine: cons given before stood idle)
+        if SFL and crew and TS.con1ID and SPm and SPm.AdoptCon and (not SPm.IsOpen or SPm.IsOpen()) and not fromAir then   -- (an air con stays on the bands)   -- (only to an OPEN spine: cons given before stood idle)
             local from, n = SFL.from or 5, TS.conCount
             toSpine = n >= from and (n - from) % (SFL.every or 3) == 0 and (TS.spineFromLine or 0) < (SFL.max or 4)
         end
         local NFL, toNc = CFG.NC_FROM_LINE, false
-        if NFL and not toSpine and crew and TS.con1ID and trans and trans.nc and not trans.nc.off then
+        if NFL and not toSpine and not fromAir and crew and TS.con1ID and trans and trans.nc and not trans.nc.off then
             local from, n = NFL.from or 4, TS.conCount
             toNc = n >= from and (n - from) % (NFL.every or 3) == 0 and (TS.ncFromLine or 0) < (NFL.max or 3)
         end
+        if TS.lineEnded and trans then
+            LT.AdoptCon(trans, unitID, nil)          -- LINE_UNTIL: past the line's time every new con is a free con of the broker
+            Spring.Echo(string.format("[LN] %s con #%d to the con broker (LINE_UNTIL)", Clock(currentFrame), TS.conCount or 0))
+        elseif FLD and crew and crew.L.fields then
+            TS.FieldsCon(unitID)                     -- FIELDS: con #1 to the spine (block 1's nanos), the others to a field
+        else
         if trans then LT.AdoptCon(trans, unitID, (toSpine and "spine") or (not toNc and "line") or nil) end      -- the line's cons are the line's: not for defense_crew or the jobs
         if not TS.con1ID and crew and not StarterHasNano() then
             -- a starter with no nano (CMDR_HELP_CON1 openers): con #1 goes straight to the nano lane
@@ -1560,6 +2233,7 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
                 end
             end
         end
+        end   -- (not FIELDS)
         Spring.Echo(string.format("[LN] %s con #%d out (%d)", Clock(currentFrame), TS.conCount, unitID))
     end
     local x, _, z = spGetUnitPosition(unitID)
@@ -1627,11 +2301,15 @@ function widget:GameFrame(frame)
     if CFG.EARLY_SCOUTS then S("early_scouts", EarlyScouts, frame) end
     S("con1", ReleaseCon1, frame)
     if TS.cmdEvading == nil then S("commander", UpdateCommander, frame, res) end
+    if frame % 30 == 0 and LC.BANDS then S("commander_bands", UpdateBandsCommander, frame) end
+    if frame % 30 == 0 and VACUUM_S then S("vacuum", UpdateVacuum, frame) end
     if frame % 30 == 0 then S("commander_spine", UpdateCommanderToSpine, frame) end
     if frame % 30 == 0 and (not TS.cmdAtSpine or CFG.CMDR_HIDE) then S("commander_safety", UpdateCommanderSafety, frame, res) end
     if CFG.CMDR_DGUN and CG and commanderID then S("commander_dgun", CG.DGunTick, frame, commanderID) end
     LC.PAUSED = (CFG.GOV_LINE and trans and trans.ecoPaused) and true or false
     S("line_crew", LC.Update, crew, frame, res)
+    if FLD then S("fields", TS.FieldsTick, frame, res) end
+    if CFG.LINE_UNTIL and frame % 30 == 0 then S("lineuntil", TS.LineUntilTick, frame); S("linedrain", TS.LineDrain, frame) end
     S("float", CheckFloat, frame, res)
     if TS.GL then S("global_ledger", TS.GL.Tick, frame) end
     if BP_PLACER.NANO and BP_PLACER.NANO.Sweep then S("nano_sweep", BP_PLACER.NANO.Sweep) end

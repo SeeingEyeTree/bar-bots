@@ -70,6 +70,10 @@ function M.Step(frame, N, SS, CAT, mb)
     local A = AnchorTable(CAT)
     local anchors = mb.anchors or {}
     local live = {}
+    -- TOTAL_LABS (2026-12-17, user: "When the pounders were made it looks like every lab made a pounder at the same time so there was a decent gap in
+    -- the reinforce ... you want a constant stream of brutes coming to reinforce and a trickle of pounders"; game 10:34: 175 anchor orders "ahead of
+    -- queue" in every vehicle plant): across all guards at most TOTAL_LABS labs make anchors in a step, a lab only for one guard; nil = no cap
+    local usedLabs, nUsed = {}, 0
     for _, t in ipairs(d.list or {}) do
         local short = (t.need or 0) - (t.built or 0)
         local tx, tz = t.ex or t.x, t.ez or t.z
@@ -77,6 +81,13 @@ function M.Step(frame, N, SS, CAT, mb)
             local near = SS.LabsNear(tx, tz, C.GUARD_R)
             local labs = AnchorLabs(near, A, C.GUARD_LABS)
             if #labs == 0 and (t.area == "spine" or #near > 0) then labs = AnchorLabs(SS.LabsNear(tx, tz, C.GUARD_FALL_R), A, C.GUARD_LABS) end
+            if C.TOTAL_LABS then
+                local keep = {}
+                for _, L in ipairs(labs) do
+                    if not usedLabs[L.uid] and nUsed < C.TOTAL_LABS then keep[#keep + 1] = L; usedLabs[L.uid] = true; nUsed = nUsed + 1 end
+                end
+                labs = keep
+            end
             if #labs > 0 then
                 -- ── guard: anchors from those labs ──
                 local key = "guard:" .. tostring(t.id)

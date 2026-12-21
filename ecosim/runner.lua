@@ -225,6 +225,43 @@ return function(args)
     local snapEvery = args.snap_every or 1800
     local wall0 = os.clock()
     local minuteWall = {}
+    -- ECOSIM_UNIT_LEDGER=<file> (2026-12-19, line-nano efficiency check): per static builder (nanos), BP-seconds per game-minute by what it
+    -- did: build:<target category> / reclaim (productive), overbuild (the part of a step it could not use), stall (a build with no resources,
+    -- or a frame already full), wait (an order with nothing to work: guard / fight with nothing in reach), idle (no order), off (paused).
+    -- Off unless the variable is set; read it with ecosim/unit_ledger.py.
+    local unitLedgerPath = os.getenv and os.getenv("ECOSIM_UNIT_LEDGER")
+    local uled = unitLedgerPath and {} or nil
+    local function UnitLedger(frame, dt)
+        local minute = math.floor(frame / 1800)
+        for _, id in ipairs(W.TeamList(W.myTeam)) do
+            local u = W.units[id]
+            if u and u.built and u.isBuilder and u.static and not u.d.isFactory then
+                local r = uled[id]
+                if not r then
+                    r = { name = u.d.name, x = u.x, z = u.z, born = frame, builder = u.builderID or 0, m = {} }
+                    uled[id] = r
+                end
+                r.last = frame
+                local mm = r.m[minute]
+                if not mm then mm = {}; r.m[minute] = mm end
+                local bp = (u.d.buildSpeed or 0) * dt
+                local used = u.used or 0
+                local t = u.work and W.units[u.work]
+                if used > 0 then
+                    local key = (u.workKind == "reclaim") and "reclaim" or ("build:" .. (t and t.cat or "?"))
+                    mm[key] = (mm[key] or 0) + bp * used
+                    if used < 0.999 then mm.overbuild = (mm.overbuild or 0) + bp * (1 - used) end
+                else
+                    local key
+                    if not u.active then key = "off"
+                    elseif t and u.workKind == "build" then key = "stall"
+                    elseif #(u.cmds or {}) == 0 then key = "idle"
+                    else key = "wait" end
+                    mm[key] = (mm[key] or 0) + bp
+                end
+            end
+        end
+    end
     W.frame = 0
     for frame = 1, END do
         W.frame = frame
@@ -238,6 +275,7 @@ return function(args)
         if frame % STEP == 0 then
             local t1 = os.clock()
             W.Step(STEP)
+            if uled then UnitLedger(frame, STEP / 30) end
             prof.step = prof.step + os.clock() - t1
         end
         W.callin("GameFrame", frame)
@@ -259,6 +297,30 @@ return function(args)
         if #errors > 20 then break end
     end
     if stateDump then stateDump:close() end
+    if uled then
+        local f = io.open(unitLedgerPath, "w")
+        if f then
+            local ids = {}
+            for id in pairs(uled) do ids[#ids + 1] = id end
+            table.sort(ids)
+            for _, id in ipairs(ids) do
+                local r = uled[id]
+                f:write(string.format("U %d %s %.0f %.0f %d %d %d\n", id, r.name, r.x, r.z, r.born, r.last or r.born, r.builder))
+                local mins = {}
+                for m in pairs(r.m) do mins[#mins + 1] = m end
+                table.sort(mins)
+                for _, m in ipairs(mins) do
+                    local parts = {}
+                    local keys = {}
+                    for k in pairs(r.m[m]) do keys[#keys + 1] = k end
+                    table.sort(keys)
+                    for _, k in ipairs(keys) do parts[#parts + 1] = k .. "=" .. string.format("%.0f", r.m[m][k]) end
+                    f:write(string.format("M %d %d %s\n", id, m, table.concat(parts, " ")))
+                end
+            end
+            f:close()
+        end
+    end
 
     -- overrides for modules that never went through BC.Apply: report them (they were not applied)
     local notApplied = {}

@@ -95,6 +95,9 @@ To avoid needing full "what to build, who builds it, where exactly" decisions fo
 Factories have their own internal BP for producing units, but need external BP support (assisting cons/nanos) to be effective. A single factory has a practical ceiling on how much assist BP it can usefully absorb:
 
 - Units have to physically walk out of the factory before the next one starts; if only one factory is in range, some of that support BP goes idle waiting.
+- A unit that is given an order it can do **from the pad** never leaves it, and the factory builds nothing until it does.  Seen 2026-12-20
+  (CORE_v5_FIELDS, real game): con #1 was handed to the spine on the pad and built block 1's nanos from there (all in its reach); con #2
+  took 111 s instead of ~11.  Drive a new unit off the pad (a MOVE past the door) before giving it build jobs.  eco_sim has no pad.
 - BP also has a **ramp-up cost** when switching tasks — it doesn't jump straight to 100%, though this ramp is fast. This mostly matters for very cheap/low-BP-cost units and can be treated as a minor effect for now.
 - **Rule of thumb**: don't provide more support BP to a lab than it would take to build its main unit type in ~2.5 seconds. E.g. if a lab's main unit costs 12,000 BP-equivalent, ~24 nanos worth of support is a reasonable target. This is approximate — a lab that builds multiple unit types with different BP costs is harder to size precisely, and it's generally safer to lean toward *more* BP than less.
 

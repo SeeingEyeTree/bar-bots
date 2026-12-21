@@ -37,6 +37,8 @@ Lua errors, missing-API list, `blocked_by`) and `log.txt`.  Tests: `python tests
 - Stock widgets: nanos get FIGHT when created/idle (unit_immobile_builder); static builders with an empty queue or WAIT auto-assist the
   nearest frame in reach ("idle" mode).  Stockpiled missiles (nuke 1500 m / 187.5k E / 180 s, anti-nuke 150 / 7.5k / 90 s).
 - Army: real labs build it; armed units self-destruct 45 s after finishing (vacuum rule).  No combat, features, wrecks or pathing.
+- Not modelled: a factory's pad.  In the engine a lab starts its next unit only once the last one has left the pad; the sim does not
+  check (2026-12-20: a con building from the pad held a real lab ~2 min that the sim showed as free).
 
 ## Calibration (3 real STANCE_BOT vacuum games, `runs_stance/simcal_STANCE_BOT_*.json`, 20 [SNAP]s each)
 

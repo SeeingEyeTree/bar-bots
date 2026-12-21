@@ -204,6 +204,14 @@ function M.Install(X)
     local function CheckAirLab(T, nc, frame, res)
         local K = T.CFG
         if not K.NC_AIRLAB_RECOVER or not T.airConDefID then return end
+        -- NC_AIRLAB_INCOME (2026-12-20, STACK: the block from the first second chose its air lab at 0:01 and the commander built it on 7 m/s --
+        -- build power before the metal to use it): no air lab before this metal income (nil = at once)
+        -- NC_AIRLAB_AT (user 2026-12-20: "use bot cons unitl at least 8 min"): not before this frame either
+        if K.NC_AIRLAB_AT and frame < K.NC_AIRLAB_AT and not AirLabStands(T, nc) and not nc.airLab then return end
+        if K.NC_AIRLAB_INCOME and not AirLabStands(T, nc) and not nc.airLab then
+            local r = T.lastRes
+            if not (r and (r.metalIncomeS or r.metalIncome or 0) >= K.NC_AIRLAB_INCOME) then return end
+        end
         if AirLabStands(T, nc) then
             if nc.airLab then
                 Echo(T, "a T1 air lab stands again")

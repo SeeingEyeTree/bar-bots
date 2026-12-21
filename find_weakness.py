@@ -856,7 +856,54 @@ def no_higher_tier_ground_labs(m):
                    "Metal floats but no T2 / T3 ground lab stands: the army cannot climb a tier", ev,
                    "slot_spine: why the lab plan's T2 / T3 labs are not placed (the [NEED] row's 'labs standing/planned', [SLOT] 'wants N more')")
 
-DETECTORS = [early_threat_undefended, no_early_warning, late_scouting, no_counter_air,
+THROW_RATIO = 2.0      # "a 150%+ phi lead" -- user 2026-12-17: "I mean 2x" (ours >= 2 x theirs)
+THROW_CLOSE_S = 300    # ... and the game not over within 5 minutes
+THROW_EVEN = 1.1       # ... or phi comes back to even (under this ratio)
+
+
+def throw(m):
+    """A lead that was not closed out (user 2026-12-17, t1g game 10:34: "it was very close to winning from 10-12 but it could not close out ...
+    by 13 it lost the reclaim field and its commanding position.  Have a check for throws or something where there is a 150%+ phi lead at some
+    point and the game is not ended in 5 minutes, or the phi comes back even"): phi (bot_score.py) every minute from 4:00 for both teams; the
+    first minute with ours >= THROW_RATIO x theirs; flagged when the game was still on THROW_CLOSE_S later, or the ratio later fell under
+    THROW_EVEN."""
+    import bot_score as BS
+    last = max([x["frame"] for x in m.r.get("tracker_timeline", [])] or [0])
+    frames = list(range(4 * MIN, min(last, m.cutoff) + 1, MIN))
+    if len(frames) < 3:
+        return None
+    sc = BS.score_result(m.r, frames=frames)
+    me, op = sc[m.team]["checkpoints"], sc[1 - m.team]["checkpoints"]
+    ratio = []
+    for a, b in zip(me, op):
+        if a["phi"] is not None and b["phi"] is not None and b["phi"] > 0:
+            ratio.append((a["frame"], a["phi"] / b["phi"], a["phi"], b["phi"]))
+    lead = next((r for r in ratio if r[1] >= THROW_RATIO), None)
+    if not lead:
+        return None
+    after = [r for r in ratio if r[0] > lead[0]]
+    back = next((r for r in after if r[1] < THROW_EVEN), None)
+    over_by = m.cutoff if m.cutoff < 10 ** 9 else None
+    # not closed: still on THROW_CLOSE_S after the lead AND the lead did not grow by then (a lead that keeps growing and wins later is not a
+    # throw -- fronts game 2: 1.55x at 8:00, 99x at 15:00, commander kill 17:05)
+    r5 = next((r for r in after if r[0] >= lead[0] + THROW_CLOSE_S * 30), None)
+    open_long = ((over_by is None or over_by - lead[0] > THROW_CLOSE_S * 30) and last - lead[0] > THROW_CLOSE_S * 30
+                 and r5 is not None and r5[1] <= lead[1])
+    if not back and not open_long:
+        return None
+    peak = max([r for r in ratio if r[0] >= lead[0]], key=lambda r: r[1])
+    ev = [f"phi lead {lead[1]:.2f}x at {mmss(lead[0])} ({lead[2]:.0f} vs {lead[3]:.0f}); peak {peak[1]:.2f}x at {mmss(peak[0])}"]
+    if back:
+        ev.append(f"back to even: {back[1]:.2f}x at {mmss(back[0])} ({back[2]:.0f} vs {back[3]:.0f})")
+    if open_long:
+        ev.append(f"the game was still on {THROW_CLOSE_S // 60} min after the lead and the lead had not grown ({r5[1]:.2f}x at {mmss(r5[0])})"
+                  + ("" if over_by is None else f" (ended {mmss(over_by)})"))
+    ev.append("ratio by minute: " + " ".join(f"{mmss(r[0])}={r[1]:.1f}" for r in ratio))
+    return finding("throw", 85 if back else 60, "A phi lead that was not closed out (a throw)", ev,
+                   "what the army did with the lead: contest.lua fronts (were they opened?), the reclaim field held?, production mix (raids vs contest)")
+
+
+DETECTORS = [throw, early_threat_undefended, no_early_warning, late_scouting, no_counter_air,
              no_ground_defense, builder_attrition, metal_float, production_idle,
              undefended_economy, slow_macro, unit_cap_pressure, army_scattered, bad_trades,
              piecemeal_engagement, aa_coverage_gap, strategic_exposure, commander_exposed,

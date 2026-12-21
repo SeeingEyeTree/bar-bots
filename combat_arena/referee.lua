@@ -7,6 +7,8 @@
 --        -> log -> clear (remove every unit: select + /remove leaves no wreck; then air cons area-RECLAIM every wreck,
 --           until the cell holds only the features it had at start; the cons are removed the same way) -> idle.
 --   A cell that will not clear in CLEAR_LIMIT_S is dead: a {"kind":"dirty"} row, no more rounds there.
+-- Kind "field" (2026-12-17): a reclaim-field contest with income, reinforcements, persistent wrecks and rez bots -- combat_arena/field.lua,
+--   injected at __FIELD__; `combat_arena.py run --set field --pol ... --pairs ...`.
 -- Commanders: the game is neverend and they start in the gap; they are removed on frame 10.
 -- Power: without a commander a team has no energy, and energy weapons (Sumo lasers, ...) stop firing after a few shots.  Each team gets
 -- POWER (advanced fusions + an energy storage) at ARENA.power -- the point in the gap farthest from every cell (>= ~1800 elmos from any
@@ -55,6 +57,7 @@ local STICKY_K = { sticky2 = 2, sticky6 = 6, sticky_nocap = 1e9, sticky_near = 6
 local MODES = { move_through = true, move_stop = true, ring_hold = true, move_far_st = true, fight_st = true,
                 fight_switch = true, fight_nofocus = true, spread_line = true, holdfire = true, dyn_concave = true, sticky2 = true, sticky6 = true, sticky_nocap = true,
                 sticky_near = true }
+local FIELD                   -- the reclaim-field contest (combat_arena/field.lua), assigned where __FIELD__ is injected below
 local POWER = { corafus = 4, coruwadves = 1 }
 local power = {}              -- [uid] = true
 local ECO_NAMES = { cormex = true, corwin = true, corvp = true, cornanotc = true, corsolar = true, coradvsol = true,
@@ -281,6 +284,11 @@ local function SideRange(comp)
 end
 
 local function Spawn(c, sc)
+    if sc.kind == "field" then
+        if not FIELD then Row({ kind = "skip", id = sc.id, why = "no field module" }); return false end
+        if #Spring.GetAllUnits() + (sc.max_units_per or 500) + CLEANERS > ARENA.max_units then return nil end   -- wait for room
+        return FIELD.Spawn(c, sc)
+    end
     local ca, ea = Comp(sc.a)
     local cb, eb = Comp(sc.b)
     local sa, ea2 = Comp(sc.a and sc.a.statics)
@@ -830,10 +838,18 @@ local function DynConcave(c, f, mine, foes, cfg)
     end
     local U, E = {}, {}
     local mx, mz, fx, fz = 0, 0, 0, 0
+    -- SPAM (2026-12-17, spam study): with cfg.spam, units worth under SPAM_K of the side's dearest unit are spam -- not in the formation, driven by
+    -- SpamStep below (held behind, released through the formation's gaps)
+    local spamU = {}
+    local maxCost = 0
+    if cfg.spam then for _, r in ipairs(mine) do if r.s.cost > maxCost then maxCost = r.s.cost end end end
     for _, r in ipairs(mine) do
         if r.s.armed and not r.s.static then
             local x, _, z = Spring.GetUnitPosition(r.uid)
-            if x then U[#U + 1] = { r = r, x = x, z = z, hp = Spring.GetUnitHealth(r.uid) or 0, dps = r.s.dps_g or 0 }; mx, mz = mx + x, mz + z end
+            if x then
+                if cfg.spam and r.s.cost < (cfg.spam_k or 0.45) * maxCost then spamU[#spamU + 1] = { r = r, x = x, z = z }
+                else U[#U + 1] = { r = r, x = x, z = z, hp = Spring.GetUnitHealth(r.uid) or 0, dps = r.s.dps_g or 0 }; mx, mz = mx + x, mz + z end
+            end
         end
     end
     local erng = 0
@@ -897,11 +913,19 @@ local function DynConcave(c, f, mine, foes, cfg)
     local hornMax = (cfg.horn or 120) * math.pi / 180
     local hornSlots = math.floor(hornMax * stand0 / gap)
     local nPer = math.ceil(#U / depth)
+    -- MAXPER (2026-12-17, saturation test, user: "can we fit more power in the same area to win a reclaim field"): at most cfg.maxper per row
+    -- -- a fixed frontage; more units stack deeper (rows that may be out of reach)
+    if cfg.maxper and nPer > cfg.maxper then depth = math.ceil(#U / cfg.maxper); nPer = math.ceil(#U / depth); maxDepth = math.max(maxDepth, depth) end
     if nPer > nMid + 2 * hornSlots and depth < maxDepth then
         depth = min(maxDepth, math.ceil(#U / (nMid + 2 * hornSlots)))
         stand0 = cfg.at and cfg.at * rng or max(0.5 * rng, rng - (depth - 1) * gap - 20)
         hornSlots = math.floor(hornMax * stand0 / gap)
         nPer = math.ceil(#U / depth)
+    end
+    if cfg.maxper and nPer > cfg.maxper then
+        depth = math.ceil(#U / cfg.maxper); nPer = math.ceil(#U / depth)
+        stand0 = cfg.at and cfg.at * rng or max(0.5 * rng, rng - (math.min(depth, 3) - 1) * gap - 20)
+        hornSlots = math.floor(hornMax * stand0 / gap)
     end
     -- the curvilinear positions t of row-0 slots: horns at both ends, the middle in between (or a central part of the middle)
     local ts = {}
@@ -1075,6 +1099,125 @@ local function DynConcave(c, f, mine, foes, cfg)
     end
     for _, ju in ipairs(joiners) do if ju.r.dcJoined then ju.r.dcMember = true end end
     D.stat.joiners = max(D.stat.joiners, #joiners)
+    if cfg.spam and #spamU > 0 then
+        -- SPAM STEP: the gaps between neighbouring row-0 slots (midpoints); cfg.gaps of them (evenly spread) each release one held spam unit
+        -- every cfg.interval s (0 = all at once): MOVE through its gap, then (queued) to SPAM_PAST beyond the enemy centre, then FIGHT the
+        -- enemy centre.  Held spam waits SPAM_BACK behind the formation centre.
+        D.sp = D.sp or { next = {} }
+        local row0 = {}
+        for _, sl in ipairs(slots) do if sl.row == 0 then row0[#row0 + 1] = sl end end
+        table.sort(row0, function(p, q) return p.j < q.j end)
+        local gaps = {}
+        for k = 1, #row0 - 1 do gaps[#gaps + 1] = { x = (row0[k].x + row0[k + 1].x) / 2, z = (row0[k].z + row0[k + 1].z) / 2 } end
+        if #gaps == 0 and #row0 > 0 then gaps[1] = { x = row0[1].x, z = row0[1].z } end
+        local nG = max(1, math.floor((cfg.gaps or 0.3) * #gaps + 0.5))
+        local chosen = {}
+        for k = 1, nG do chosen[#chosen + 1] = gaps[math.max(1, math.min(#gaps, math.floor((k - 0.5) * #gaps / nG + 0.5)))] end
+        local held = {}
+        for _, su in ipairs(spamU) do if not su.r.spGo then held[#held + 1] = su end end
+        local bx, bz = mx + vx * (cfg.spam_back or 300), mz + vz * (cfg.spam_back or 300)
+        for _, su in ipairs(held) do
+            if not su.r.spHeld then
+                local hx, hz = Clamp(c, bx + (math.random() - 0.5) * 300, bz + (math.random() - 0.5) * 300)
+                Spring.GiveOrderToUnit(su.r.uid, CMD.MOVE, { hx, Gy(hx, hz), hz }, {}); su.r.spHeld = true
+            end
+        end
+        local interval = cfg.interval or 2
+        -- movement patterns (user 2026-12-17: "You also need to try different movement patterns.  How does the spam move and what does it do if
+        -- it gets on top of enemy units or past them"), cfg.pat:
+        --   0 through  gap -> SPAM_PAST beyond the enemy centre -> turn and FIGHT back into them (from behind)
+        --   1 stick    gap -> the nearest enemy, then STAY ON TOP of it: every tick a MOVE to a point 40-90 round it + SET_TARGET it; next one when it dies
+        --   2 flank    gap -> round the nearer end of the enemy front (out beyond their width) -> behind them -> FIGHT into their back
+        --   3 front    gap -> the enemy front edge and FIGHT there (no going through)
+        local pat = cfg.pat or 0
+        local function Release(su, g)
+            su.r.spGo = f
+            local u = su.r.uid
+            Spring.GiveOrderToUnit(u, CMD.MOVE, { g.x, Gy(g.x, g.z), g.z }, {})
+            if pat == 0 then
+                local px, pz = Clamp(c, fx - vx * (cfg.spam_past or 500), fz - vz * (cfg.spam_past or 500))
+                Spring.GiveOrderToUnit(u, CMD.MOVE, { px, Gy(px, pz), pz }, { "shift" })
+                Spring.GiveOrderToUnit(u, CMD.FIGHT, { fx, Gy(fx, fz), fz }, { "shift" })
+            elseif pat == 2 then
+                local gl = (g.x - fx) * px + (g.z - fz) * pz
+                local sgn = gl >= 0 and 1 or -1
+                local edge = (sgn > 0 and Lmax or -Lmin) + 250
+                local wx, wz = Clamp(c, fx + px * sgn * edge, fz + pz * sgn * edge)
+                local bx2, bz2 = Clamp(c, fx - vx * 350 + px * sgn * 100, fz - vz * 350 + pz * sgn * 100)
+                Spring.GiveOrderToUnit(u, CMD.MOVE, { wx, Gy(wx, wz), wz }, { "shift" })
+                Spring.GiveOrderToUnit(u, CMD.MOVE, { bx2, Gy(bx2, bz2), bz2 }, { "shift" })
+                Spring.GiveOrderToUnit(u, CMD.FIGHT, { fx, Gy(fx, fz), fz }, { "shift" })
+            elseif pat == 3 then
+                local ex2, ez2 = fx + vx * (FrontAt(0) or 0), fz + vz * (FrontAt(0) or 0)
+                Spring.GiveOrderToUnit(u, CMD.FIGHT, { ex2, Gy(ex2, ez2), ez2 }, { "shift" })
+            end
+            D.stat.spam_out = (D.stat.spam_out or 0) + 1
+        end
+        if interval <= 0 then
+            for i, su in ipairs(held) do Release(su, chosen[((i - 1) % #chosen) + 1]) end
+        else
+            for k, g in ipairs(chosen) do
+                if #held == 0 then break end
+                if not D.sp.next[k] or f >= D.sp.next[k] then
+                    local bi, bd
+                    for i, su in ipairs(held) do local d2 = (su.x - g.x) ^ 2 + (su.z - g.z) ^ 2; if not bd or d2 < bd then bi, bd = i, d2 end end
+                    Release(table.remove(held, bi), g)
+                    D.sp.next[k] = f + interval * 30
+                end
+            end
+        end
+        for _, su in ipairs(spamU) do
+            if su.r.spGo and pat == 4 and (f - su.r.spGo > 60 or (Spring.GetUnitCommands(su.r.uid, 0) or 0) == 0) then
+                -- ZIGZAG (user 2026-12-17, sketch: legs of length H at angle theta either side of the way to go, "unit naturally try to lead
+                -- their shots so if you are going one direction but then swap there is a higher chance of them missing"): toward the nearest
+                -- enemy in legs of zz_len at zz_deg off the direct line, alternating sides; within ZZ_STICK of it -> stick (as pat 1)
+                local best, bd
+                for _, e in ipairs(E) do local d2 = (e.x - su.x) ^ 2 + (e.z - su.z) ^ 2; if not bd or d2 < bd then best, bd = e, d2 end end
+                if best then
+                    local dd = math.sqrt(bd)
+                    if dd <= (cfg.zz_stick or 150) then
+                        local a = (su.r.uid % 7) * 0.9 + f * 0.02
+                        local rr = 40 + (su.r.uid % 5) * 12
+                        local tx, tz = Clamp(c, best.x + math.cos(a) * rr, best.z + math.sin(a) * rr)
+                        Spring.GiveOrderToUnit(su.r.uid, CMD.MOVE, { tx, Gy(tx, tz), tz }, {})
+                    else
+                        local wx, wz = su.r.zzX, su.r.zzZ
+                        local reached = wx and (su.x - wx) ^ 2 + (su.z - wz) ^ 2 < 40 * 40
+                        local stale = su.r.zzF and f - su.r.zzF > 90
+                        if not wx or reached or stale then
+                            local ux_, uz_ = (best.x - su.x) / dd, (best.z - su.z) / dd
+                            su.r.zzS = -(su.r.zzS or (su.r.uid % 2 == 0 and 1 or -1))
+                            local th = (cfg.zz_deg or 45) * math.pi / 180
+                            local L = math.min(cfg.zz_len or 150, dd)
+                            local ct, st = math.cos(th), math.sin(th) * su.r.zzS
+                            local nx, nz = Clamp(c, su.x + L * (ct * ux_ - st * uz_), su.z + L * (ct * uz_ + st * ux_))
+                            Spring.GiveOrderToUnit(su.r.uid, CMD.MOVE, { nx, Gy(nx, nz), nz }, {})
+                            su.r.zzX, su.r.zzZ, su.r.zzF = nx, nz, f
+                        end
+                    end
+                    if su.r.spT ~= best.r.uid then Spring.GiveOrderToUnit(su.r.uid, CMD_SET_TARGET, { best.r.uid }, {}); su.r.spT = best.r.uid end
+                end
+            elseif su.r.spGo and pat == 1 then
+                -- STICK: once through its gap (or after 4 s), sit on the nearest enemy
+                local gone = f - su.r.spGo
+                local cmds = Spring.GetUnitCommands(su.r.uid, 0) or 0
+                if gone > 120 or cmds == 0 then
+                    local best, bd
+                    for _, e in ipairs(E) do local d2 = (e.x - su.x) ^ 2 + (e.z - su.z) ^ 2; if not bd or d2 < bd then best, bd = e, d2 end end
+                    if best then
+                        local a = (su.r.uid % 7) * 0.9 + f * 0.02
+                        local rr = 40 + (su.r.uid % 5) * 12
+                        local tx, tz = Clamp(c, best.x + math.cos(a) * rr, best.z + math.sin(a) * rr)
+                        Spring.GiveOrderToUnit(su.r.uid, CMD.MOVE, { tx, Gy(tx, tz), tz }, {})
+                        if su.r.spT ~= best.r.uid then Spring.GiveOrderToUnit(su.r.uid, CMD_SET_TARGET, { best.r.uid }, {}); su.r.spT = best.r.uid end
+                    end
+                end
+            elseif su.r.spGo and pat ~= 4 and f - su.r.spGo > 90 and (Spring.GetUnitCommands(su.r.uid, 0) or 0) == 0 then
+                -- released spam that has run dry of orders: FIGHT the enemy centre again
+                Spring.GiveOrderToUnit(su.r.uid, CMD.FIGHT, { fx, Gy(fx, fz), fz }, {})
+            end
+        end
+    end
 end
 
 local function ModeOrders(c, f, mode, mine, foes, cfg)
@@ -1253,6 +1396,78 @@ local function FocusSticky(c, f, list, foes, mode)
     end
 end
 
+-- TURRET-AWARE FOCUS (2026-12-17, user: "See if you can get the aiming share lower ... it is a trade off"): a unit keeps its set target while it
+-- lives and is within reach; a new one is the foe in reach closest to where its first weapon points now (Spring.GetUnitWeaponVectors), so the
+-- turret turns as little as possible
+-- (focus=4) a new target is the foe in reach with the least CROSSING speed -- velocity across the line from the gun to it (a slow shell leads a
+-- crossing target most); kept while it lives and is in reach
+local function FocusCross(c, f, list, foes)
+    local fl, byUid = {}, {}
+    for _, e in ipairs(foes) do
+        local x, _, z = Spring.GetUnitPosition(e.uid)
+        local vx, _, vz = Spring.GetUnitVelocity(e.uid)
+        if x then local q = { r = e, x = x, z = z, vx = vx or 0, vz = vz or 0 }; fl[#fl + 1] = q; byUid[e.uid] = q end
+    end
+    for _, r in ipairs(list) do
+        local s = r.s
+        if s.armed and not s.static then
+            local x, _, z = Spring.GetUnitPosition(r.uid)
+            if x then
+                local q = r.focus and byUid[r.focus]
+                local reach = s.range_g + 30
+                if not (q and (x - q.x) ^ 2 + (z - q.z) ^ 2 <= reach * reach) then
+                    local pick, best
+                    for _, e in ipairs(fl) do
+                        local ex, ez = e.x - x, e.z - z
+                        local d2 = ex * ex + ez * ez
+                        if d2 <= reach * reach and CanHurt(s, e.r.s) then
+                            local d = math.max(1, math.sqrt(d2))
+                            local cross = math.abs((e.vx * ez - e.vz * ex) / d)
+                            if not best or cross < best then pick, best = e, cross end
+                        end
+                    end
+                    if pick then Spring.GiveOrderToUnit(r.uid, CMD_SET_TARGET, { pick.r.uid }, {}); r.focus = pick.r.uid else r.focus = nil end
+                end
+            end
+        end
+    end
+end
+
+local function FocusTurret(c, f, list, foes)
+    local fl, byUid = {}, {}
+    for _, e in ipairs(foes) do
+        local x, _, z = Spring.GetUnitPosition(e.uid)
+        if x then local q = { r = e, x = x, z = z }; fl[#fl + 1] = q; byUid[e.uid] = q end
+    end
+    for _, r in ipairs(list) do
+        local s = r.s
+        if s.armed and not s.static then
+            local x, _, z = Spring.GetUnitPosition(r.uid)
+            if x then
+                local q = r.focus and byUid[r.focus]
+                local reach = s.range_g + 30
+                if not (q and (x - q.x) ^ 2 + (z - q.z) ^ 2 <= reach * reach) then
+                    local _, _, _, dx, _, dz = Spring.GetUnitWeaponVectors(r.uid, 1)
+                    if not dx then local h = Spring.GetUnitHeading(r.uid) or 0; local a = h * math.pi / 32768; dx, dz = math.sin(a), math.cos(a) end
+                    local dl = math.max(1e-6, math.sqrt(dx * dx + dz * dz))
+                    dx, dz = dx / dl, dz / dl
+                    local pick, best
+                    for _, e in ipairs(fl) do
+                        local ex, ez = e.x - x, e.z - z
+                        local d2 = ex * ex + ez * ez
+                        if d2 <= reach * reach and CanHurt(s, e.r.s) then
+                            local d = math.sqrt(d2)
+                            local cosv = d > 0 and (ex * dx + ez * dz) / d or 1
+                            if not best or cosv > best then pick, best = e, cosv end
+                        end
+                    end
+                    if pick then Spring.GiveOrderToUnit(r.uid, CMD_SET_TARGET, { pick.r.uid }, {}); r.focus = pick.r.uid else r.focus = nil end
+                end
+            end
+        end
+    end
+end
+
 local function Level2(c, f, aliveA, aliveB, hostTick)
     local hs = c.hosts or hosts
     local modeOf = {}
@@ -1304,8 +1519,19 @@ local function Level2(c, f, aliveA, aliveB, hostTick)
     end
     if f % FOCUS_EVERY == 0 then
         local noF = { holdfire = true, move_far_st = true, fight_switch = true, fight_nofocus = true, sticky2 = true, sticky6 = true, sticky_nocap = true, sticky_near = true }
-        if not noF[modeOf.a or ""] then Focus(c, f, aliveA, aliveB) end
-        if not noF[modeOf.b or ""] then Focus(c, f, aliveB, aliveA) end
+        -- cfg.focus on a mode side (2026-12-17, aiming study): 0 none (engine targeting), 1 sticky weakest (the bot's contest focus), 2 sticky
+        -- nearest, 3 turret-aware sticky; absent = Focus (the weakest in reach, re-picked every FOCUS_EVERY)
+        for _, side in ipairs({ "a", "b" }) do
+            local ct = c.sc.ctl and c.sc.ctl[side]
+            local fc = type(ct) == "table" and ct.cfg and ct.cfg.focus
+            local mine, foes = (side == "a") and aliveA or aliveB, (side == "a") and aliveB or aliveA
+            if fc then
+                if fc == 1 then FocusSticky(c, f, mine, foes, "sticky_nocap")
+                elseif fc == 2 then FocusSticky(c, f, mine, foes, "sticky_near")
+                elseif fc == 3 then FocusTurret(c, f, mine, foes)
+                elseif fc == 4 then FocusCross(c, f, mine, foes) end
+            elseif not noF[modeOf[side] or ""] then Focus(c, f, mine, foes) end
+        end
     end
 end
 
@@ -1316,8 +1542,9 @@ local function EndFight(c, f, reason)
     local row = { id = c.sc.id, kind = c.sc.kind, level = c.sc.level, cell = c.i, west = c.sc.west,
                   secs = (f - c.t0) / 30, f0 = c.t0, f1 = f, cx = c.cx, cz = c.cz, reason = reason, a = SideSummary(c, "a"), b = SideSummary(c, "b") }
     row.a.dmg_dealt, row.b.dmg_dealt = row.b.dmg_taken, row.a.dmg_taken
-    for _, k in ipairs({ "set", "tool_a", "tool_b", "ref", "claim", "variant", "mult", "flak", "rep" }) do row[k] = c.sc[k] end
+    for _, k in ipairs({ "set", "tool_a", "tool_b", "ref", "claim", "variant", "mult", "flak", "rep", "mix" }) do row[k] = c.sc[k] end
     if c.sead then row.sead = SEAD.Row(c, f); SEAD.Stop(c) end
+    if c.field then row.field = FIELD.Row(c, f) end
     if c.claimed then
         for _, side in ipairs({ "a", "b" }) do
             local bc = {}
@@ -1376,6 +1603,8 @@ local function StepFight(c, f)
         Level2(c, f, aliveA, aliveB, (f - c.t0) % HOST_EVERY == 0)
     end
 end
+
+FIELD = nil --[[__FIELD__]]
 
 local function StepClear(c, f)
     local dt = f - c.t0
@@ -1504,7 +1733,7 @@ function widget:GameFrame(f)
                 local aliveA, aliveB = Alive(c, "a"), Alive(c, "b")
                 if (c.sc.level or 1) == 1 and not (c.sead and c.sead.active) then Level1(c, f, aliveA, aliveB) end
             end
-        elseif c.state == "fight" then StepFight(c, f)
+        elseif c.state == "fight" then if c.field then FIELD.Step(c, f) else StepFight(c, f) end
         elseif c.state == "clear" then StepClear(c, f) end
         if c.state ~= "idle" and c.state ~= "dead" then busy = true end
     end

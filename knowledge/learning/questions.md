@@ -102,3 +102,73 @@ The user's points go here first, one entry each, in their words; then they are s
    answered that means you either forced the units and slowed the enemy down a little bit or would need to make them anyway ... There are many
    different ways a unit can get value").  -- `studying` (`studies/2026-12-16_what_counts_as_value.md`: a map of value channels; forced response
    measured from the enemy's logs; time to value / kill pay-back measured; the kill credit's bias).
+34. **Spam to fit more power on a reclaim field** (user: "can we fit more power in the same area to win a reclaim field").  -- `answered` for the
+   arena (`studies/2026-12-17_spam.md` section 8: no; more Brutes add more than the same value of spam, even 6 rows deep, with or without enemy
+   focus fire).
+35. **Where does the real-game saturation come from?**  The user sees extra Brutes stop helping past a point; the arena never reached that point
+   by range alone (deep rows refill the front).  Candidates: wrecks / pathing (Brutes stuck behind the front), reinforcements arriving as a
+   stream, enemy static defence.  Spam might path through a wreck field where Brutes cannot.  -- `queued`.
+36. **How do you win a reclaim field?** (user: "The question is how to win a reclaim field ... when to add rez bots, when to add brutes, when
+   to add pounders, if and when to add spam ... It is not how do we trade well ... how to reinforce based on state and how to control the units.
+   Diving to try and kill or force enemy rez bots off the field might be worth it").  -- `studying` (`studies/2026-12-17_winning_a_reclaim_field.md`;
+   a new arena kind `field`: income, reinforcements, persistent wrecks, rez bots; first answers in its section 8).
+37. **Reclaim or resurrect?**  The arena's field contests favour reclaim (raised units at 5% hp), by less as the rush distance grows; the
+   user's own games resurrect.  Which conditions flip it (rush distance, build power, repair, how long a raise survives at the front), and does
+   the referee's rez control (steps back whenever in reach) unfairly cut long raises?  -- `queued`.
+38. **When does the field contest stop paying** -- how much wreck metal is left before the army should go elsewhere (user, #24: "always maintain
+   a strong position there while the reclaim is still there")?  The arena logs the wrecks left each 15 s; not studied yet.  -- `queued`.
+39. **Is the starter line over-built?** (user 2026-12-19: "I think it is over building bp").  -- `answered` (`studies/2026-12-19_line_nano_efficiency.md`:
+   yes; 31 line nanos 47-56% busy over 16 min, and they built only 16-20% of the line's eco; the first ~6-10 earn their cost).
+40. **A spine + fields layout for the fastest T1 expansion** (user 2026-12-20, the drawing `blueprints/general/spine_fields_v1.lua`: "I am not
+   sure this is a good layout but I want to try it.  Trying to expand as fast as possible in t1").  One con per field drops frames, squares are
+   mex / wind / nano (a nano when the next square would be in reach of fewer than 2), the spine's labs are there from the start.  -- `experiment`
+   (`knowledge/plans/core_v5_fields_2026-12-20.md`, bot `candidates/CORE_v5_FIELDS`; expectations written before the first run).  First
+   eco_sim pass: far behind the line bot (income 6:00 29-61 vs 117 m/s); the limit is frame droppers (1 con per field, field nanos wait 45%),
+   not build power.  Next: more cons per field by need?
+
+## Queued (user, after the FIELDS games, 2026-12-20: "I think it is worth studying how to build things")
+41. **How to build things: the FIELDS opening** (user: "You have the commander skip helping build the first two nanos, the second con walks to
+   narina out side of range of the first few nanos that are getting built and builds a nano by itself.  At 3 min it is 55% behind on m/s.  It
+   just breaks a lot of the princples for building things").  -- `answered` (`studies/2026-12-20_how_to_build_the_opening.md`: builders on 5 one-builder sites; the commander never helped con #1 (a code
+   path bug); block 1's 4 nanos built before the metal / energy to use them -- fixing that brought 3-5 min income to NEEDS' level in eco_sim;
+   finishing frames faster on its own did little while metal was short).
+42. **Finish things before starting more** (user: "you want to build things as quickly as possible since you only get the value out of them
+   once they are finshed if you have 3 33% done wind tunrbines that is the same cost as 1 that is done but they give you nothing").  -- `queued`
+   (part of #41's principle).
+43. **Build power is local** (user: "build power is not global it is a local recource it has a limited range it can move but when moving it you
+   are losing build time since it is not working").  -- `queued` (part of #41).
+44. **Spend it all** (user: "You genrally want to have all the metal/bp spent and not banking it since it does nothing in the bank").  -- `queued`.
+45. **The baseline is CORE_v5_NEEDS** (user: "Have needs be the base line not T1 T1 is older and has worse early scaling").  -- standing rule:
+   FIELDS is compared with NEEDS, not by beating CORE_T1G.
+46. **The first nanos have no plan** (user: "They are around the bot lab bot no eco is being built around them").  -- `queued` (part of #41).
+47. **What carried over from the nano cols, the line scaling and base building?** (user: "The points that I have needed to go over with the
+   nano cols and the line scaling and just genral base building have not gone through").  -- `queued`: collect those points and check FIELDS
+   against each.
+48. **A field con can walk backwards along a column** (user: "For the feilds you can have one con walk backwords and it is in range of most of
+   the slots where it would build").  -- `queued`.
+49. **Dual-use, concentrated build power: STACK** (user 2026-12-20: "put everything in nano cols/ the clasice afus stack set up ... We are
+   effectivly making the nano cols but giving it all of the jobs ... add a new tracking for empty space that can be reached by bp and has a
+   con that could place something there.  Basicly How fast can it react to something").  A new bot `STACK`: the nano columns from the start,
+   doing every job (eco and army labs) by need; a new measure of reaction capacity (empty buildable space in reach of standing BP, with a con
+   able to place there).  -- `experiment` (plan to follow).
+50. **STACK's opening: eco first, nanos to catch up** (user 2026-12-20, real game `20261220_172346`: "The commander walks in the opening when
+   it is the only build power and it is not needed, does not help with the first nano.  It stalls on making some of its nanos, at the very
+   start.  You don't really want to be staling you want just enough to make the things you are building.  It is kind of nanos then eco when
+   they need t be happning at the same time and it should be eco first you just use com to boost out nanos to catch up.  At 3:45 we have 3
+   nanos that we spent 700 metal on that could sort of not really have been 14 mexs more than doubling the count").  -- `answered` in eco_sim
+   (`knowledge/plans/stack_2026-12-20.md`, "Opening clean-up" and "A fixed opening": a planned 4-minute opening on the block's cells, the line's
+   nano-lane rule, level with NEEDS at 4:00 and ahead after); the real game is the check.
+51. **BANDS: NEEDS' line turned into bands** (user 2026-12-20: "The starter line is basicly a stack it I would just want it rotated ... Keep the
+   spine").  `CORE_v5_BANDS`, `knowledge/plans/bands_2026-12-20.md`: level with NEEDS to 6:00 and 23% ahead at 12:00 in eco_sim; the real game
+   vs CORE_T1G won on phi, income 10-15% under NEEDS' last game.  -- `experiment`.
+52. **Cons later in the bands' opening** (user 2026-12-21: "2 cons in 240 metal and that could be mexs ... add cons as the bands that you have are
+   getting saturated").  The con gate (`LINE_BANDS.CON_GATE_*`) fixed the opening's slow builds (32-47 -> 10-17 by 6:00) but cost 17% at 8:00
+   and 12:00 (eco_sim, 4 seeds).  Open: why a delay of only cons #2-#4 costs ~10% at 8:00, and whether a real game (walking costs more than in the
+   sim) agrees.  -- `queued`.
+53. **Bands: energy over-built at the start** (user 2026-12-21: "It also seems to over build energy at the start ... it has 30k wasted at 6:00").
+   eco_sim `ewaste` 22-32k at 6:00 (the tandem wind rule kept adding winds into a full bank).  Energy storage cells (lanes 1 / 2, column 6) + the
+   spill guard (`LINE_WIND_SPILL` 0.9 past 3000 storage): 2-8.5k.  -- `answered` in eco_sim (bands plan, "Energy and nano walk").
+54. **Bands: walk a little to place a nano in range** (user 2026-12-21).  `NANO_WALK` 128: chained 8 of 14 -> 10 of 15 by 7:00; the unchained ones are
+   the first nanos of far bands.  -- `answered` in eco_sim.
+55. **Bands: concentrate the working bands** (user 2026-12-21: "You need to cover a large area to scale quickly but that is harder to defend you want
+   bands working with max bp ~4 nanos so that they can easily defend themselves").  -- `queued` (asked what "max bp ~4 nanos" means).

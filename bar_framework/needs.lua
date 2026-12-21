@@ -307,14 +307,42 @@ function M.Tick(frame, state, strat)
         end
         local bd = UnitDefNames[K.UNIT or "corraid"]
         local rd = K.RAID_UNIT and UnitDefNames[K.RAID_UNIT]
+        -- DEF_FRAC (2026-12-17, user: "make sure area defense can get what it needs to keep the main base safe, and use the contest units to
+        -- push"): while area defence is short (mb.defence.margin < 1: its worst threat's built cover / need) and DEF_HOLD_S after, the raider
+        -- (Incisor) part of the split is DEF_FRAC instead of RAID_FRAC -- the defenders get built, the contest units stay on the push
+        -- STOPGAP (user 2026-12-17: "I think you are using the needs system wrong it is not swap to 50% spending on Incisors it is make 20 as close
+        -- as we can to the path of the raid, or whatever number you would need to cover it ... interrupts like defending should be making enough
+        -- units to deal with the thing and no more"): the intended design is a targeted need per threat (right count, right mix, the labs nearest
+        -- its path), not a blanket share; knowledge/plans/core_v5_complete_2026-12-14.md "Needs: targets, not blankets".
+        local frac = K.RAID_FRAC or 0.2
+        -- FIELD_RAID (2026-12-17, user, game 10:34: "over investment into raids.  It kept making many gators and raiding with them instead of
+        -- putting more into brutes.  The raids got some damage done but it does not matter next to 15k+ metal that is contested"): while the
+        -- contest's main front stands on >= FIELD_BIG of wrecks (contest.lua publishes mb.contest.field), the standing raider share is FIELD_RAID
+        do
+            local mb = WG and WG.MetalBot
+            local cf = mb and mb.contest
+            if K.FIELD_BIG and cf and cf.frame and frame - cf.frame <= 300 and (cf.field or 0) >= K.FIELD_BIG then
+                frac = math.min(frac, K.FIELD_RAID or 0.05)
+                if not S.fieldOn then S.fieldOn = true; Spring.Echo(string.format("[NEED] %s reclaim field %.0f at the contest: raiders to %.0f%%", Clock(frame), cf.field, 100 * frac)) end
+            elseif S.fieldOn then S.fieldOn = false; Spring.Echo(string.format("[NEED] %s field gone: raiders back to %.0f%%", Clock(frame), 100 * (K.RAID_FRAC or 0.2))) end
+        end
+        if K.DEF_FRAC and S.contestOn then
+            local mb = WG and WG.MetalBot
+            local short = mb and mb.defence and (mb.defence.margin or 99) < (K.DEF_MARGIN or 1)   -- (DEF_MARGIN 0.5 in CORE_v5_NEEDS: only when really short)
+            if short then S.defShortF = frame end
+            if S.defShortF and frame - S.defShortF <= (K.DEF_HOLD_S or 20) * 30 then
+                frac = math.max(frac, K.DEF_FRAC)
+                if not S.defBoost then S.defBoost = true; Spring.Echo(string.format("[NEED] %s defence short (margin %.2f): raiders to %.0f%% of the split", Clock(frame), mb.defence.margin or -1, 100 * frac)) end
+            elseif S.defBoost then S.defBoost = false; Spring.Echo(string.format("[NEED] %s defence covered: raiders back to %.0f%%", Clock(frame), 100 * frac)) end
+        end
         if S.contestOn and bd and rd then
             -- RAID_UNIT (2026-12-16, user: "There were zero groups of gators trying to raid"; t1g_48g 14:00: shares corgator 1% / corraid 99% -- the
             -- mass mix had moved to Brutes, so the scaled raider share went with it): the WHOLE raider-category share is split RAID_FRAC to
             -- RAID_UNIT (the raiders) and the rest to UNIT (the contest), whatever the mix wants
             local T = 0
             for _, r in ipairs(byCat.raider or {}) do if shares[r.defID] then T = T + shares[r.defID]; shares[r.defID] = 0 end end
-            shares[rd.id] = (K.RAID_FRAC or 0.2) * T
-            shares[bd.id] = (1 - (K.RAID_FRAC or 0.2)) * T
+            shares[rd.id] = frac * T
+            shares[bd.id] = (1 - frac) * T
             S.shown[bd.id], S.shown[rd.id] = true, true
         elseif S.contestOn and bd then
             local rs = 0

@@ -1388,7 +1388,8 @@ end
 -- would give it (def, floor, raidChoice, canScout).  The wants read these; they decide nothing about the queue.
 local function Describe(labID, labDefID, frame)
     local SP = C.SP
-    local isSpine = (SP and SP.IsLab(labID)) and true or false
+    -- (a spine lab the host holds -- FIELDS' lab #1 while it makes the fields' cons -- is described like the starter lab: the host's queue)
+    local isSpine = (SP and SP.IsLab(labID) and not (SP.HostHeld and SP.HostHeld(labID))) and true or false
     local t1Spine = (isSpine and SP.IsT1Lab(labID)) and true or false
     local leaving = (isSpine and SP.IsLeaving and SP.IsLeaving(labID)) and true or false
     local lab = { id = labID, defID = labDefID, isSpine = isSpine, t1Spine = t1Spine,

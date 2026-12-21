@@ -46,6 +46,7 @@ MAP_SIZE = 12288       # Full Metal Plate
 BOT = ROOT / "combat_arena" / "bot"
 REFEREE = ROOT / "combat_arena" / "referee.lua"
 SEAD_LUA = ROOT / "combat_arena" / "sead.lua"
+FIELD_LUA = ROOT / "combat_arena" / "field.lua"
 OUT_DIR = ROOT / "knowledge" / "combat"
 RESULTS = OUT_DIR / "arena_results.jsonl"
 
@@ -130,6 +131,8 @@ def pick(rng, pool, k, share):
 CTL_VARIANTS = [("fight", None), ("range_kite", None), ("group_kite", None)]   # --ctl-a: name or name:key=val,key=val
 CTL_VS = ["corgator", "corraid", "corpyro", "corsala", "correap"]                # --vs
 CTL_REPEAT = 1
+CTL_MIX = [None]   # --mix: side a's budget split "unit:share" (the rest is the --units unit); None = all of it (2026-12-17 spam study)
+CTL_BMULT = 1.0   # --b-mult: side b's budget = this x side a's (2026-12-17 spam study: an even baseline against a stronger blob)
 CTL_B = "fight"   # --ctl-b: side b's control (one variant, same syntax as --ctl-a)
 
 # --set sead (combat_arena/sead.lua; knowledge/combat/sead_2026-11-26.md): a block of SEAD_ROWS x SEAD_COLS flak vs Arm T2 air
@@ -219,9 +222,13 @@ def scenarios(kind, budgets, levels, seed=1, sample=None, units=None):
                 add({"kind": "static", "a": att, "b": dfn, "fight_s": FIGHT_S * 1.5}, lv)
     if kind == "ctl":
         # control tests: side a = the first unit of --units under each control variant (CTL_VARIANTS), side b = every --vs unit at plain FIGHT (+ focus fire)
-        for (name, cfg), vs, bud, rep in itertools.product(CTL_VARIANTS, CTL_VS, budgets, range(CTL_REPEAT)):
+        for (name, cfg), vs, bud, mix, rep in itertools.product(CTL_VARIANTS, CTL_VS, budgets, CTL_MIX, range(CTL_REPEAT)):
             ctl = {"a": ({"name": name, "cfg": cfg} if cfg else name), "b": CTL_B}
-            add({"kind": "duel", "a": {"budget": bud, "of": [pool[0]]}, "b": {"budget": bud, "of": [vs]}, "ctl": ctl,
+            side_a = {"budget": bud, "of": [pool[0]]}
+            if mix:
+                mu, ms = mix
+                side_a = {"budget": bud, "shares": {pool[0]: 1 - ms, mu: ms}}
+            add({"kind": "duel", "a": side_a, "b": {"budget": bud * CTL_BMULT, "of": [vs]}, "ctl": ctl, "mix": (f"{mix[0]}:{mix[1]}" if mix else "none"),
                  "variant": name + (json.dumps(cfg, sort_keys=True) if cfg else ""),
                  "vs_ctl": CTL_B if isinstance(CTL_B, str) else CTL_B["name"] + json.dumps(CTL_B["cfg"], sort_keys=True)}, 2)
     if kind == "sead":
@@ -231,6 +238,16 @@ def scenarios(kind, budgets, levels, seed=1, sample=None, units=None):
                    "rows": SEAD_ROWS, "cols": SEAD_COLS, "spacing": SEAD_SPACING}
             add({"kind": "sead", "a": att, "b": dfn, "ctl": {"a": ctl, "b": "fight"}, "flak": flak, "mult": mult,
                  "block_meq": round(block), "rep": rep, "fight_s": SEAD_FIGHT_S, "air_dist": 3200}, 1)
+    if kind == "field":
+        # (2026-12-17, user: "how to win a reclaim field") policy vs policy reclaim-field contests (combat_arena/field.lua): FIELD_PAIRS x
+        # both orientations x CTL_REPEAT
+        pols = dict(FIELD_POLS)
+        pairs = FIELD_PAIRS or [(FIELD_POLS[0][0], lb) for lb, _ in FIELD_POLS]
+        for (la, lb), rep in itertools.product(pairs, range(CTL_REPEAT)):
+            for west in (True, False):
+                out.append({"kind": "field", "level": 5, "west": west, "fight_s": FIELD_S, "field_s": FIELD_S, "income": FIELD_INCOME,
+                            "lab": FIELD_LAB, "spend": FIELD_SPEND, "pol": {"a": parse_policy(pols[la]), "b": parse_policy(pols[lb])},
+                            "pol_label": f"{la} v {lb}", "rep": rep, "max_units_per": 500})
     if kind in ("tools", "counters"):
         out += tool_scenarios(kind, budgets, levels, sample=sample, rng=rng)
     for i, s in enumerate(out):
@@ -352,6 +369,48 @@ def tool_scenarios(kind, budgets, levels, sample=None, rng=None):
     return out
 
 
+# ---- the reclaim-field contest (--set field) -------------------------------------------------------------------------
+FIELD_POLS = [("brutes", "")]
+FIELD_PAIRS = None
+FIELD_S, FIELD_INCOME, FIELD_LAB = 300, 100, 1600
+FIELD_SPEND = 0
+
+
+def parse_policy(spec):
+    """'start=corraid:8+cornecro:3,rez_per=1500,rez_mode=res,spam=armflea,spam_share=0.1,hunt=1,army.gap=50' -> the field.lua policy table."""
+    pol = {"army": {"gap": 50, "focus": 1}}
+    for kv in [x for x in spec.split(",") if x.strip()]:
+        k, _, v = kv.partition("=")
+        k, v = k.strip(), v.strip()
+        if k == "start":
+            pol["start"] = {n: int(c) for n, c in (p.split(":") for p in v.split("+"))}
+        elif k.startswith("army."):
+            pol["army"][k[5:]] = float(v)
+        elif k in ("rez_mode", "spam"):
+            pol[k] = v
+        else:
+            pol[k] = float(v)
+    return pol
+
+
+def field_summary(rows):
+    """Per policy pair: score a - b (alive metal + bank), and what each side raised / reclaimed / lost."""
+    g = {}
+    for r in rows:
+        fd = r.get("field")
+        if not fd:
+            continue
+        g.setdefault(fd.get("pol") or r.get("pol_label"), []).append(fd)
+    print(f"{'pair':40} {'n':>2} {'a-b score':>9} {'a wins':>6} | {'a rec':>6} {'a res':>6} {'a rez':>5} | {'b rec':>6} {'b res':>6} {'b rez':>5} | wreck left")
+    for k, fs in sorted(g.items()):
+        n = len(fs)
+        m = lambda side, key: sum(f[side][key] for f in fs) / n
+        d = sum(f["a"]["score"] - f["b"]["score"] for f in fs) / n
+        w = sum(1 for f in fs if f["a"]["score"] > f["b"]["score"])
+        print(f"{k:40} {n:>2} {d:>9.0f} {w:>3}/{n:<2} | {m('a','reclaimed'):>6.0f} {m('a','rezzed'):>6.0f} {m('a','rez_built'):>5.1f} | "
+              f"{m('b','reclaimed'):>6.0f} {m('b','rezzed'):>6.0f} {m('b','rez_built'):>5.1f} | {sum(f['wreck_left'] for f in fs) / n:.0f}")
+
+
 def lua(v, ind=""):
     """A Python value as a Lua literal."""
     if isinstance(v, bool):
@@ -376,6 +435,7 @@ def referee_source(scen, cell, gap, fight_s, max_units):
            "meq": {"energy_per_metal": MEQ.energy_per_metal, "bt_per_metal": MEQ.bt_per_metal},
            "scenarios": scen}
     src = src.replace("local SEAD --[[__SEAD__]]", "local SEAD = (function()\n" + SEAD_LUA.read_text(encoding="utf-8") + "\nend)()")
+    src = src.replace("FIELD = nil --[[__FIELD__]]", "FIELD = (function()\n" + FIELD_LUA.read_text(encoding="utf-8") + "\nend)()")
     return src.replace("--[[__ARENA_CONFIG__]]", "local ARENA = " + lua(cfg))
 
 
@@ -465,10 +525,11 @@ def est_seconds(scen, fight_s, n_cells=None):
 
 def main():
     global ARENA_TWEAKDEFS
+    global FIELD_POLS, FIELD_PAIRS, FIELD_S, FIELD_INCOME, FIELD_LAB, FIELD_SPEND
     global SEAD_FIGHT_S, SEAD_FLAK, SEAD_CTL, SEAD_REPEAT, SEAD_SPACING
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["run", "list", "spike"])
-    ap.add_argument("--set", default="smoke", help="smoke | duels | mixed | eco | static | all | tools | counters | ctl | sead | comtest")
+    ap.add_argument("--set", default="smoke", help="smoke | duels | mixed | eco | static | all | tools | counters | ctl | sead | comtest | field")
     ap.add_argument("--budgets", default=None, help=f"default {BUDGETS} ({TOOL_BUDGETS} for tools / counters)")
     ap.add_argument("--levels", default=None, help=f"default {LEVELS} ({TOOL_LEVELS} for tools / counters: 3 = the tools' behaviours)")
     ap.add_argument("--repeat", type=int, default=1, help="tools / counters: run every scenario this many times (x 2 sides)")
@@ -494,6 +555,14 @@ def main():
     ap.add_argument("--energy-per-metal", type=float, default=None, help="override the solved energy price (energy per 1 metal)")
     ap.add_argument("--bt-per-metal", type=float, default=None, help="override the solved build-time price (build time per 1 metal)")
     ap.add_argument("--ctl-a", default=None, help="--set ctl: control variants for side a, ';'-separated, e.g. 'fight;range_kite;group_kite:odds=1.2'")
+    ap.add_argument("--b-mult", type=float, default=1.0, help="--set ctl: side b's budget = this x side a's")
+    ap.add_argument("--mix", default=None, help="--set ctl: ';'-separated side-a splits 'unit:share' (or 'none'), e.g. 'none;corak:0.15;corfav:0.3'")
+    ap.add_argument("--pol", default=None, help="--set field: ';'-separated 'label|spec' policies (field.lua header; parse_policy)")
+    ap.add_argument("--pairs", default=None, help="--set field: comma list 'la:lb' (default: the first policy vs each)")
+    ap.add_argument("--field-s", type=int, default=FIELD_S, help="--set field: contest length, game seconds")
+    ap.add_argument("--income", type=float, default=FIELD_INCOME, help="--set field: metal/s per side")
+    ap.add_argument("--spend", type=float, default=0, help="--set field: the labs' build power as metal/s (0 = unlimited)")
+    ap.add_argument("--lab", type=int, default=FIELD_LAB, help="--set field: lab distance from the field centre")
     ap.add_argument("--ctl-b", default=None, help="--set ctl: side b's control variant (default plain fight), e.g. 'spread_line:depth=2,near=1'")
     ap.add_argument("--vs", default=None, help="--set ctl: comma list of opponents")
     ap.add_argument("--no-arena-tweakdefs", action="store_true", help=f"leave out the arena's tweakdefs ({', '.join(ARENA_TWEAKDEFS)})")
@@ -526,8 +595,16 @@ def main():
         SEAD_SPACING = a.flak_spacing
     global TOOL_REPEAT, REPLAY
     set_meq(meq_mod.Meq.from_args(a))
-    global CTL_VARIANTS, CTL_VS, CTL_REPEAT, CTL_B
+    global CTL_VARIANTS, CTL_VS, CTL_REPEAT, CTL_B, CTL_MIX, CTL_BMULT
+    FIELD_S, FIELD_INCOME, FIELD_LAB, FIELD_SPEND = a.field_s, a.income, a.lab, a.spend
+    if a.pol:
+        FIELD_POLS = [(p.split("|", 1)[0].strip(), p.split("|", 1)[1] if "|" in p else "") for p in a.pol.split(";") if p.strip()]
+    if a.pairs:
+        FIELD_PAIRS = [tuple(x.split(":")) for x in a.pairs.split(",")]
     CTL_REPEAT = max(1, a.repeat)
+    CTL_BMULT = a.b_mult
+    if a.mix:
+        CTL_MIX = [None if m.strip() == "none" else (m.split(":")[0], float(m.split(":")[1])) for m in a.mix.split(";") if m.strip()]
     if a.ctl_b:
         nm, _, kv = a.ctl_b.partition(":")
         cfg = {k: float(x) for k, x in (p.split("=") for p in kv.split(",") if p)} if kv else None
@@ -608,6 +685,8 @@ def main():
     print(f"{done['fights']} fights written to {out} ({done['dirty']} dirty-cell rows)")
     if sead:
         sead_summary(all_rows)
+    if a.set == "field":
+        field_summary(all_rows)
     return 0
 
 
