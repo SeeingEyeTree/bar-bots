@@ -216,7 +216,19 @@ for k, v in pairs(K or {}) do
 end
 -- eco_sim.py --set macro.KEY=value: the runner sets this global so a sweep can vary macro options without a bot folder per variant
 if SIM_MACRO_OVERRIDES then
-    for k, v in pairs(SIM_MACRO_OVERRIDES) do CFG[k] = v end
+    -- (eco_sim --set macro.KEY=value; a dotted KEY sets inside a nested table, copied first: macro.SPINE_CFG.GRID.UPGRADE=true)
+    for k, v in pairs(SIM_MACRO_OVERRIDES) do
+        local path = {}
+        for part in string.gmatch(k, "[^%.]+") do path[#path + 1] = part end
+        local t = CFG
+        for i = 1, #path - 1 do
+            local c = {}
+            if type(t[path[i]]) == "table" then for a, b in pairs(t[path[i]]) do c[a] = b end end
+            t[path[i]] = c
+            t = c
+        end
+        t[path[#path]] = v
+    end
 end
 -- macro_controller.lua  ─  LINE_BOT: build the line as fast as it can scale (COR)
 --

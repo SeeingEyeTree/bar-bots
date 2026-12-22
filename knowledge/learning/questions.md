@@ -172,3 +172,16 @@ The user's points go here first, one entry each, in their words; then they are s
    the first nanos of far bands.  -- `answered` in eco_sim.
 55. **Bands: concentrate the working bands** (user 2026-12-21: "You need to cover a large area to scale quickly but that is harder to defend you want
    bands working with max bp ~4 nanos so that they can easily defend themselves").  -- `queued` (asked what "max bp ~4 nanos" means).
+
+## Queued (user, the spine at T2 / T3, 2026-12-21)
+
+64. **The spine cannot spend once T2 eco ramps** (user, CORE_v5_BANDS: "it builds many t1 labs with enough 'dedicated' bp, but it does not
+   upgrade to t2 well ... expand, add bp, then add lab ... make the right con there ... t1 air labs are going where the t2 lab should be ...
+   an idea of 'ownership' for each nano"; drawing `blueprints/general/Upgrade_path.lua`).  Plan + first findings:
+   `knowledge/plans/spine_upgrades_2026-12-21.md` (eco_sim: the contest split takes the Tigers' / Demons' share, so the spine is never asked
+   for a T2 ground lab; corap read as a T2-lane lab).  -- `studying`.
+65. **The army's share of the unit cap** (user: "unit cap of the army").  BANDS eco_sim: 2,134 army units, the 3,000 cap full at ~18:00, then
+   no spend.  -- `queued` (after #64).
+66. **The metal float from ~10 min** (user: "Clearly the main thing that needs to be fixed is the metal float").  Both mirror sides hit
+   storage cap by 12:00; 12-15 labs at 1/3 output, ~10k of ~60k BP at labs; the spine opens a block every 6 s and starts a plant at once,
+   built by one con (80-100 s each), 29 lab jobs at 14:00.  Study: `studies/2026-12-21_spine_float.md`.  -- `studying`.

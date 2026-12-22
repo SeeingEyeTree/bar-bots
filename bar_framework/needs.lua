@@ -58,6 +58,8 @@ M.CFG = {
     GUARD           = true,    -- needs/guard.lua: guard:<block> anchors, guard_air, eco:<threat> (from area_defence's threat list); a table = its
                                -- CFG keys (ECO = false: no eco guards) + AIR = false (no guard_air), like macro_runtime GUARDS' guard_runner
     FIGS            = false,
+    MASS_ONLY       = nil,     -- (2026-12-21) a unit name: from MASS_ONLY_FROM (frame) the whole mass share is that unit (a machinery test)
+    MASS_ONLY_FROM  = nil,
     CONTEST         = false,   -- (2026-12-16) { UNIT, RAID_FRAC, FROM_FRAME }: the contest group's unit from the eco window on (see Tick)   -- (2026-12-16) fighters vs the enemy air-to-ground units seen (see Tick)
     URGENT          = true,    -- needs/urgent.lua: HIGH builder priority on the labs + nanos building a deadline need (the user's overdraw)
     PLAN            = nil,     -- the doctrine stance's plan fields (army = "raid", raid_groups, batch, bomb_bank, ...): the bot's config
@@ -339,19 +341,35 @@ function M.Tick(frame, state, strat)
             -- RAID_UNIT (2026-12-16, user: "There were zero groups of gators trying to raid"; t1g_48g 14:00: shares corgator 1% / corraid 99% -- the
             -- mass mix had moved to Brutes, so the scaled raider share went with it): the WHOLE raider-category share is split RAID_FRAC to
             -- RAID_UNIT (the raiders) and the rest to UNIT (the contest), whatever the mix wants
+            -- TIERS (2026-12-21, spine upgrades, knowledge/plans/spine_upgrades_2026-12-21.md): only the raider levels q <= TIERS are split; the
+            -- higher ones the mix moved to (Tigers q3, Demons q4) keep their share, so the spine is asked for their labs.  nil = every level (as before)
             local T = 0
-            for _, r in ipairs(byCat.raider or {}) do if shares[r.defID] then T = T + shares[r.defID]; shares[r.defID] = 0 end end
+            for _, r in ipairs(byCat.raider or {}) do
+                if shares[r.defID] and (not K.TIERS or (r.q or 1) <= K.TIERS) then T = T + shares[r.defID]; shares[r.defID] = 0 end
+            end
             shares[rd.id] = frac * T
             shares[bd.id] = (1 - frac) * T
             S.shown[bd.id], S.shown[rd.id] = true, true
         elseif S.contestOn and bd then
             local rs = 0
             for _, r in ipairs(byCat.raider or {}) do
-                if r.defID ~= bd.id and shares[r.defID] then rs = rs + shares[r.defID]; shares[r.defID] = shares[r.defID] * (K.RAID_FRAC or 0.2) end
+                if r.defID ~= bd.id and shares[r.defID] and (not K.TIERS or (r.q or 1) <= K.TIERS) then rs = rs + shares[r.defID]; shares[r.defID] = shares[r.defID] * (K.RAID_FRAC or 0.2) end
             end
             local own = shares[bd.id] or 0
             shares[bd.id] = own + rs * (1 - (K.RAID_FRAC or 0.2))
             S.shown[bd.id] = true
+        end
+    end
+    -- MASS_ONLY (2026-12-21, user: "How fast can the spine spend on dragons?"): from MASS_ONLY_FROM the whole raider (mass) share goes to this one
+    -- unit -- a test of the spine's machinery (any unit at the speed income allows), not a strategy.  nil = off.
+    if C.MASS_ONLY and frame >= (C.MASS_ONLY_FROM or 0) then
+        local od = UnitDefNames[C.MASS_ONLY]
+        if od then
+            local T = 0
+            for _, r in ipairs(byCat.raider or {}) do if shares[r.defID] then T = T + shares[r.defID]; shares[r.defID] = nil end end
+            for d in pairs(S.shown) do if d ~= od.id then S.shown[d] = nil end end
+            shares[od.id] = (shares[od.id] or 0) + math.max(T, 0.5)
+            S.shown[od.id] = true
         end
     end
     -- a shown level the mix dropped this tick keeps a sliver (its lab stays planned through the hysteresis)
@@ -378,6 +396,26 @@ function M.Tick(frame, state, strat)
         local g = state.goal or (mb and mb.goal) or {}
         local ag = g.enemyAirGround or 0
         local pd = UnitDefNames[F.PICK or "corveng"]
+        -- T2 FIGHTERS (2026-12-21, user: "Once the t2 air lab gets made just have it make t2 figs they are better than t1"): while a finished T2 air
+        -- lab of ours stands, the fighters are PICK2 (Vampires) and at least FLOOR2 of them are wanted, so that lab keeps working (an idle or
+        -- unplanned T2 air lab was eaten within a minute: real game 2026-12-21).  PICK2 = false: T1 fighters only, as before.
+        local t2lab = false
+        local p2 = F.PICK2 ~= false and UnitDefNames[F.PICK2 or "corvamp"]
+        local ld2 = UnitDefNames[F.LAB2 or "coraap"]
+        if p2 and ld2 and frame - (S.t2AirF or -1e9) >= 150 then
+            S.t2AirF = frame
+            S.t2Air = false
+            for _, uid in ipairs(Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), ld2.id) or {}) do
+                if not Spring.GetUnitIsBeingBuilt(uid) then S.t2Air = true; break end
+            end
+        end
+        t2lab = p2 and S.t2Air
+        if t2lab then pd = p2 end
+        -- the floor counts T2 fighters only (eco_sim upgF: with 4.7k of T1 fighters standing a 2.2k floor asked for nothing and the lab was eaten)
+        if t2lab then
+            local n2 = #(Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), pd.id) or {})
+            M.Set("figs2", { prio = 3, picks = { pd.name }, want = F.FLOOR2 or 40, have = n2, unit = "count", ttl = 300, kind = "figs" })
+        elseif S.needs.figs2 then M.Drop("figs2") end
         if pd and ag >= (F.MIN or 300) then
             local fv = CatValue("fighter")
             local want = math.min((F.MAX or 40) * Cost(pd.id), (F.RATIO or 1.5) * ag)

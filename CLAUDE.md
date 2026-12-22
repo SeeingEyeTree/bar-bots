@@ -38,7 +38,10 @@ understanding the game better, not the goal.  (Until 2026-12-09 this repo was Me
   hand-play it as `CORE_v5_NEEDS_HUMAN`.  Opponent for tests: `candidates/CORE_T1G`.  **Best eco yet (user 2026-12-21):** `candidates/CORE_v5_BANDS`
   = NEEDS with the line turned into bands (line_crew `LC.BANDS`) and a T2 pass on idle BP (`line_transition/band_t2.lua`); plan + results
   `knowledge/plans/bands_2026-12-20.md`.  Eco tests: vs INACTIVE_BOT with `METALBOT_VACUUM=45` (our army self-destructs, the cap stays the eco's).  `candidates/CORE_v5` is the stance-based reference that
-  `deploy.ps1` / `eco_sim.py` still default to.  Design notes and the pass-by-pass log: `knowledge/plans/core_v5_complete_2026-12-14.md`,
+  `deploy.ps1` / `eco_sim.py` still default to.  **The spine's T2 / T3 upgrade path is the base spine's default (2026-12-21):** GRID
+  `UPGRADE` (expand -> add BP -> eat -> lab, the user's drawing `blueprints/general/Upgrade_path.lua`), `AIR_BUILD` (the spine's own air
+  cons, closest job first, place-and-go), per-unit nano targets (`UNIT_S`); test bot `candidates/CORE_v5_BANDS_UPG` (+ contest `TIERS`,
+  air con cap 48).  Notes + numbers: `knowledge/plans/spine_upgrades_2026-12-21.md`.  Design notes and the pass-by-pass log: `knowledge/plans/core_v5_complete_2026-12-14.md`,
   `knowledge/bots/game_phases_t1.md`.  Other families: `bots/supreme/` (Supreme Isthmus team bots), frozen bots in `bots/fmp/frozen/`.
 - **A real game:** `python bot_testing.py --bot1 candidates/CORE_v5_NEEDS --bot2 candidates/CORE_T1G --server single --end-minutes 20 --save-replay`
   (`METALBOT_LOG=DEF,NC,SHD` for more rows).  Read the WEAKNESS FLAGS block it prints, and the "!!! NO stats-tracker rows" warning if any.

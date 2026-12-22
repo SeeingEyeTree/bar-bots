@@ -1036,6 +1036,7 @@ local function ExecFactory(u, dt)
         f = nil
     end
     if not f then
+        if u.padUntil and W.frame < u.padUntil then u.state = "pad"; u.work = nil; return end   -- (PAD_EXIT: the last unit is still on the pad)
         if AtCap(u.team) then u.state = "cap"; return end
         local def = W.defs[-c.id]
         if not def then table.remove(fq, 1); return end
@@ -1304,6 +1305,12 @@ function W.Step(nframes)
                     if fac then
                         if fac.fq[1] and -fac.fq[1].id == t.defID then table.remove(fac.fq, 1) end
                         fac.fbuild = nil
+                        if P.PAD_EXIT and (t.d.speed or 0) > 0 then      -- (PAD_EXIT: the lab waits while the unit drives off its pad)
+                            local half = 4 * (fac.d.zsize or fac.d.ysize or 12)
+                            fac.padUntil = W.frame + (P.PAD_START_FRAMES or 15) + math.ceil((half + (t.d.radius or 16)) / t.d.speed * 30)
+                            fac.padN = (fac.padN or 0) + 1
+                            fac.padFrames = (fac.padFrames or 0) + (fac.padUntil - W.frame)
+                        end
                         t.x = t.x + P.FACTORY_EXIT
                         HashMove(t)
                         W.callin("UnitFromFactory", t.id, t.defID, t.team, fac.id, fac.defID, false)

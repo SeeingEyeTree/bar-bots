@@ -482,7 +482,9 @@ function M.New(o)
                     local cands = {}
                     for _, o2 in ipairs(threats) do
                         if o2 ~= t and (o2.have or 0) > (o2.need or 0) then
-                            for k, u in ipairs(armyMine[o2.id] or {}) do cands[#cands + 1] = { o = o2, k = k, u = u, eta = Dist(u.x, u.z, t.px, t.pz) / u.sp } end
+                            for k, u in ipairs(armyMine[o2.id] or {}) do       -- (a moved unit's entry is left as false: games 2026-12-21, "attempt to index local 'u'")
+                                if type(u) == "table" then cands[#cands + 1] = { o = o2, k = k, u = u, eta = Dist(u.x, u.z, t.px, t.pz) / u.sp } end
+                            end
                         end
                     end
                     table.sort(cands, function(a, b) return a.eta < b.eta end)

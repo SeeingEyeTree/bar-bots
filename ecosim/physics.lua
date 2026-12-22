@@ -39,6 +39,11 @@ local P = {
     START_MOVE_FRAMES = 15,  -- a standing mobile unit loses this many frames before it moves (take-off, turn, accelerate)
     ARRIVE_FRAMES = 15,      -- ... and this many after it arrives before it builds (decelerate, hover)
     FACTORY_EXIT  = 80,      -- elmos a finished unit is put in front of its factory
+    -- PAD_EXIT (2026-12-21, spine upgrades; game_mechanics 2.5: "Units have to physically walk out of the factory before the next one starts"):
+    -- a lab starts its next unit only once the last one has left its pad, estimated as (half the lab's depth + the unit's radius) / the unit's
+    -- speed + PAD_START_FRAMES.  Not calibrated against the engine yet.  false = off (the next unit starts at once, as before).
+    PAD_EXIT      = false,
+    PAD_START_FRAMES = 15,
     SELFD_FRAMES  = 150,     -- self-destruct countdown when the def has none (5 s)
     -- BAR Builder Priority gadget (luarules/gadgets/unit_builder_priority.lua): every non-commander builder is LOW
     -- priority (stock widget unit_builder_priority.lua); low-priority builders are switched fully on or off in a stable

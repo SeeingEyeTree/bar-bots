@@ -1354,7 +1354,7 @@ local function FindClaimable(state, builderID, frame, res)
                 if not bx then return item end   -- no position: keep strict order
                 -- The opening runs in blueprint order, full stop.  Reordering it by
                 -- distance puts builders on each other's sites and boxes them in.
-                if (item.idx or 0) <= OPENING_ITEMS then return item end
+                if (item.idx or 0) <= OPENING_ITEMS and not state.noOpening then return item end   -- (state.noOpening: nearest first from item 1)
                 if InBuildRange(bDefID, bx, bz, item) then return item end
                 if seen < CLAIM_LOOKAHEAD then
                     local dx, dz = item.wx - bx, item.wz - bz
@@ -1660,6 +1660,29 @@ local function ServiceBuilder(state, builderID, frame, res)
             item.frameID = nil                  -- frame died under construction
             DropClaim(state, item, "pending")
             return false
+        end
+        -- PLACE-AND-GO (state.placeGo = n, 2026-12-21, slot_spine AIR_BUILD; the bands' rule, line_crew PLACE_NANOS): a builder that flies (or
+        -- any, with state.placeGoAll) leaves a frame it placed to the nanos once n finished nanos reach it for every frame already left to
+        -- them nearby, and places its next item at once -- its own build power is small; placing frames is what it is for.
+        if state.placeGo and (state.placeGoAll or (UnitDefs[Spring.GetUnitDefID(builderID) or -1] or {}).canFly) and not item.placeGoTried then
+            item.placeGoTried = true
+            local nanos = NanosInRange(item.wx, item.wz, builderID)
+            local wip = 0
+            for i = 1, #state.queue do
+                local o = state.queue[i]
+                if o ~= item and o.status == "released" and o.frameID and math.abs(o.wx - item.wx) <= 400 and math.abs(o.wz - item.wz) <= 400 then wip = wip + 1 end
+            end
+            if #nanos >= state.placeGo * (wip + 1) then
+                local took = 0
+                for i = 1, #nanos do
+                    if NANO.Assist(NANO.PRIO.HANDOFF, nanos[i], item.frameID) then took = took + 1 end
+                end
+                if took > 0 then
+                    state.placeGoN = (state.placeGoN or 0) + 1
+                    DropClaim(state, item, "released")
+                    return false
+                end
+            end
         end
         -- Handing a frame over only works if someone can actually finish it.
         -- While stalling, no build power is applied to ANY frame, assigned nanos

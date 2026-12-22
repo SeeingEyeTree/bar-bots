@@ -26,7 +26,7 @@ local LOG = VFS.Include("LuaUI/Widgets/bar_framework/log.lua")
 
 M.DEFAULTS = {
     START_IDLE = 10, START_FREE_FRAC = 0.15, START_INCOME = nil, START_BANK = 10000, IDLE_R = 400,
-    LAB = "coraap", MAX_LABS = 3, LAB_PER_CONS = 6, CON = "coraca", AIR1 = "corap", AIRCON1 = "corca",
+    LAB = "coraap", MAX_LABS = 1,   --[[ 1 (user 2026-12-21: "The bands should also only open 1 t2 air lab"; was 3) ]] LAB_PER_CONS = 6, CON = "coraca", AIR1 = "corap", AIRCON1 = "corca",
     NANOS = 20, NANO_R = 400, NANO_REACH_R = 320, FOLLOW = true, FOLLOW_GROUND = true, EAT_S = 20,   -- FOLLOW_GROUND false (air followers only) cost 20:00 7020 -> 5106 in eco_sim (a vacuum has few band air cons); a stuck ground follower is eaten (EAT_S)
     CHUNK = 5, ELIGIBLE_FRAC = 0.6, AREA_RATE = 145, BANK_KEEP = 2000, SPEND = nil, MAX_AREAS = 40,
     E_MARGIN = 0.12, MAX_FUS = 4, CLEAR_PER = 3, E_PER_BT = 0.55,   -- E_MARGIN 0.05 -> 0.12 (user 2026-12-21: "the t2 area should lean a tiny bit more into fusions")
