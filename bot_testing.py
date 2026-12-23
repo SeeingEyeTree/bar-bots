@@ -45,6 +45,7 @@ from pathlib import Path
 REPO_DIR     = Path(__file__).parent
 sys.path.insert(0, str(REPO_DIR.resolve()))
 import repo_layout as RL   # noqa: E402  where bots and their data live in the repo (bots/fmp/..., 2026-12-09)
+import side_boost as SB    # noqa: E402  --boost1 / --eco1 / --bp1: more income / build power for one side
 BAR_DATA_DIR = Path(os.environ.get(
     "BAR_DATA_DIR",
     r"C:\Users\malco\AppData\Local\Programs\Beyond-All-Reason\data"
@@ -132,6 +133,7 @@ class MatchResult:
     desync:             "dict | None" = None   # first "Sync error": {"player", "frame"}; numbers after it are suspect
     lua_failure:        "dict | None" = None   # first Lua OOM / removed bot widget: {"what", "frame"}; bots stopped there
     state_dump:         dict = field(default_factory=dict)  # {team: {defs, weapon_defs, map, snapshots}} (metalbot_state_dump.lua)
+    boost:              "dict | None" = None   # side_boost.py: {0: {eco, bp}, 1: {eco, bp}, "error": why bp was not applied / None}; None = an even game
     bot_echo:           dict = field(default_factory=dict)  # {team: [[LT]/[CB]/[AUDIT]... log lines]} -- the bot's decisions
 
     def crashed(self, team: int) -> bool:
@@ -165,6 +167,7 @@ class MatchResult:
             "phi_final":         self.phi_final,
             "desync":            self.desync,
             "lua_failure":       self.lua_failure,
+            "boost":             self.boost and {str(k): v for k, v in self.boost.items()},
             "state_dump":        {str(k): v for k, v in self.state_dump.items()},
             "bot_echo":          {str(k): v for k, v in self.bot_echo.items()},
         }
@@ -1104,10 +1107,10 @@ def _common_script_body(game_type, map_name, save_replay,
         + start_boxes() +
         "    [TEAM0]\n    {\n"
         "        teamleader=0;\n        allyteam=0;\n"
-        "        side=Cortex;\n        rgbcolor=0.2 0.4 0.9;\n" + sp[0] + "    }\n"
+        "        side=Cortex;\n        rgbcolor=0.2 0.4 0.9;\n" + sp[0] + SB.team_lines(0) + "    }\n"
         "    [TEAM1]\n    {\n"
         "        teamleader=1;\n        allyteam=1;\n"
-        "        side=Cortex;\n        rgbcolor=0.9 0.2 0.2;\n" + sp[1] + "    }\n\n"
+        "        side=Cortex;\n        rgbcolor=0.9 0.2 0.2;\n" + sp[1] + SB.team_lines(1) + "    }\n\n"
         # fullview=1 on BOTH players, kept symmetric so neither bot plays fogged while the
         # other sees the map. It is NOT relied on for stats: it has been observed not to
         # give cross-team visibility headless, so every process scores only its own team.
@@ -1553,6 +1556,15 @@ def _parse_logs(p0_text: str, p1_text: str, bot0_name: str, bot1_name: str,
     return result
 
 
+def note_boost(result: MatchResult, log_text: str, sides: "list | None" = None, verbose: bool = True) -> None:
+    """Record the match's side boost, and whether the build power half really ran (side_boost.check)."""
+    if not SB.active():
+        return
+    result.boost = {**SB.current(), "error": SB.check(log_text, sides)}
+    if result.boost["error"] and verbose:
+        print(f"\nWARNING: BUILD POWER BOOST NOT APPLIED -- {result.boost['error']}; do not count this game")
+
+
 _GOV_RE = re.compile(r"\[GOV\] frame=(\d+) speed=([\d.]+) lag=(-?\d+)")
 
 
@@ -1648,7 +1660,7 @@ def run_match(
         d.mkdir(parents=True, exist_ok=True)
 
     headless  = find_engine("spring-headless.exe")
-    game_type = get_game_type()
+    game_type = SB.game_type(get_game_type(), BAR_DATA_DIR)      # a mutator of it with a build power boost
 
     import random
     host_port   = random.randint(9000, 19000)
@@ -1662,6 +1674,8 @@ def run_match(
         print(f"Bot 0     : {Path(bot0_dir).name}  ({len(bot0_files)} files)")
         print(f"Bot 1     : {Path(bot1_dir).name}  ({len(bot1_files)} files)")
         print(f"Duration  : {duration}s real time")
+        if SB.active():
+            print(f"Boost     : {SB.describe()}")
         print(f"Host port : {host_port}")
 
     # The self-d/GameOver timer below only starts counting from widget:GameStart(),
@@ -1857,6 +1871,7 @@ def run_match(
         duration_secs,
         host_text=host_text,
     )
+    note_boost(result, host_text + p0_text + p1_text, verbose=verbose)
     # A desync makes every number after it come from diverged games (2026-10-08: the stats tracker's RequestPath
     # desynced nearly every match at 10-14 min).  Record the first "Sync error" so a result can be screened.
     m = None
@@ -1893,6 +1908,10 @@ def print_result(result: MatchResult) -> None:
         print(f"Winner  : Team {result.winner} ({wname})  [{result.winner_method}]")
     else:
         print(f"Result  : DRAW  [{result.winner_method}]")
+
+    if result.boost:
+        print("Boost   : " + "  ".join(f"Team {t} eco x{result.boost[t]['eco']:g} bp x{result.boost[t]['bp']:g}" for t in (0, 1))
+              + (f"  ** NOT APPLIED: {result.boost['error']} **" if result.boost["error"] else ""))
 
     print(f"\nNon-commander units built (cumulative):")
     print(f"  Team 0 ({result.bot0_name}): {result.units_built.get(0, 0)}")
@@ -2045,7 +2064,13 @@ def main() -> None:
                         "process on the same core")
     p.add_argument("--save-result", metavar="PATH",
                    help="Write result.json to this path after the match")
+    SB.add_args(p)
     args = p.parse_args()
+    try:
+        SB.set_from_args(args)
+        SB.current()
+    except ValueError as e:
+        sys.exit(str(e))
     if args.per_side > 1:                          # team game (2026-12-09): one process, the team map
         args.server = args.server or "single"
         if args.server != "single":
