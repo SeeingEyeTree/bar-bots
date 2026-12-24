@@ -125,7 +125,7 @@ local function Plan(frame, ids)
         end
     end
     table.sort(home, function(p, q) if p.d ~= q.d then return p.d < q.d end return p.i < q.i end)
-    local most = math.max(C.HOME_MIN, math.floor(C.HOME_FRAC * #ids))
+    local most = C.HOME_N <= 0 and 0 or math.max(C.HOME_MIN, math.floor(C.HOME_FRAC * #ids))      -- (HOME_N = 0: none of them goes home for a raid)
     for _, h in ipairs(home) do
         if #squads >= C.HOME_N or most <= 0 or nfree <= 0 then break end
         if not used[h.i] then

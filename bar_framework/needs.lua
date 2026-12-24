@@ -805,7 +805,7 @@ function M.Tick(frame, state, strat)
         if F0 and frame >= (F0.FROM or 0) then
             local _, _, _, mi = Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")
             local want = math.min(F0.N or 16, math.ceil((mi or 0) / (F0.PER_INC or 15)))
-            if nStun < want then M.Set("stunfloor", { prio = 2, picks = { "corbw" }, want = want, have = nStun, unit = "count", ttl = 300, kind = "stunfloor" })
+            if nStun < want then M.Set("stunfloor", { prio = F0.FIRST and nStun < F0.FIRST and 1 or 2, picks = { "corbw" }, want = want, have = nStun, unit = "count", ttl = 300, kind = "stunfloor" })
             elseif S.needs.stunfloor then M.Drop("stunfloor") end
         end
         local W = C.WASPS

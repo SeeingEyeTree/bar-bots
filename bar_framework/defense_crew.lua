@@ -791,7 +791,15 @@ function M.Update(frame, mb)
     end
 
     -- RADAR2 (question #119; off): one T2 radar (corarad, 400 m) on the enemy's side of home from this income
-    if M.RADAR2 and income >= M.RADAR2 and mb.homeX then
+    -- FRONT_T2 { INC, PER, MAX, UNIT, FAR } (user 2026-12-24: "have the t2 con that gets built for radar move up and build closer radar and start adding in t2 defences"): while the forward
+    -- crew holds a post (mb.fwdPost) that radar goes behind it, then a UNIT per PER income from INC on
+    local FT, fp = M.FRONT_T2, mb.fwdPost
+    if FT and fp and frame - fp.f <= 300 then
+        if income >= (M.RADAR2 or 450) then Ensure("radar2", frame, { "corarad" }, 1, { { x = fp.x - fp.ax * 250, z = fp.z - fp.az * 250, bearing = bearing } }, 0, 400) end
+        if income >= (FT.INC or 500) and CountOf({ "corarad" }) > 0 then
+            Ensure("fronT2", frame, { FT.UNIT or "corvipe" }, math.min(FT.MAX or 3, math.ceil(income / (FT.PER or 400))), { { x = fp.x, z = fp.z, bearing = bearing } }, 0, 400)
+        end
+    elseif M.RADAR2 and income >= M.RADAR2 and mb.homeX then
         Ensure("radar2", frame, { "corarad" }, 1, { { x = mb.homeX + 1200 * math.cos(bearing), z = mb.homeZ + 1200 * math.sin(bearing), bearing = bearing },
             { x = mb.homeX + 500 * math.cos(bearing), z = mb.homeZ + 500 * math.sin(bearing), bearing = bearing } }, 0, 1600)
     end

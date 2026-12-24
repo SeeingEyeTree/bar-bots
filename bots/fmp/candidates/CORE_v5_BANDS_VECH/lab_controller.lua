@@ -57,6 +57,7 @@ LAB.Install(widget, WG, {
     SCOUTS_FIRST_ONCE = true, SCOUTS_FIRST = 3,             -- user 2026-10-27: the first six units out of the vehicle plant are ground scouts (inserted at the head of its queue)
     ARMY_QUEUE_MIN = 3,           -- user 2026-10-27: every army lab keeps units queued (nanos waited for the next order between units); 3 deep from 2026-11-22 (user: so it can always start the next unit at once)
     SPINE_CON_FIRST = true,       -- the spine's first ground con goes ahead of the defence picks
+    AIR_BUDGET = { UNITS = { corbw = true, corveng = true, corfink = true }, FRAC = 0.15, CAP = 9000, FREE = 0.7 },   -- VECH 2026-12-24: small air may use this share of the energy income (games air1, air1n, air2)
     WAR_BUDGET = { FROM = 480, FLOOR_S = 40 },   -- VECH 2026-12-23 (game c1): static guns, silos and the plays' units come out of the army share too
     BUDGET_FREE_BANK = 800,       -- a metal bank over 800 lifts the army budget (labs were idle with a 2k bank)
     AA_STANDING = 0, AA_STANDING_FRAME = 5 * 60 * 30,   -- T1G: no standing Lashers (fighters are the AA).  CORE_v4: 3   -- user 2026-10-30: three ground AA at home from 5:00 (all labs were uncovered at 8:00); army groups opt in to AA through unit_controller SUPPORT

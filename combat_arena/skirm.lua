@@ -10,6 +10,8 @@
 --   "pincer"  user 2026-12-22: "get the one gator to get in range of the enemies and then the scouts come in and give flanking damage":
 --             the lead units (not corfav; or cfg.decoy Rascals) walk in; the Rascals wait outside every enemy's range on the far side, go in together
 --             once the lead is under fire, on the side opposite the target's flanking direction
+--   "pile"    the Gator / Brute group's fight until 2026-12-24: all at the nearest, each on its own bearing at 0.85 x its range
+--   "line"    bar_framework/battle_line.lua (cfg = its options): a line along their front, each at its nearest
 --   "swarm"   no lead, no waiting: everyone straight at one target at once, each to its own spot r_in from it; until the first hit all round it, then
 --             (aware = 1) spread over `arc` on the side opposite its flanking direction
 -- cfg: hz = frames between decisions; hold = elmos outside the enemy's range while waiting; r_in = distance from the target once in; orbit = 1 keep
@@ -229,6 +231,26 @@ local function Ring(c, f, S, mine, foes)
         Order(c, f, u.uid, CMD_MOVE, T.x + math.cos(a) * r, T.z + math.sin(a) * r)
         Target(S, u.uid, T.uid)
     end
+end
+
+local function Pile(c, f, S, mine, foes)
+    local cx, cz = 0, 0
+    for _, u in ipairs(mine) do cx, cz = cx + u.x / #mine, cz + u.z / #mine end
+    local T, bd
+    for _, e in ipairs(foes) do local d = (e.x - cx) ^ 2 + (e.z - cz) ^ 2; if not bd or d < bd then T, bd = e, d end end
+    for _, u in ipairs(mine) do
+        local a, r = math.atan2(u.z - T.z, u.x - T.x), u.s.range_g * 0.85
+        Order(c, f, u.uid, CMD_MOVE, T.x + math.cos(a) * r, T.z + math.sin(a) * r)
+        Target(S, u.uid, T.uid)
+    end
+end
+local function Line(c, f, S, mine, foes)
+    M.BL = M.BL or VFS.Include("LuaUI/Widgets/bar_framework/battle_line.lua")
+    if not S.lc then S.lc, S.ls = {}, {}; for k, v in pairs(M.BL.CFG) do S.lc[k] = S.cfg[k] or v end end
+    local us, fo = {}, {}
+    for _, u in ipairs(mine) do us[#us + 1] = { uid = u.uid, x = u.x, z = u.z, r = u.s.range_g } end
+    for _, e in ipairs(foes) do fo[#fo + 1] = { uid = e.uid, x = e.x, z = e.z } end
+    for uid, p in pairs(M.BL.Plan(us, fo, S.lc, S.ls)) do Order(c, f, uid, CMD_MOVE, p.x, p.z); Target(S, uid, p.tid) end
 end
 
 local function Swarm(c, f, S, mine, foes)
@@ -520,13 +542,15 @@ function M.Step(c, f)
         if (f - S.t0) % 30 == 0 then for _, u in ipairs(mine) do local e = Near(u, foes); Order(c, f, u.uid, CMD_FIGHT, e.x, e.z) end end
         return
     end
-    if (f - S.t0) % (S.cfg.hz or ((S.name == "bomb" or S.name == "bmic" or S.name == "bsweep") and 1) or (S.name == "ring" and 15) or (S.name == "fight" and 30) or 3) ~= 0 then return end
+    if (f - S.t0) % (S.cfg.hz or ((S.name == "bomb" or S.name == "bmic" or S.name == "bsweep") and 1) or (S.name == "ring" and 15) or ((S.name == "pile" or S.name == "line") and 6) or (S.name == "fight" and 30) or 3) ~= 0 then return end
     if S.name == "run" then Run(c, f, S, mine, foes)
     elseif S.name == "bsweep" then Bsweep(c, f, S, mine[1])
     elseif S.name == "bmic" then Bmic(c, f, S, mine, foes)
     elseif S.name == "bomb" then Bomb(c, f, S, mine, foes)
     elseif S.name == "fight" then for _, u in ipairs(mine) do local e = Near(u, foes); Order(c, f, u.uid, CMD_FIGHT, e.x, e.z) end
     elseif S.name == "ring" then Ring(c, f, S, mine, foes)
+    elseif S.name == "pile" then Pile(c, f, S, mine, foes)
+    elseif S.name == "line" then Line(c, f, S, mine, foes)
     elseif S.name == "swarm" or (S.name == "wing" and S.cfg.g ~= 1) then Swarm(c, f, S, mine, foes)
     else Pincer(c, f, S, mine, foes) end
 end

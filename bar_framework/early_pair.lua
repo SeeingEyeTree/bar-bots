@@ -135,6 +135,11 @@ M.CFG = {
     -- { UNITS = { corlevlr = true }, PAD = 130, GROW = 40, GROW_MAX = 200, OVER = 6, SPREAD = 95 }
     COUNT        = false,    -- true: M.Units() lists what it holds, so the army value, the share and the rez bots see it (user 2026-12-24: "it also made rez bots but did not send them forward")
     KEEP_OFF     = false,
+    -- JOIN_STRIKE (user 2026-12-24: "If the shuiken are going in to stun the ground units need to be going in to kill them ... The ground units can't be kiting back when the air ones are going in"):
+    -- WG.StunStrike (defence/stun_wing.lua) names who is being stunned.  From ETA s before the Shurikens are there such an enemy counts W of itself, its KEEP_OFF circle is its range without the PAD; a group
+    -- within R of the strike goes at those enemies (stunned first, a target per PER units) while it is worth K x what is awake, before anything else it does.
+    -- { R = 1000, ETA = 3, W = 0.4, K = 0.85, PER = 5 }
+    JOIN_STRIKE  = false,
 }
 local C = M.CFG
 
@@ -153,6 +158,13 @@ local LEADS = {}                     -- [defID] = true: the PLAN's LEAD types (G
 local function Outranges(defID) local K = M.CFG.KEEP_OFF; return K and K.EXEMPT and K.EXEMPT[(UnitDefs[defID or -1] or {}).name] or false end
 local offZ, offAt = {}, -1e9          -- KEEP_OFF: { x, z, r, uid }
 local function Stunned(uid) return Spring.GetUnitIsStunned and Spring.GetUnitPosition(uid) and Spring.GetUnitIsStunned(uid) or false end
+local function Struck(eid)            -- JOIN_STRIKE: Shurikens are on it or nearly
+    local J, l = M.CFG.JOIN_STRIKE, WG and WG.StunStrike
+    if not (J and l) then return false end
+    local frame = Spring.GetGameFrame()
+    for _, p in ipairs(l) do if p.ids[eid] and p.eta <= J.ETA and frame - p.f <= 15 then return true end end
+    return false
+end
 local function OffZones(frame)        -- where they are now, at most every 6 frames
     local K = M.CFG.KEEP_OFF
     if not K or frame - offAt < 6 then return offZ end
@@ -162,7 +174,7 @@ local function OffZones(frame)        -- where they are now, at most every 6 fra
         local d = UnitDefs[rec.defID]
         if d and K.UNITS[d.name] and frame - rec.frame <= M.CFG.FRESH and not Stunned(rec.uid) then
             local x, _, z = Spring.GetUnitPosition(rec.uid)
-            offZ[#offZ + 1] = { x = x or rec.x, z = z or rec.z, r = (rec.c.range or 315) + K.PAD + (x and 0 or math.min(K.GROW_MAX, K.GROW * (frame - rec.frame) / 30)), uid = rec.uid, fixed = true, off = true }
+            offZ[#offZ + 1] = { x = x or rec.x, z = z or rec.z, r = (rec.c.range or 315) + (Struck(rec.uid) and 15 or K.PAD) + (x and 0 or math.min(K.GROW_MAX, K.GROW * (frame - rec.frame) / 30)), uid = rec.uid, fixed = true, off = true }
             need = need + (d.metalCost or 0) / 17
         end
     end
@@ -567,7 +579,7 @@ local function Need(defID)                                   -- what a unit is w
     return n
 end
 -- a stunned enemy does not shoot: this share of its worth counts (defence/stun_wing.lua STRIKE)
-local function Awake(eid) return Spring.GetUnitIsStunned and Spring.GetUnitIsStunned(eid) and 0.15 or 1 end
+local function Awake(eid) return Spring.GetUnitIsStunned and Spring.GetUnitIsStunned(eid) and 0.15 or Struck(eid) and M.CFG.JOIN_STRIKE.W or 1 end
 local function HpFrac(uid) local h, m = Spring.GetUnitHealth(uid); return (h and m and m > 0) and math.max(0.25, h / m) or 1 end
 local function Wrap(a) while a > math.pi do a = a - 2 * math.pi end while a < -math.pi do a = a + 2 * math.pi end return a end
 local function Around(x, z, cx, cz, R, ga)                   -- a step round (cx, cz) at radius R toward angle ga, never through the middle
@@ -624,6 +636,45 @@ local function Weigh(sq, list, cx, cz, zones)
     for _, u in ipairs(list) do if Dist(u.x, u.z, cx, cz) <= C.SIGHT_R then ours = ours + Need(u.d) * HpFrac(u.uid) end end
     return foes, need, ours
 end
+-- MICRO.LINE { battle_line.lua's options } (user 2026-12-24): from N lead units on they stand in a line along the enemy's front instead of round one target; false = never
+local BL
+local function LinePlan(frame, sq, lead, tx, tz)
+    local L = C.MICRO.LINE
+    if not BL then
+        BL = VFS.Include("LuaUI/Widgets/bar_framework/battle_line.lua")
+        local d = {}
+        for k, v in pairs(BL.CFG) do d[k] = v end
+        for k, v in pairs(type(L) == "table" and L or {}) do d[k] = v end
+        BL.O = d
+    end
+    local O = BL.O
+    sq.line = sq.line or {}
+    local S = sq.line
+    if #lead < O.N * (S.on and 0.75 or 1) then S.on = nil; return nil end
+    local foes = {}
+    for _, eid in ipairs(Spring.GetUnitsInCylinder(tx, tz, O.FOE_R) or {}) do
+        if Spring.GetUnitAllyTeam(eid) ~= allyID then
+            local defID = Spring.GetUnitDefID(eid)
+            local c = defID and EI.Class and EI.Class(defID)
+            if c and c.armed and c.hitsGnd and not c.aaOnly and not c.commander and not (UnitDefs[defID] or {}).canFly then
+                local x, _, z = Spring.GetUnitPosition(eid)
+                if x then foes[#foes + 1] = { uid = eid, x = x, z = z, d = Dist(x, z, tx, tz) } end
+            end
+        end
+    end
+    if #foes < 3 then S.on = nil; return nil end                      -- (a few: round them, everybody reaches)
+    table.sort(foes, function(p, q) if p.d ~= q.d then return p.d < q.d end return p.uid < q.uid end)
+    for i = #foes, O.FOES + 1, -1 do foes[i] = nil end
+    local us = {}
+    for _, u in ipairs(lead) do us[#us + 1] = { uid = u.uid, x = u.x, z = u.z, r = rangeOf[u.d] or 230 } end
+    local at, cols, rows = BL.Plan(us, foes, O, S)
+    if not S.on or frame - (S.sayF or -1e9) >= 450 then
+        S.sayF = frame
+        Log(frame, "line: %d of ours in %d columns, %d rows, along %d of theirs", #lead, cols, rows, #foes)
+    end
+    S.on = true
+    return at
+end
 -- one round of fight orders on sq.target
 local function FightStep(frame, sq, list)
     local g, tid = C.MICRO, sq.target
@@ -640,12 +691,12 @@ local function FightStep(frame, sq, list)
     cx, cz = cx / #list, cz / #list
     local near = 0
     for _, u in ipairs(lead) do if Dist(u.x, u.z, tx, tz) < 900 then near = near + 1 end end
-    local function Go(u, x, z)
+    local function Go(u, x, z, own)
         x, z = KeepOff(frame, u.x, u.z, x, z, u.uid)
         x, z = MM.Clamp(x, z, 80)
         if Dist(u.x, u.z, tx, tz) > 450 and Dodging(frame, u.uid, x, z) then return end
         ARMY.Claim(ARMY.PRIO.RAID, u.uid, { role = "EARLY_PAIR", cmd = CMD_MOVE, x = x, z = z, urgent = true, route = false, interval = g.EVERY or 6 }, frame)
-        SetTarget(u.uid, tid)
+        SetTarget(u.uid, own or tid)
     end
     local td = Spring.GetUnitDefID(tid)
     local er = td and UQ and UQ.max_weapon_range and UQ.max_weapon_range(td) or 215
@@ -662,11 +713,15 @@ local function FightStep(frame, sq, list)
         local gap = math.min(2 * math.pi / #lead, C.KEEP_OFF.SPREAD / ((rangeOf[lead[1].d] or 230) * 0.85))
         for i, u in ipairs(lead) do u.a = mid + (i - (#lead + 1) / 2) * gap end
     end
-    for _, u in ipairs(lead) do
+    local line = g.LINE and LinePlan(frame, sq, lead, tx, tz)
+    if line then
+        touch = true
+        for _, u in ipairs(lead) do local p = line[u.uid]; if p then Go(u, p.x, p.z, p.tid) end end
+    else for _, u in ipairs(lead) do
         local a, r = wide and u.a or math.atan2(u.z - tz, u.x - tx), (rangeOf[u.d] or 230) * (wide and Outranges(u.d) and 0.96 or 0.85)
         if Dist(u.x, u.z, tx, tz) <= math.max(er, r / 0.85) + 10 then touch = true end
         Go(u, tx + math.cos(a) * r, tz + math.sin(a) * r)
-    end
+    end end
     if #sc == 0 then return true end
     -- the weak side: opposite the direction the target is being hit from; before the first hit, opposite the lead
     local back, arc
@@ -1466,7 +1521,7 @@ local function GuardStep(frame)
                 if d and PG then                                     -- (user, a replay: "units ... are sent back but by the time they get back the fight will be over")
                     local v, tv = UnitDefs[d].speed or 60, (UnitDefs[T.def] or {}).speed or 60
                     -- (games grp1 / grp1n: 77 of 97 and 120 of 157 sent never fired: scouts pulled off their raids, and others swapped as the nearest raider changed)
-                    late = PG.inBody[uid] or v >= 120 and Dist(x, z, T.x, T.z) > 900 or not was[uid] and Dist(x, z, hx, hz) > T.d and math.max(0, Dist(x, z, T.x, T.z) - 300) / v > math.max(0, MM.BaseDist(T.x, T.z)) / tv
+                    late = PG.inBody[uid] or PG.Out(uid) or v >= 120 and Dist(x, z, T.x, T.z) > 900 or not was[uid] and Dist(x, z, hx, hz) > T.d and math.max(0, Dist(x, z, T.x, T.z) - 300) / v > math.max(0, MM.BaseDist(T.x, T.z)) / tv
                 end
                 if d and not late and CannotCatch(frame, uid, d, x, z, T, was[uid]) then late = true end
                 if d and not late and not Spring.GetUnitIsBeingBuilt(uid) then
@@ -1593,7 +1648,7 @@ function M.Step(frame)
     if C.GUARD and C.MICRO then GuardStep(frame); GuardTrack(frame) end
     if C.GROUP and C.MICRO and C.TOUR and not PG then
         PG = VFS.Include("LuaUI/Widgets/bar_framework/gator_group.lua").New({ C = C, EI = EI, MM = MM, Dist = Dist, Need = Need, HpFrac = HpFrac, Weigh = Weigh, FightStep = FightStep, Move = Move,
-            SetTarget = SetTarget, SafeRing = SafeRing, Spread = Spread, TargetWeight = TargetWeight, Ring = Ring, Log = Log, squads = squads, squadOf = squadOf, guards = guards, LEADS = LEADS, Outranges = Outranges, Soft = Soft, Way = function() return OWAY end }, C.GROUP)
+            SetTarget = SetTarget, SafeRing = SafeRing, Spread = Spread, TargetWeight = TargetWeight, Ring = Ring, Log = Log, squads = squads, squadOf = squadOf, guards = guards, LEADS = LEADS, Outranges = Outranges, Awake = Awake, Stunned = Stunned, Soft = Soft, Way = function() return OWAY end }, C.GROUP)
     end
     if C.GROUP and C.MICRO and C.TOUR and (C.FOLLOW or C.NANOS) then
         OWAY = OWAY or VFS.Include("LuaUI/Widgets/bar_framework/open_way.lua").New({ EI = EI, Need = Need, allyID = allyID })

@@ -213,6 +213,7 @@ local function Along(t, u, px, pz)
     if p then return p.x, p.z end
     return px, pz
 end
+local Cover
 local function Company(frame)
     if C.EYES then
         local E, k = C.EYES, 0
@@ -233,6 +234,7 @@ local function Company(frame)
     if C.FIGS then
         local all = {}
         for _, name in ipairs(C.FIGHTERS) do for _, u in ipairs(Finished(name)) do all[#all + 1] = u end end
+        if C.FIGS.COVER and Cover(frame, all) then return end
         local mx, mz = M.At()
         local nF, near = 0, 0
         for i, u in ipairs(all) do
@@ -251,6 +253,54 @@ local function Company(frame)
         end
         if frame - (S.figLogF or -1e9) >= 450 then S.figLogF = frame; Log(frame, "%s: %d of %d fighters with it, %d within 1500 of the bombers", S.st, nF, #all, near) end
     end
+end
+
+-- FIGS.COVER (user 2026-12-24: "Figs move faster than bombers so if you send them on the same path they will go ahead ... You want to move the figs on top of or around the bombers"; fr1: 1-3 of 17 fighters
+-- near the bombers until the line, 12 of 30 bombers lost there): each fighter flies on a bomber of its own, LEAD_S seconds ahead of where that one is, SIDE beside it.  Enemy aircraft in sight within MEET of
+-- the bombers: as many fighters as MEET_K x those, the nearest first, go at them; next second they are back.
+function Cover(frame, all)
+    local F, bs, fs = C.FIGS, {}, {}
+    for u, m in pairs(men) do
+        if m.fly then local x, _, z = spPos(u); if x then local vx, _, vz = Spring.GetUnitVelocity(u); bs[#bs + 1] = { u = u, x = x, z = z, vx = (vx or 0) * 30, vz = (vz or 0) * 30 } end end
+    end
+    if #bs == 0 then return false end
+    table.sort(bs, function(p, q) return p.u < q.u end)
+    for i, u in ipairs(all) do
+        local r = D.ARMY.Reserved(u)
+        if (figs[u] or i > (F.KEEP or 0)) and (r == nil or r == "BOMB_FIGS") then
+            local x, _, z = spPos(u)
+            if x then figs[u] = figs[u] or 1; fs[#fs + 1] = { u = u, x = x, z = z } end
+        end
+    end
+    local cx, cz = 0, 0
+    for _, b in ipairs(bs) do cx, cz = cx + b.x / #bs, cz + b.z / #bs end
+    local foes = {}
+    for _, e in ipairs(Spring.GetUnitsInCylinder(cx, cz, F.MEET or 1200, Spring.ENEMY_UNITS or -4) or {}) do
+        local ud = UnitDefs[Spring.GetUnitDefID(e) or -1]
+        if ud and ud.canFly and #(ud.weapons or {}) > 0 then local x, _, z = spPos(e); if x then foes[#foes + 1] = { x = x, z = z } end end
+    end
+    local busy, want = {}, math.min(#fs, math.ceil(#foes * (F.MEET_K or 1.5)))
+    for k = 1, want do
+        local e, best, bd = foes[(k - 1) % #foes + 1], nil, nil
+        for _, f in ipairs(fs) do if not busy[f.u] then local d = (f.x - e.x) ^ 2 + (f.z - e.z) ^ 2; if not bd or d < bd then best, bd = f, d end end end
+        busy[best.u] = true
+        Send(best.u, "BOMB_FIGS", 16, e.x, e.z, frame)
+    end
+    local k, near = 0, 0
+    for _, f in ipairs(fs) do
+        local b = bs[k % #bs + 1]
+        if not busy[f.u] then
+            local a = k * 2.4                                                    -- (the second round of fighters stands on another side of the same bomber)
+            Send(f.u, "BOMB_FIGS", 10, b.x + b.vx * (F.LEAD_S or 1.5) + math.cos(a) * (F.SIDE or 120), b.z + b.vz * (F.LEAD_S or 1.5) + math.sin(a) * (F.SIDE or 120), frame)
+        end
+        k = k + 1
+    end
+    if frame - (S.figLogF or -1e9) >= 300 then
+        S.figLogF = frame
+        for _, b in ipairs(bs) do for _, f in ipairs(fs) do if (f.x - b.x) ^ 2 + (f.z - b.z) ^ 2 < 600 * 600 then near = near + 1; break end end end
+        Log(frame, "%s: %d of %d bombers have a fighter within 600, %d fighters with them, %d enemy aircraft in sight near", S.st, near, #bs, #fs, #foes)
+    end
+    return true
 end
 
 function M.Step(frame)
@@ -367,7 +417,7 @@ function M.Step(frame)
             S.st, S.t0 = "pass", frame
             for _, u in ipairs(list) do local m = men[u]; if OPP then OPP:Forget(u) end; if m.tx then BM:Go(u, m.tx, m.tz, { hx = S.hx, hz = S.hz }); m.k = 1; if NX then NX:Claim(m.tx, m.tz, frame) end end end
             if nl == 0 then Log(frame, "wave %d: all %d lost on the way to its line", S.waves, S.n0) end
-            Log(frame, "off: %d of %d in line after %.0f s", there, nl, (frame - (S.launchF or frame)) / 30)
+            Log(frame, "off: %d of %d in line (%d set out) after %.0f s", there, nl, S.n0 or 0, (frame - (S.launchF or frame)) / 30)
         end
     elseif S.st == "pass" then
         local busy = false

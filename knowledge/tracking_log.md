@@ -1339,3 +1339,27 @@ Keep it light: a measure that does not separate before from after on real runs i
   one enemy in sight stopped the whole group.
 - **Measure:** the group's seconds by mode from its `[EP] body` rows, and army value of ours within 450 of their buildings against the army ratio, minute by minute (scripts over `[SNAP]`).  **Before:** ow1n 10:00-14:00:
   19 of 240 s raiding; 0.1k of 21.3k in range at 10:00.  **After:** see questions.md #208.
+### #116 The army that was not counted (2026-12-24)
+- **Problem (user):** "It pull back army units when the enemy had zero army units"; rez bots stayed at home.  **Root cause:** the Gator group is not click_army's, so `mb.armyGround` read 0: the share machine sat in `attack` /
+  `prepare` (80% army), area defence called everything home, rez bots saw no front.
+- **Measure:** `[INC]` rows (what heads our way v our ground army), `[PULL]` (unit-seconds toward home with nothing known near), seconds per share node.  **Before -> after:** metal made by 10:00 against Blitz 70.8k -> 84.4k.
+
+### #117 A game known before it was seen: the enemy's start point (2026-12-24)
+- **Problem (user):** "It seems to send the scouts to where the enemy spawned even when it should not know that".  **Root cause:** `map_model` read `GetTeamStartPosition` of the enemy; harness games give the exact point.
+- **Measure:** `[MM] ... foe x,z (start_box | start_pos | sighted)`: `start_pos` must never show in a game.  **Before -> after:** start_pos -> start_box, sighted at 3:06.
+
+### #118 Winning fights walked out of (2026-12-24)
+- **Problem (user):** "it just needs to kill the enemy, with it".  **Root cause:** a dive was given up under 1.8 to one, a fight is taken at 1.2.
+- **Measure:** the odds in `[EP] body's dive is over: ours A, B known` rows.  **Before:** 29 of 45 ends at 1.5-1.8 to one.  **After:** see questions.md #214.
+
+### #119 Small air paid in energy (2026-12-24)
+- **Problem:** three losses on points with income half of the wins'.  **Root cause:** the second air lab had no limit but its metal (questions.md #229).
+- **Measure:** tracker `stall_e` + `energy_inc_avg` at 10:00, and energy per unit type from the [STATS] rows (`energy` in unit_catalog.json).  **Before:** stall_e 0.53-1.00, 2.9-3.8k e/s.  **After:** see questions.md #229.
+
+### #120 The pile at the back (2026-12-24)
+- **Problem (user):** "units pilling up at the back that can't do much".  **Root cause:** every unit was sent to its range from one target (early_pair FightStep).
+- **Measure:** tracker `fire_duty` / `shoot_frac`; arena controls `pile` / `line` (combat_arena/skirm.lua).  **Before -> after (arena, 30 units):** 0.45-0.72 -> 0.58-0.84; real games see questions.md #228.  Real games 8:00-10:00: 0.33-0.49 -> 0.51-0.72 (4 games).
+
+### #121 The builder pause without an end (2026-12-24)
+- **Problem:** 200-300 m/s at 10:00 in the games where the enemy looked stronger, 430-470 in the others.  **Root cause:** match_first PauseCons held the line at 6 builders as long as we were outmatched (ln2: 2.5 minutes).
+- **Measure:** `[LN] 8:00 status: cons N` (and `[MF] ... the pause for new cons is used up`).  **Before -> after:** 6 / 11 -> 22 (Blitz, ln2 / air2 -> ln3), 12 -> 14 (NEEDS).

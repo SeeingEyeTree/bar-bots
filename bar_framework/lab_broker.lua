@@ -60,11 +60,41 @@ local LB = {}
 -- UNIT_BAN (nil = off; user 2026-12-23: "Don't make pounders just turn that off for now"): { unitname = true, ... } -- never ordered, whoever asks.
 LB.CFG = { ORDER_GRACE = 120, PENDING_TIMEOUT = 600, LOG_EVERY = 3600, PENDING_FIRST = false, UNIT_ALLOW = nil, UNIT_BAN = nil }
 
+-- AIR_BUDGET (nil = off; 2026-12-24, games air1 / air1n / air2, all behind: the second air lab made a Shuriken or a fighter every 4 s from 5:42 at ~1,300 energy each, a quarter of
+-- the energy income, and the winds and air cons fell to half): { UNITS = { name = true }, FRAC, CAP, FREE } -- these units together may use FRAC of the energy income; what is
+-- not used is saved up to CAP energy (a burst when a raid comes); no limit while the energy bank is over FREE of its storage.  [LabCtrl] air budget rows once a minute.
+local function AirBudget(lb)
+    local A = lb.cfg.AIR_BUDGET
+    local frame = Spring.GetGameFrame()
+    local s = lb.airB
+    if not s then s = { f = frame, left = A.CAP or 8000, spent = 0, no = 0, logF = frame }; lb.airB = s end
+    if frame > s.f then
+        local e, es, _, inc = Spring.GetTeamResources(Spring.GetMyTeamID(), "energy")
+        s.left = math.min(A.CAP or 8000, s.left + (A.FRAC or 0.15) * (inc or 0) * (frame - s.f) / 30)
+        s.free = (e or 0) >= (A.FREE or 0.7) * math.max(1, es or 1)
+        s.f = frame
+        if frame - s.logF >= 1800 then
+            lb.echo(string.format("[LabCtrl] %s air budget: %.0f energy left, %.0f used and %d orders refused in the last minute", lb.clock(frame), s.left, s.spent, s.no))
+            s.logF, s.spent, s.no = frame, 0, 0
+        end
+    end
+    return s
+end
+local function AirCost(lb, defID)
+    local A = lb.cfg.AIR_BUDGET
+    local d = A and defID and UnitDefs and UnitDefs[defID]
+    return d and A.UNITS[d.name] and (d.energyCost or 0) or nil
+end
+
 local allowMemo = {}
 -- true when lb's UNIT_ALLOW lets defID through
 local function Allowed(lb, defID)
     local ban = lb.cfg.UNIT_BAN
     if ban and defID and UnitDefs and UnitDefs[defID] and ban[UnitDefs[defID].name] then return false end
+    if lb.cfg.AIR_BUDGET and AirCost(lb, defID) then
+        local s = AirBudget(lb)
+        if s.left <= 0 and not s.free then s.no = s.no + 1; return false end
+    end
     local allow = lb.cfg.UNIT_ALLOW
     if not allow or not defID then return true end
     local m = allowMemo[defID]
@@ -205,6 +235,8 @@ end
 
 -- Give a lab one unit.  how = "tail" or "ahead".  Used by wants (through Service) and by outside systems (LB.Order).
 local function Give(lb, defID, lab, how, frame)
+    local ac = lb.cfg.AIR_BUDGET and AirCost(lb, defID)
+    if ac then local s = AirBudget(lb); s.left, s.spent = s.left - ac, s.spent + ac end
     if how == "ahead" then lb.insert(lab.id, defID) else lb.order(lab.id, defID) end
 end
 

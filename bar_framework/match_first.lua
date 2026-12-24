@@ -17,7 +17,7 @@
 --     metal of slow units + ground towers known (at least K of their army + towers) = PAUSE_S without army orders and with CONS more cons.  Ends at once when a threat is not covered.  Until the T2 lab.
 -- [MF] rows.
 local M = {}
-M.DEFAULTS = { UNIT = "corgator", BIG = "corraid", BIG_INC = 180, LABS = { "corvp", "coravp" }, MIN = 400, ON = 1.1, OFF = 1.2, SPENT = 5000, FROM = 4 * 60 * 30, UNTIL = 10 * 60 * 30,
+M.DEFAULTS = { UNIT = "corgator", BIG = "corraid", BIG_INC = 180, LABS = { "corvp", "coravp" }, MIN = 400, ON = 1.1, OFF = 1.2, PAUSE_S = nil, SPENT = 5000, FROM = 4 * 60 * 30, UNTIL = 10 * 60 * 30,
                AHEAD = 2, CONS = 6, MIN_COST = 60, LOG_S = 30, MIX = false, SLOW = false }
 local BPR = VFS.Include("LuaUI/Widgets/bar_framework/build_priority.lua")
 local S = { alive = {}, spent = 0, built = {}, made = 0, high = {}, nanos = {}, on = false, logF = -1e9 }
@@ -43,7 +43,19 @@ function M.Finished(CFG, unitID, defID)
     if c then S.alive[unitID] = c; S.spent = S.spent + c end
 end
 
-function M.PauseCons(nCons) return S.on and S.C ~= nil and (nCons or 0) >= S.C.CONS end
+-- PAUSE_S (nil = as long as it lasts; 2026-12-24, games air2, ln2, ln2n: outmatched on and off from 5:40 to 8:15, the line stood at 6 builders the whole time and had 200-300 m/s at 10:00;
+-- es1n and sw1, never paused, 20 builders at 8:00 and 430-470; user: "you can cut eco for at most a minute"): the pauses of one game together last at most this many seconds
+function M.PauseCons(nCons)
+    if not (S.on and S.C ~= nil and (nCons or 0) >= S.C.CONS) then return false end
+    local P = S.C.PAUSE_S
+    if not P then return true end
+    if (S.paused or 0) >= P * 30 then return false end
+    local f = Spring.GetGameFrame()
+    S.paused = (S.paused or 0) + math.min(90, math.max(0, f - (S.pauseF or f)))
+    S.pauseF = f
+    if S.paused >= P * 30 then Log(f, "the pause for new cons is used up (%d s): cons go on, outmatched or not", P) end
+    return true
+end
 
 -- MIX: what the T1 labs make now.  Returns whether the nanos help
 local function MixTick(C, frame, D, LO)

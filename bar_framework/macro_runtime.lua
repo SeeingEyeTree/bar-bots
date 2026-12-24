@@ -209,6 +209,7 @@ M.DEFAULTS = {
     -- CON_HOLD_INC = { from, inc, step, bank } (2026-12-22, user: "you only really need 3 cons for a bit"): con #n (n >= from) waits for a metal income of
     -- inc + step x (n - from), or for `bank` metal banked.  false = off
     CON_HOLD_INC        = false,
+    FRONT_T2            = false,    -- { INC, PER, MAX, UNIT }: the T2 radar and T2 guns at the forward crew's post (defense_crew.lua)
     T2_RADAR            = false,    -- income from which defense_crew keeps one T2 radar in front of home (needs a T2 con)
     AIR_DENY            = false,    -- { LOST, WINDOW_S, MIN, K, MAX, MAX_S, REST_S } (2026-12-23, air_deny.lua): air cons shot down in a row -> fighters first, no new air con
     LINE_CON_ANY        = false,    -- 2026-12-23 (game n6, lost: 5 band builders from 6:00 to 9:30 with 2-5k banked; con #8 was ordered at 6:20 into a lab that was eaten at 6:26, #9
@@ -2775,6 +2776,7 @@ function widget:GameFrame(frame)
         TS.AD.Update(frame, myTeamID, WG and WG.MetalBot)
     end
     if DC and CFG.T2_RADAR then DC.RADAR2 = CFG.T2_RADAR end
+    if DC and CFG.FRONT_T2 then DC.FRONT_T2 = CFG.FRONT_T2 end
     if DC and CFG.NUKE and frame % 60 == 0 then
         -- open once the picture (VIEW of their base seen in 3 min, no anti-nuke known) has held CLEAR_S; shut again when an anti-nuke is seen
         local N, mb = CFG.NUKE, WG and WG.MetalBot

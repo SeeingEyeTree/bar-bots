@@ -265,6 +265,7 @@ function M.Install(X)
         local em = mb and mb.enemyModel
         if p.ECO then                                                    -- the T2 areas' missing cons and nanos (eco_ferry.lua); not while the army is well behind
             local short, idle, cons, elig, work = X.EcoNeed(T, frame)
+            short, idle, cons, elig, work = short or 0, idle or 0, cons or 0, elig or 0, work or 0      -- (nothing to count yet: sim sh1 seed 3, 9:43)
             local fly = math.min(short, idle)
             local rich = (res and res.metal or 0) > 8 * inc
             local want, move = X.EcoTransportsWanted(T, frame, rich and math.max(0, (S.nn or 0) - C.MIN_NANOS) or 0)

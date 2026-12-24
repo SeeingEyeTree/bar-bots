@@ -1429,3 +1429,97 @@ Goal in the user's words: "I want to try and get a lead with just good shuriken 
   - Now `split_off.lua` (gator_group `SPLIT`): size by the place's guard, 35% of the units out (70% while the group must hold off), other angles count more; `regroup` only from a fight in sight it would lose.
   - First try (dl1 to 8:17): two teams, none got there: every enemy unit within 1,600 counted as a guard, and the way led through the front.  Now moving ones count less, those at the big group not at all, and ways go round.
   - Expected: 3+ teams out at once by 8:00, their eco lost by 10:00 above 5k (fr1 2.8k), metal lost by teams under what they kill.
+  - **Result (dl1 Blitz, so1n NEEDS; 20:00, one game each): both lost on score, the splitting did next to nothing.**  dl1: 85 units sent, 0 buildings killed, 3 lost.  so1n: 104 sent, 2 buildings (100 metal), 11 lost (1,780 metal), no
+    team before 8:01.  Scouts (#212): base found at 3:06, blind -- as fast as with the point given.
+  - Why: (a) the home guard takes any unit that is not in the big group, so 9 of the first 23 teams were taken apart within seconds; (b) they left from home, 4,000-6,000 away, through the front; (c) a team that met more than it
+    can take gave the place up for good, wherever it met it.  Now: teams are not the guard's, nobody further off than the big group is sent, and what is met on the way is gone round (3 tries).  Games: so2, so2n.
+- **#214 (own, from user 2026-12-24 "it just needs to kill the enemy, with it", `experiment`): dives end while we are winning.**  45 dive ends in six games (fr1, fr1n, dv1, dv1n, dv2n, so1n): 29 at 1.5-1.8 to one in our favour
+  (fr1n 12:11: 566 of ours against 323 known, at their base; 14:42: 618 against 484).  A dive needs 3 to one to start and was given up under 1.8, while a plain fight is taken at 1.2.  So the lead walked in, met the first real
+  defence and walked out, over and over (fr1n: 13 times).
+  - Principle: the odds asked for to START a commitment and to STAY in it are two numbers.  Leaving costs the walk, the shots taken on the way out and the pressure; it has to be worse than that to stay.
+  - Now `DIVE.STAY` 0.4 (1.2 to one) for a dive under way.  Expected: fewer ends (13 -> under 6), their eco lost 10:00-14:00 up; risk: a lost army when the known enemy is well under what is there.
+- **#213 second try (so2n, NEEDS): lost, commander killed at ~15:35; ground army 22.5k v 60k at 15:00.**  Teams now stay together (82 sent, 5 buildings worth 243 killed, 24 units worth 4,720 lost): still not worth it.  Every place known is
+  refused or is the big group's own aim; before 8:00 one team only.
+- **#215 (user 2026-12-24, fr1, `experiment`): fighters fly ahead of the bombers.**  "You want to move the figs on top of or around the bombers so they are protected ... it just lost bombers enroute for no reason."  fr1 12:24-12:54: 1-3 of 14-17
+  fighters within 1,500 of the bombers; 30 set out, 18 left at the line.  Every fighter had the bombers' way and its own speed.  Now `FIGS.COVER`: each fighter on a bomber of its own, off only at enemy aircraft in sight near.
+  Expected: over 80% of the bombers with a fighter within 600 while they form, under 4 of 30 lost before the line.
+- **#216 (user, same message, `queued`): build power: move an idle nano by transport before building a new one.**  "It seemed to over build or not use its bp well ... You still need to add lots of bp to keep up with the eco scaling."  fr1's flags: nanos idle over 25% in
+  10 minutes from 6:00.
+- **#217 (user, same message, `queued`): too many T3 labs early (three kinds at once), and the first one far back.**  One at first, close to the front.
+- **#218 (user, same message, `queued`): keep more T1 air labs (Shurikens against raids) or T2 air labs ready (Wasps).**  "It let raids get close to the base when there was really no reason it should have."
+- **#219 (own, `open`, for the user): behind on the ground from 10:00 to 14:00 and still buying eco.**  Share of metal spent on ground army 10:00-14:00, us v them: lost so1n 40 / 44% v 59 / 61%, so2n 28 / 23% v 51 / 50%, dl1 28 / 23% v 45 / 43%; won fr1
+  24 / 27% v 42 / 64% (twice their metal), fr1n 31 / 32% v 33 / 31%.  The share machine asked for 0.80 from 8:56 on (so2n); `ECO_CUT` (user 2026-12-23: cut eco for a minute at most) holds it at 0.45 after 60 s, whatever the armies are.
+- **#220 (own, `queued`, belongs with #216 / #218): labs wanted, not standing.**  so2n 8:54-10:14: lab frames (corvp, corap) placed and gone again unshot about every 10 s, 14 in the two minutes from 8:00; the wanted ones waited 90-150 s with "builders 0".  At 9:15: 6 T1 air labs
+  planned, 1 working.  Seen in won games too (fr1n 25 from 10:00 to 14:00, fr1 9), so it is waste, not shown to be why a game is lost.  Who places them: not found yet.
+- **#221 (user 2026-12-24, so2n 5:46, `experiment`): the Shurikens beside two Pounders do nothing.**  "They could be stuning enemy units and letting us kill them for free ... they should not be going home."  Before 10:00 in eight games: 33 strikes,
+  5 that stunned anything, 12 turned back for "AA".  The one at 5:46: a Thistle 1,100 from the Pounder (it shoots ~760); the rule was any AA known within 1,200, moving ones up to 3 minutes old.  Also 4 wanted for a Pounder that takes 3, a
+  line formed first (up to 9 s), and home from the raid for the same Thistle.
+  - Principle: a threat is a circle of its own size, now -- not one number for all, and not a memory.
+  - Now `STRIKE.AA_NEAR` (off by default).  Expected: hits before 10:00 per game 0.6 -> 3+, few "home (AA)".  Risk: Shurikens lost to Lashers.
+- **#222 (user, same message, `experiment`): labs too fast.**  Three vehicle labs by 6:13 at 110 m/s, two bot labs for three rez bots: t2_direct and the spine each order their own.  Now the spine asks whether t2_direct has one; t2_direct's
+  second vehicle lab at 160 m/s (was 90).  Sim: 2 vehicle labs until 6:40-8:10, one bot lab.
+- **#223 (user 2026-12-24, `experiment`): forward cons skip radar when our units see ahead.**  so2n: 5 radars in 2,100 elmos, 15 s each, each sees 2,100.  Now `FORWARD_CREW.EYES` and RADAR_STEP 1,200.  Sim at 8:00: 5,850 from their base (was ~6,600).
+- **#213 result (so2, Blitz: won on score, 107k v 50k army at 19:00): small teams off (`TEAMS = 0`).**  125 units sent, 2 buildings (460 metal), 29 units (6,355 metal) lost.  Over dl1, so1n, so2n, so2: 396 sent, 9 buildings worth ~800, 67 lost.
+  Not the user's idea that fails but the way there: each place known and unguarded lies behind their front, and a team is seen and caught on the way.  Next try: from the big group itself once it stands in their half, 1-2 units, short ways only.
+- **#221 before the change, so2 too:** 2 strikes before 10:00, 0 hits; "too few" 186 times.  Scorecard: `/tmp/shur.py`.
+- **#224 (user 2026-12-24, `experiment`): Shurikens stun, the ground units are slow to follow.**  "The ground units can't be kiting back when the air ones are going in ... Ground and air units need to be on the same page."  In the code: the Gator group's own sum
+  (`gator_group`, need of the body) counted a stunned tank in full, so it stepped back from tanks that could not shoot; and nothing told it a strike was coming.  Overkill: each awake target got its shots (2 for a light tank, 3 Pounder, 4 Brute) + 1 spare.
+  - Principle: a stun is a window; the killers have to be moving before it opens (a Gator needs 2-3 s for what a Shuriken flies in 1).
+  - Now `WG.StunStrike` + `JOIN_STRIKE`: from 3 s before arrival the group goes at those enemies, a target per 5 units, keep-away circle down to the gun's own range; `SPARE = 0`.
+  - Expected: enemies dead within 8 s of a stun up (`/tmp/shur.py` "killed"), `[EP] ground JOINS strike` rows for most strikes.  Risk: walking in when the stun fails.
+
+### #225 More air early: a second air lab, a stream of Shurikens, fighters 1 per 5 (user 2026-12-24, on so2n/sw1) -- testing
+User: "still a little bit too hesitent ... second air lab earlier ... not enough air lab time to make shuriken air cons and figs ... constant stream of shuirken after the constant stream of gators ... 1 fig for every 5".
+- Found: the air lab uses 13-36% of the build power in its reach (sw2, sw2n, 5:30-10:00). A Shuriken is built in 1-2 s; the rest is the gap between units. More nanos on one lab do nothing, a second lab does.
+- Found: strikes went in and home after 0.0 s (sw2 6:18, 8:18): inside, every awake tank counted against them, also those that cannot shoot up. One standing AA gun stopped a strike whatever their number.
+- sw2n: 16 Shurikens lost, 8 of them to enemy fighters, 6 to Lashers; ours had no fighter before 6:45.
+- Changed: T2_DIRECT corap at 80 m/s (FREE, KEEP; T1 air labs are not eaten any more), STUN_FLOOR from 4:45 (1 per 9 m/s, 30 at most), ESC_PER 0.2, fighters from 120 metal of enemy air on, AA_NEAR FIX_W / ENOUGH.
+- eco_sim: the lab stands at 5:04-5:10 (real games before: 7:13-10:52). Cost: 5-10% less metal spent 7:00-10:00 (ar1 v sh3, 3 seeds).
+- Expected in real games: more strikes and hits before 10:00 (was 3-7 strikes, 2-3 hits), fighters out by 6:00, fewer Shurikens lost to fighters.
+
+### #226 The forward builders: high priority and a plan (user 2026-12-24) -- testing
+User: "give the cons that walk forward high prio so they can actually build things ... thistles if we need more aa ... creep twin guards ... nanos on the front ... Taking control of the middle of the map ... t2 con ... closer radar and start adding in t2 defences".
+- Found (sw2): 16 light towers begun, 7 left at 0-1%. No metal reached them, and two timers disagreed: begun if an enemy was seen in the last 10 s, left if none in the last 3 s.
+- Found: the crew was ordered from the lab without nanos: 38 s a con.
+- Changed: forward_crew PLAN (high priority for cons, their lab and the front nanos; first post at the middle; Twin Guard, nano, Thistles by enemy air, second Twin Guard, teeth; then ~550 further), defense_crew FRONT_T2 (T2 radar + Vipers at the post).
+- Expected: the post at the middle by ~8:30 with 2 guns and a nano, still standing at 12:00.
+
+### #227 Banishers never defend raids (user 2026-12-24) -- testing
+User: "Don't use banishers to defend raids you want to on the frount lines as soon as possible, they are also not very good at it. The bot should be making enough brutes and gators that it can defend raids with them."
+- Found: skirmish.lua sent at least 2 Banishers (HOME_MIN) to every group of 500+ metal on our half. es1n: some at home in 19 of 20 status rows, 2 of 4 at 11:32; so2n: 12 of 13; sw1 0 of 18.
+- Why it is wrong: slow (they chase a raid that has left), 1,000 damage every 7.5 s at small fast tanks (overkill and misses), and the front gets its first group of 6 minutes later.
+- The Gator / Brute group's guard (early_pair) already answers raids by need, with Brutes once the Gators are gone (50-110 Brutes, 0-2 Gators alive from 12:00).
+- Changed: SKIRMISH HOME_N = 0.  Expected: 0 "to the army" in the [SKR] rows and our eco losses no higher than before.
+
+#### #225, #226 first real game (air1, Blitz, 14:00): lost on score, 34.6k v 29.8k ground but 570 v 868 m/s
+- The forward post worked: 6 Twin Guards, a nano, 2 Thistles near the middle from ~7:00, crew alive until 12:08.
+- The air did not pay: 7 strikes, 1 hit by 10:00, and income 273 at 10:00 (sw1 470, es1n 429, sw2 276), energy income at 6:00 991 (sw1 1,387).
+- Why no strikes 7:35-10:50: a raid "of 2 units needs 30-48" (every armed unit within 1,000 seen in 45 s, a T1 gun = 4), so all 15 waited at home and strikes stood still.  4 of 7 strikes went home for a commander within 900 (its laser reaches ~300).
+- Changed: RAID_CAP 8 + AA for a raid, COM_R 450, ENOUGH 4; the second air lab at 100 m/s instead of 80, STUN_FLOOR 1 per 14 m/s.  Next: air2 / air2n (also #227).
+- Principle: an answer sized by everything near the target is never big enough; size it by what must be stunned plus what can shoot back.
+
+### #228 Big groups need a line, not a concave (user 2026-12-24) -- testing
+User: "The concave logic you are using to get flaking damge works really well in the early game but does not scale well to when you have 25+ units. It breaks combat width princples ... fight in a line where everyone can shoot then have units pilling up at the back that can't do much."
+- Measured (tracker fire_duty: share of units WITH an enemy in range that are firing; the ones at the back with none are not even in it): sw1 5:00 0.86, 7:00 0.49, 9:00 0.46, 10:00 0.33; es1n 0.92, 0.74, 0.41, 0.49.
+- Code: early_pair FightStep sends every lead unit to 0.85 x its range from ONE target, on its own bearing.  Few units come from different bearings and stand round it; thirty from one side share a bearing and so a spot, and all shoot one unit.
+- Changed: bar_framework/battle_line.lua from 16 lead units and 3 visible enemies on: columns along their front and round its ends, 1-3 rows all in range, each at its nearest enemy.  Below that the concave as before.
+- Expected: arena, 30 v 30: active share up, less lost; 8 units: no gain.  Real games: fire_duty over 0.6 at 8:00-10:00.
+- Concept: combat width (concepts.md): the shape that fits changes with the number: round it while everyone fits round it, along the front after.
+- **Arena (line_2026-12-24/t1, 3 fights a side):** 30 units, pile -> line: Gators v Blitz duty 0.45 -> 0.66 and lost 2404 -> 2105; Gators v Brutes 0.58 -> 0.78, their loss 1002 -> 2813; Brutes v Brutes 0.72 -> 0.84, 0 of 3 won -> 3 of 3;
+  Brutes v Blitz 0.53 -> 0.58, lost 1630 -> 1815 (the one that got no better).  8 units: no harm either.  On in VECH from 16 units.
+
+### #229 The air lab that ate the economy (2026-12-24, air1 / air1n / air2) -- testing
+- All three games with the early second air lab were behind on income: 274 / 377 / 203 m/s at 10:00 against 429 (es1n) and 470 (sw1).  Energy stalled 53-100% of 9:30-10:00, energy income 2.9-3.8k against 5.4-5.7k.
+- What happened: the first air lab is kept for air cons (6:00-8:40 it makes nothing else); the second has no such duty, so every want of small air ends there: air2 one unit every ~4 s from 5:42.  A Shuriken is 58 metal but 1,300 energy: 27% of
+  the energy income at 6:00-8:00 (sw1 14%).  Winds 8:00-10:00 27-57 v 111-115, air cons by 10:00 17-20 v 27-33 (air1 had 32).
+- Principle: a unit's price is the resource you are short of.  By metal Shurikens are nearly free, by energy they are the dearest thing we make before fusions.
+- Changed: lab_broker AIR_BUDGET (small air may use 15% of energy income, 9k saved up for a burst, no limit with the bank over 70%).
+- Expected: stall under 0.3 at 10:00, income 400+, 25+ air cons.
+- **ln2 (Blitz, 14:00: draw, ground 32.1k v 29.3k, 593 v 840 m/s) and ln2n (NEEDS: won, 41.9k v 16.0k, 693 v 321).**  #228 line: fire_duty 8:00-10:00 0.72 (ln2n), 0.54-0.65 (ln2) against 0.33-0.49 before.  #229 budget: no energy stall in ln2, 0.47-0.87
+  at 9:00-10:00 in ln2n; income at 10:00 still 260-299.  32 Shurikens lost in ln2n.
+- **The second cause, bigger than the air lab:** match_first PauseCons held the line at 6 builders for as long as we were outmatched: ln2 5:46-8:15, air2 6:08-7:25, ln2n 6:46-7:52; never in es1n / sw1 (20 builders at 8:00).  Those cons come from the
+  AIR lab, which makes no ground unit: the pause gave the army nothing but their metal.  Changed: PAUSE_S = 45 for the whole game.  Expected (ln3, ln3n): 15+ builders at 8:00, 400+ at 10:00.
+- Principle: a brake on growth needs an end of its own; one that waits for the enemy to stop being strong lasts as long as the enemy likes.
+- **ln3 (Blitz: won, 44.0k v 18.0k, 797 v 703 m/s; 22 builders at 8:00, 390 at 10:00) and ln3n (NEEDS: draw, 27.6k v 31.8k, 671 v 610; 14 builders at 8:00, 270 at 10:00).**  Against Blitz as expected.  Against NEEDS the builders came back
+  and the income did not: nanos 16-17 at 8:00-9:00 (es1n 32-42), 23 Shurikens and 6 scouts by 8:00 (es1n 9 Shurikens).  So builders were one cause, not the only one.
+- Over the four line games: 2 won, 2 drawn; fire_duty 8:00-10:00 0.51-0.72 (before 0.33-0.49).

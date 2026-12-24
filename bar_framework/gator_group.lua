@@ -47,8 +47,10 @@ M.DEFAULTS = { LINK = 450, COM_R = 750, EDGE_IN = 450, SCOUT_K = 3, START = 1.2,
 --   FREE { R, K, BACK }   (user 2026-12-24: "It pull back army units when the enemy had zero army units"): a group further on than the body does not drive back to it while what is known round it,
 --              x K, is no more than it is worth: it kills what stands nearest within R, else waits there for the body, which comes on.  BACK: this much nearer to home counts as "behind"
 M.FREE = { R = 3000, K = 1.5, BACK = 300 }
-M.DIVE = { MIN = 150, K = 3, OFF = 0.6, PASS = 6, CELL = 500, DEF_R = 900, COM = 250, COM_V = 15000, COM_S = 30, NANO_W = 3, LAB_W = 1.5, STICKY = 1.6, REACH = 700, HIT_R = 900,
+M.DIVE = { MIN = 150, K = 3, OFF = 0.6, STAY = 0.4, PASS = 6, CELL = 500, DEF_R = 900, COM = 250, COM_V = 15000, COM_S = 30, NANO_W = 3, LAB_W = 1.5, STICKY = 1.6, REACH = 700, HIT_R = 900,
            NEAR = 3000, LEAD = 2,            -- without LEAD x their army (what the enemy model makes of it, or what is known, the larger) only a place this near (dv2n: seven dives, all at the far side of their base)
+           -- STAY: a dive under way goes on (K x this = 1.2 to one, what a fight starts at) while the body or the place it is going to is no worse; another place needs K x OFF.
+           -- 45 dive ends in six games (2026-12-24): 29 of them at 1.5-1.8 to one, i.e. out of fights we were winning.
            COME_R = 3500, COME_S = 90 }      -- COME_R: their moving units this near the place count too, less the further off (they come to meet us); COME_S: seen this lately
 
 -- X: early_pair's own helpers { C, EI, MM, Dist, Need, HpFrac, Weigh, FightStep, Move, SetTarget, SafeRing, Spread, TargetWeight, Ring, Log, squads, squadOf, guards }
@@ -191,7 +193,7 @@ function M.New(X, cfg)
         local D, way = G.DIVE, X.Way()
         if not way or ours < D.MIN * (P.dive and D.OFF or 1) then return end
         local k = D.K * (P.dive and D.OFF or 1)
-        if Known(frame, body.x, body.z, D.DEF_R) * k > ours then return end
+        if Known(frame, body.x, body.z, D.DEF_R) * (P.dive and D.K * D.STAY or k) > ours then return end
         if not dfld or frame - dfld.f >= 60 or Dist(dfld.x, dfld.z, body.x, body.z) > 500 then dfld = way.Field(frame, body.x, body.z, ours, true) end
         local cells = {}
         for _, rec in ipairs(EI.EcoRecords()) do
@@ -220,7 +222,7 @@ function M.New(X, cfg)
             local cost = dfld.Cost(q.x, q.z)
             if cost and (lead or cost <= D.NEAR) then
                 local def = Known(frame, q.x, q.z, D.DEF_R) + Come(movers, q.x, q.z)
-                if def * k <= ours then
+                if def * (P.dive and P.dive.key == q.key and D.K * D.STAY or k) <= ours then
                     local s = q.v / (cost + 1500) / (1 + G.DEF_K * def / ours) * (P.dive and P.dive.key == q.key and D.STICKY or 1)
                     if not bs or s > bs then best, bs, q.def = q, s, def end
                 end
@@ -402,6 +404,50 @@ function M.New(X, cfg)
     end
 
     function P.Main() local b = P.body; if b and b.n >= 5 then return { x = b.x, z = b.z, tx = target and target.x or b.x, tz = target and target.z or b.z } end end
+    -- JOIN_STRIKE: at the enemies our Shurikens are on; true when it goes
+    local joined = { n = 0, no = 0, logF = 0, ids = {} }
+    local function WithStrike(frame, c, need, ours)
+        local J, l = C.JOIN_STRIKE, WG and WG.StunStrike
+        if not (J and l) then return false end
+        local s, sd
+        for _, p in ipairs(l) do
+            local d = Dist(c.x, c.z, p.x, p.z)
+            if frame - p.f <= 15 and p.eta <= J.ETA and d <= J.R and (not sd or d < sd) then s, sd = p, d end
+        end
+        if not s then return false end
+        if ours < need * J.K then joined.no = joined.no + 1; return false end
+        local ts = {}
+        for id in pairs(s.ids) do
+            local x, _, z = Spring.GetUnitPosition(id)
+            if x and not Spring.GetUnitIsDead(id) then ts[#ts + 1] = { uid = id, x = x, z = z, st = X.Stunned(id), d = Dist(x, z, c.x, c.z) } end
+        end
+        if #ts == 0 then return false end
+        table.sort(ts, function(p, q) if p.st ~= q.st then return p.st end if p.d ~= q.d then return p.d < q.d end return p.uid < q.uid end)
+        local down = 0
+        for _, t in ipairs(ts) do if t.st then down = down + 1 end end
+        local n = math.max(1, math.min(down > 0 and down or #ts, math.ceil(#c.list / J.PER)))
+        local cap = math.ceil(#c.list / n)
+        for i = 1, n do ts[i].list = {} end
+        for _, u in ipairs(c.list) do
+            local b, bd
+            for i = 1, n do local t = ts[i]; local d = Dist(u.x, u.z, t.x, t.z); if #t.list < cap and (not bd or d < bd) then b, bd = t, d end end
+            b.list[#b.list + 1] = u
+        end
+        for i = 1, n do
+            local t = ts[i]
+            if #t.list > 0 then
+                local f = { lead = c.lead, target = t.uid, mode = "fight", list = t.list, x = c.x, z = c.z }
+                X.FightStep(frame, f, f.list)
+                P.fights[#P.fights + 1] = f
+            end
+        end
+        if not joined.ids[s.id] then
+            joined.ids[s.id] = true; joined.n = joined.n + 1
+            X.Log(frame, "ground JOINS strike %d: %d units worth %.0f at %d of %d enemies (%d stunned), %.0f away, awake there %.0f", s.id, #c.list, ours, n, #ts, down, sd, need)
+        end
+        return true
+    end
+    function P.Out(uid) return SO ~= nil and SO.Has(uid) end      -- (on a small team of its own: not the home guard's; game so1n: 9 of 23 teams were taken apart by it within seconds)
     function P.Body() return P.body and P.body.x, P.body and P.body.z, P.body and P.body.n or 0 end
 
     function P.Step(frame, zones, blasts)
@@ -447,17 +493,19 @@ function M.New(X, cfg)
                 elseif was and not P.dive then X.Log(frame, "body's dive is over: ours %.0f, %.0f known round it", ours, Known(frame, c.x, c.z, G.DIVE.DEF_R)) end
             end
             local dc = Dist(c.x, c.z, hx, hz)
+            local struck = WithStrike(frame, c, need, ours)
             if isBody then                                              -- who has run past is the reinforcements'
                 local keep = {}
                 need = 0
                 for _, e in ipairs(foes) do
-                    if Dist(e.x, e.z, hx, hz) > dc - G.PAST and not (G.SLOW_R and Slow(e.def) and e.covered and e.d > e.r + 230) then keep[#keep + 1] = e; need = need + X.Need(e.def) * X.HpFrac(e.uid) end
+                    if Dist(e.x, e.z, hx, hz) > dc - G.PAST and not (G.SLOW_R and Slow(e.def) and e.covered and e.d > e.r + 230) then keep[#keep + 1] = e; need = need + X.Need(e.def) * X.HpFrac(e.uid) * (X.Awake and C.JOIN_STRIKE and X.Awake(e.uid) or 1) end      -- (a stunned one counted in full here: the group went back from tanks that could not shoot)
                 end
                 foes = keep
             end
             local was = P.was and P.was[c.list[1].uid]
             local mode
-            if isBody and P.dive and need * G.DIVE.PASS <= ours then
+            if struck then mode = "strike"
+            elseif isBody and P.dive and need * G.DIVE.PASS <= ours then
                 local at = P.dive
                 mode = "dive"
                 if Dist(c.x, c.z, at.x, at.z) > G.DIVE.REACH or not DiveHit(frame, c, at) then

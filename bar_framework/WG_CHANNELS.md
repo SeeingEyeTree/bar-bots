@@ -105,3 +105,4 @@ Published by `unit_controller.PublishState` unless noted. All are plain values o
 | `bandEdge` | `{ [1] = { x, z, ox, oz }, [-1] = ..., frame }`: the outermost band nano on each side and the direction out (macro_runtime `STARTER_ARMY`) | `edge_guard` |
 | `edgeWant` / `edgeHave` | `{ n, frame }` guards wanted (macro_runtime `STARTER_ARMY`) / number alive (`edge_guard`) | `edge_guard` / `macro_runtime` |
 | `airRaid` | enemy bombers in our half (unit_runtime AIRDEF): `{ frame, n, value, x, z, tx, tz, seenMax, rush, since, defenders }`; `rush` = a large raid | `lab_rules` (AA floor, air-rush flush), `macro_runtime` (AIR_RUSH_SHARE) |
+| `WG.StunStrike` | `{ { id, x, z, eta, ids, n, f } }`: the Shuriken packs that are going in, whom they stun, seconds until they are there; nil when none (`defence/stun_wing.lua`) | `early_pair` / `gator_group` `JOIN_STRIKE` |

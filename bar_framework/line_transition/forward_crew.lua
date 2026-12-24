@@ -32,7 +32,18 @@ M.DEFAULTS = { UNIT = "corcv", LAB = "corvp", N = 3, DIST = 3000, RADAR = "corra
 -- Guards stand, no contact for QUIET_S and our army MATCH x theirs -> the crew walks on (radars, LLTs, as before) and makes the next post where it stops, DIST at the nearest.  Under GAIN of
 -- ground won it goes back to the old post and tries again AGAIN_S later.  The old walls keep their gaps.  Off unless the bot sets it.
 M.DEFAULTS.AFTER_SPENT = false
+-- EYES { N, AT, R } (user 2026-12-24: "have the forward cons skip radar if we have units that give vission ahead just to get them to the frount faster ... they don't need to make so many can spread them
+-- out more"; so2n: 5 radars in 1,600 elmos, ~15 s each, the first beside our base): N of our own units (no cons) within R of the point AT ahead on the way = no radar needed there.  The base's own radar
+-- covers the first RADAR_STEP.  Off unless the bot sets it.
+M.DEFAULTS.EYES = false
 M.DEFAULTS.ADVANCE = false
+-- PLAN { FIRST, STEP, NANOS, AIR_PER, AIR_MAX } (user 2026-12-24: "give the cons that walk forward high prio so they can actually build things ... thistles if we need more aa ... creep twin guards to hold
+-- the postion ... nanos on the front to let them build faster and give repaire damged units ... Taking control of the middle of the map"; sw2: 16 LLTs begun, 7 left at 0-1% as no metal reached them, begun
+-- again 2 s later): the cons, the lab while it makes them and the front's nanos are HIGH priority; the first post is FIRST of the way to their base; at a post a Twin Guard, a nano, a Thistle per AIR_PER
+-- metal of enemy air known, a second Twin Guard, the teeth, the other nanos; ADVANCE moves it STEP at a time.  An LLT begun for the creep is finished.  mb.fwdPost = where it is (defense_crew FRONT_T2).
+M.DEFAULTS.PLAN = false
+
+local BPR = VFS.Include("LuaUI/Widgets/bar_framework/build_priority.lua")
 
 function M.Install(X)
     local Clock = X.Clock
@@ -179,7 +190,7 @@ function M.Install(X)
             if frame - (S.lltF or -1e9) >= 75 then
                 local x, z = Place(T, ld, cx + dx * 60, cz + dz * 60, 128, cx, cz, 150, list)
                 if x then
-                    S.lltF, S.llts = frame, S.llts + (more and 0 or 1)
+                    S.lltF, S.llts, S.keepGun = frame, S.llts + (more and 0 or 1), nil
                     Build(T, ld, uids, x, z)
                     for _, m in ipairs(list) do m.job = nil end
                     Log(frame, "%s %d at (%.0f, %.0f), %.0f s before they are here", more and "Twin Guard beside gun" or "LLT", more and #done or S.llts, x, z, eta)
@@ -269,7 +280,7 @@ function M.Install(X)
         if busy and frame - (S.postF or -1e9) < 25 * 30 then return end
         S.postF = frame
         local wd, td = UnitDefNames[C.WALL], UnitDefNames[C.TWIN]
-        local twins, part = Ours(T, S.px, S.pz, C.HALF + 200, { [C.TWIN] = true })
+        local twins, part = Ours(T, S.px, S.pz, C.PLAN and 420 or C.HALF + 200, { [C.TWIN] = true })      -- (PLAN: this post's own, the last one is STEP behind)
         S.twins = #twins
         if part[1] then for _, uid in ipairs(uids) do Order(uid, REPAIR, { part[1] }) end; return end
         local todo, up = {}, 0
@@ -284,6 +295,39 @@ function M.Install(X)
         end
         W.teeth = up
         if frame - (S.logF or -1e9) >= 1800 then S.logF = frame; Log(frame, "post: %d Twin Guards, %d of %d teeth, %d cons", #twins, up, #W.sites, #uids) end
+        local P = C.PLAN
+        if P then
+            -- (behind the guns, in turns; one thing at a time, all of them on it)
+            local nd, ad = UnitDefNames["cornanotc"], UnitDefNames["corrl"]
+            local nn, np = Ours(T, S.px, S.pz, 420, { cornanotc = true })
+            local an, ap = Ours(T, S.px, S.pz, 420, { corrl = true })
+            if np[1] or ap[1] then for _, uid in ipairs(uids) do Order(uid, REPAIR, { np[1] or ap[1] }) end; return end
+            S.high = S.high or {}
+            for _, u in ipairs(nn) do
+                if not S.high[u] then
+                    S.high[u] = true
+                    BPR.SetHigh(u, frame)
+                    local x, _, z = Spring.GetUnitPosition(u)
+                    Order(u, CMD.FIGHT or 16, { x + S.ax * 60, Gy(x, z), z + S.az * 60 })
+                end
+            end
+            local mb = T.WG and T.WG.MetalBot
+            local air = mb and mb.enemyModel and mb.enemyModel.cls and mb.enemyModel.cls.air or 0
+            local wantAA = air > 0 and min(P.AIR_MAX or 3, math.ceil(air / (P.AIR_PER or 300))) or 0
+            local def, back, side
+            if #twins >= 1 and #nn < 1 then def, back, side = nd, 130, 0
+            elseif #twins >= 1 and #an < wantAA then def, back, side = ad, 60, (#an % 2 == 0 and 1 or -1) * (110 + 90 * floor(#an / 2))
+            elseif #twins == 1 then def, back, side = td, -80, 220
+            elseif #twins >= 2 and up >= C.TEETH and #nn < (P.NANOS or 2) then def, back, side = nd, 130, 64 end
+            if def then
+                local x, z = Place(T, def, S.px - S.ax * back + W.tx * side, S.pz - S.az * back + W.tz * side, 192, S.px, S.pz, 1e9)
+                if x then
+                    Log(frame, "post: %s at (%.0f, %.0f): %d Twin Guards, %d nanos, %d Thistles (enemy air %.0f)", def.name, x, z, #twins, #nn, #an, air)
+                    Build(T, def, uids, x, z)
+                    return
+                end
+            end
+        end
         -- a Twin Guard for every TEETH teeth, the first one first: middle, then to both sides, behind the wall
         if #twins < C.TWIN_MAX and #twins * C.TEETH <= up then
             local k = #twins
@@ -318,7 +362,21 @@ function M.Install(X)
                 end
             end
         end
-        if S.togo <= C.DIST and ahead and along - ahead < C.RADAR_STEP then PlanPost(T, S, cx, cz, frame); return end
+        if C.EYES then
+            ahead = max(ahead or 0, 0)
+            if along - ahead >= C.RADAR_STEP - 40 then
+                local E, n = C.EYES, 0
+                for _, u in ipairs(Spring.GetUnitsInCylinder(cx + S.ax * (E.AT or 1300), cz + S.az * (E.AT or 1300), E.R or 1100, T.teamID) or {}) do
+                    local d = UnitDefs[Spring.GetUnitDefID(u) or -1]
+                    if d and (d.speed or 0) > 0 and not d.isBuilder and not Spring.GetUnitIsBeingBuilt(u) then n = n + 1 end
+                end
+                if n >= (E.N or 2) then
+                    ahead = along
+                    if along - (S.eyesAt or -1e9) >= C.RADAR_STEP then S.eyesAt = along; S.skipped = (S.skipped or 0) + 1; Log(frame, "no radar here (%d skipped): %d of our units see ahead, %.0f from their base", S.skipped, n, S.togo) end
+                end
+            end
+        end
+        if S.togo <= max(C.DIST, S.stopAt or 0) and ahead and along - ahead < C.RADAR_STEP then PlanPost(T, S, cx, cz, frame); return end
         if not ahead or along - ahead >= C.RADAR_STEP - 40 then
             if frame - (S.radF or -1e9) >= 90 then
                 local x, z
@@ -334,7 +392,7 @@ function M.Install(X)
             end
             return
         end
-        local go = min(ahead + C.RADAR_STEP, along + S.togo - C.DIST + 60)            -- (never past what the radar covers)
+        local go = min(ahead + C.RADAR_STEP, along + S.togo - max(C.DIST, S.stopAt or 0) + 60)            -- (never past what the radar covers)
         if S.creep and frame - (S.contactF or -1e9) <= C.QUIET_S * 30 then
             local lead                                                                 -- the foremost LLT on the way
             local ld = UnitDefNames[C.LLT]
@@ -349,7 +407,7 @@ function M.Install(X)
                 if frame - (S.lltF or -1e9) >= 60 then
                     local x, z = Place(T, ld, cx + S.ax * 40, cz + S.az * 40, 128, cx, cz, 150, list)
                     if x then
-                        S.lltF, S.llts = frame, S.llts + 1
+                        S.lltF, S.llts, S.keepGun = frame, S.llts + 1, C.PLAN and true or nil
                         Build(T, ld, uids, x, z)
                         Log(frame, "creep: LLT %d at (%.0f, %.0f), %.0f from their base", S.llts, x, z, S.togo)
                     end
@@ -403,6 +461,7 @@ function M.Install(X)
         end
         if S.over or frame - (S.f or -1e9) < 8 then return end
         S.f = frame
+        BPR.Tick(frame)
         local mb = T.WG and T.WG.MetalBot
         local go = S.orderF or X.ArmyMatches(T, C.MATCH)
         -- AFTER_SPENT (2026-12-23): not before this much metal went into army (match_first.lua): its 3 cons held the only lab from 3:45 to 5:07, no Gator came out
@@ -411,12 +470,20 @@ function M.Install(X)
         if S.made + S.pending < C.N and T.vpGo and not T.packHold and go then                  -- the opening pack is out
             if S.orderF and frame - S.orderF > C.ORDER_S * 30 then S.over = #S.men == 0; if S.over then Log(frame, "no cons: the lab is gone") end end
             local cd, ld = UnitDefNames[C.UNIT], UnitDefNames[C.LAB]
-            for _, lab in ipairs(cd and ld and not S.orderF and Spring.GetTeamUnitsByDefs(T.teamID, ld.id) or {}) do
+            local labs = {}
+            for _, lab in ipairs(cd and ld and not S.orderF and Spring.GetTeamUnitsByDefs(T.teamID, ld.id) or {}) do labs[#labs + 1] = lab end
+            if C.PLAN and #labs > 1 then                                             -- (sw2: ordered from the lab without a nano, 38 s a con)
+                local n = {}
+                for _, lab in ipairs(labs) do local x, _, z = Spring.GetUnitPosition(lab); n[lab] = #(T.BP.NanosInRange and T.BP.NanosInRange(x, z) or {}) end
+                table.sort(labs, function(a, b) if n[a] ~= n[b] then return n[a] > n[b] end return a < b end)
+            end
+            for _, lab in ipairs(labs) do
                 if not Spring.GetUnitIsBeingBuilt(lab) and not (T.t2dEating and T.t2dEating[lab]) then
                     for _ = 1, C.N do X.LT.OrderCon(T.WG, lab, cd.id, frame, true) end
                     local lbk = T.WG and T.WG.LabBroker                          -- (nothing else in this lab until they are out: f1's came 24 s apart and met the first raid one by one)
                     if lbk and lbk.lb and lbk.LB.Hold then lbk.LB.Hold(lbk.lb, lab, frame + C.ORDER_S * 30) end
                     S.lab, S.orderF, S.pending = lab, frame, C.N
+                    if C.PLAN then BPR.SetHigh(lab, frame) end
                     Log(frame, "%d %s ordered from lab %d", C.N, C.UNIT, lab)
                     break
                 end
@@ -454,7 +521,7 @@ function M.Install(X)
             S.fx, S.fz = Game.mapSizeX - S.hx, Game.mapSizeZ - S.hz                      -- (not found yet: across the map; not kept)
             S.guess = true
         end
-        if not S.wall then local l = max(1, Dist(S.hx, S.hz, S.fx, S.fz)); S.ax, S.az = (S.fx - S.hx) / l, (S.fz - S.hz) / l end
+        if not S.wall then local l = max(1, Dist(S.hx, S.hz, S.fx, S.fz)); S.ax, S.az = (S.fx - S.hx) / l, (S.fz - S.hz) / l; if C.PLAN and not S.old then S.stopAt = l * (1 - (C.PLAN.FIRST or 0.5)) end end
         S.togo = Dist(cx, cz, S.fx, S.fz)
         local v, n, eta, ex, ez = Threat(T, S, cx, cz, frame)
         -- one enemy that stays off a standing LLT does not hold them (game e1: 7:32 to 9:01 at one spot for a single Gator): on after 12 s, small ones ignored for 10 s unless near
@@ -488,7 +555,7 @@ function M.Install(X)
         if half[1] then
             -- (user: "skip building an llt if the enemy units are gone")
             local _, _, _, _, frac = Spring.GetUnitHealth(half[1])
-            if frame - (S.contactF or -1e9) > C.CLEAR_S * 30 and (frac or 1) < C.KEEP_FRAC and not S.wall then
+            if frame - (S.contactF or -1e9) > C.CLEAR_S * 30 and (frac or 1) < C.KEEP_FRAC and not S.wall and not S.keepGun then
                 if S.left ~= half[1] then
                     S.left = half[1]
                     Log(frame, "nobody comes: the LLT at %.0f%% is left", 100 * (frac or 0))
@@ -523,9 +590,11 @@ function M.Install(X)
             S.old[#S.old + 1] = { W = S.wall, x = S.px, z = S.pz, togo = S.togo }
             Log(frame, "the crew goes on from its post: %d Twin Guards, %d teeth, quiet for %.0f s, our army %.0f, theirs seen %.0f, %.0f from their base", S.twins, S.wall.teeth,
                 math.min(9999, (frame - (S.contactF or 0)) / 30), own, foe, S.togo)
+            if C.PLAN then S.stopAt = S.togo - (C.PLAN.STEP or 550) end
             S.wall, S.mode, S.stops, S.stops0, S.bestT, S.men0, S.twins, S.moveF, S.postF = nil, "walk", 0, 0, nil, #S.men, 0, nil, nil
             for _, uid in ipairs(uids) do Order(uid, CMD.STOP or 0, {}) end
         end
+        if C.PLAN and S.wall and mb then mb.fwdPost = { x = S.px, z = S.pz, ax = S.ax, az = S.az, f = frame } end
         if S.wall then Post(T, S, list, uids, cx, cz, frame) else Walk(T, S, list, uids, cx, cz, frame) end
     end
 
@@ -543,6 +612,7 @@ function M.Install(X)
         if S and S.pending > 0 and builderID and builderID == S.lab and (UnitDefs[defID] or {}).name == S.C.UNIT then
             S.pending, S.made = S.pending - 1, S.made + 1
             local lbk = T.WG and T.WG.LabBroker
+            if S.pending == 0 and S.C.PLAN then BPR.SetLow(builderID) end
             if S.pending == 0 and lbk and lbk.lb and lbk.LB.Release then lbk.LB.Release(lbk.lb, builderID) end
             S.men[#S.men + 1] = { uid = uid }
         end
@@ -555,6 +625,7 @@ function M.Install(X)
         if not X.ForwardCrewOwns(T, uid) then return end
         X.LT.AdoptCon(T, uid, "forward")
         Spring.GiveOrderToUnit(uid, CMD.STOP or 0, {}, {})
+        if T.fwd.C.PLAN then BPR.SetHigh(uid, T.frame) end
         Log(T.frame, "con %d is out", uid)
     end
 end

@@ -3946,6 +3946,10 @@ local function LabNeeds(K, have, building)
                 local Ld = L.adopted and not L.leaving and Alive(uid) and UnitDefNames[L.name]
                 if Ld and BT.Options(Ld.id)[ud.id] then covered = true; break end
             end
+            for ln, on in pairs(WG and WG.T2DHas or {}) do      -- (t2_direct has one or is about to)
+                local L = on and UnitDefNames[ln]
+                if L and BT.Options(L.id)[ud.id] then covered = true; break end
+            end
         end
         if not covered then
             local best, bestCost

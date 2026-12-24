@@ -31,6 +31,7 @@
 --   * UNLESS = true: skipped when one of that lab stands or goes up already (the spine's)
 --   * FIRST = "coraca": until the first of these is out, the lab and the nanos in reach work on it at HIGH priority (n49: 135 s for one constructor)
 --   * AFTER_ARMY = true (user 2026-12-23, game blitz1: "just do it after 5k in army"): waits for mb.matchFirst.ready (match_first.lua: SPENT metal in ground army, not outmatched)
+--   * FREE = true (2026-12-24): on its own, neither waits for the entry before it nor holds up the one after it.  KEEP = true: no EAT takes it
 --   * REDO = seconds: a lost lab is due again that long after, while no other of its kind stands
 -- [T2D] rows.
 local M = {}
@@ -508,7 +509,7 @@ function M.Install(X)
             local sp = T.WG and T.WG.Spine
             st.prey = {}
             for _, o in ipairs(T.t2d) do                       -- (a T1 lab built for this T2 lab goes however far off it ended up: game 20261223_003512, 536 away, stood all game)
-                if o ~= st and Alive(o.uid) then for _, name in ipairs(st.e.EAT) do if o.e.LAB == name then st.prey[o.uid] = true end end end
+                if o ~= st and not o.e.KEEP and Alive(o.uid) then for _, name in ipairs(st.e.EAT) do if o.e.LAB == name then st.prey[o.uid] = true end end end
             end
             for _, name in ipairs(st.e.EAT) do
                 local d = UnitDefNames[name]
@@ -640,6 +641,8 @@ function M.Install(X)
         local inc = (res and (res.metalIncomeS or res.metalIncome)) or 0
         for i, st in ipairs(T.t2d) do
             local prev, def = T.t2d[i - 1], UnitDefNames[st.e.LAB]
+            for j = i - 1, 1, -1 do prev = T.t2d[j]; if not prev.e.FREE then break end end
+            if st.e.FREE or prev and prev.e.FREE then prev = nil end
             if st.uid and not Alive(st.uid) and not st.gone then st.gone = frame; Log(frame, "the %s is lost", st.e.LAB) end
             if st.e.REDO and st.gone and frame - st.gone >= st.e.REDO * 30 and def and not Stands(T, def) then
                 for _, c in ipairs(st.closed or {}) do if c.state == "reserved" then c.state = "free" end end
@@ -694,6 +697,10 @@ function M.Install(X)
             if st.e.FIRST then First(T, st, frame) end
             if st.e.UNLESS and not st.state and #(Spring.GetTeamUnitsByDefs(T.teamID, { def.id }) or {}) > 0 and inc >= (st.e.INC or 110) then
                 st.state = "off"; Log(frame, "%s not needed: one is there already", def.name)
+            end
+            if st.e.UNLESS and WG then                                -- (the spine's "required lab" asks here first: so2n had two bot labs for the same three rez bots, 6:01 and 6:08)
+                WG.T2DHas = WG.T2DHas or {}
+                WG.T2DHas[def.name] = st.state ~= "off" and frame < 9 * 1800 or st.uid and Alive(st.uid) or nil
             end
             if inc >= (st.e.INC or 110) then st.incF = st.incF or frame else st.incF = nil end
             local held = st.incF and frame - st.incF >= (st.e.INC_HOLD_S or 0) * 30

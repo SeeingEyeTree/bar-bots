@@ -31,7 +31,7 @@ M.TUNABLES = { "REZ_KEEP", "SCOUTS_FIRST_ONCE", "SPINE_AIR_HOLD_S", "OFFSHOOT_OR
 -- MIN_INCOME (nil = 0; 2026-11-25, the Mammoth variant, user: "the tigers were a little bit too early and mammoths take even longer to pay off ...
 -- 600 m/s"): also wait for this metal income (off again under OFF_FRAC of it).
 -- PLAN_INCOME (nil = off): from this income (below MIN_INCOME) the lab is planned already, with no units asked (a T2 bot lab took ~3 min to stand).
-M.TABLE_OPTIONS = { "WAR_BUDGET", "SPINE_AIR_LABS", "PUSH", "COMPLEMENT", "UNIT_ALLOW", "UNIT_BAN", "MIX_SWAP", "LAB_ORDERS", "AA_PICKS", "AA_FLOOR_PICKS", "ARMY_PICKS", "BLACKLIST", "NOT_SCOUTS", "GUARD_NAMES", "RAID", "RR", "AIR_AA_GATE" }
+M.TABLE_OPTIONS = { "WAR_BUDGET", "SPINE_AIR_LABS", "PUSH", "COMPLEMENT", "UNIT_ALLOW", "UNIT_BAN", "AIR_BUDGET", "MIX_SWAP", "LAB_ORDERS", "AA_PICKS", "AA_FLOOR_PICKS", "ARMY_PICKS", "BLACKLIST", "NOT_SCOUTS", "GUARD_NAMES", "RAID", "RR", "AIR_AA_GATE" }
 -- AIR_AA_GATE (nil = off; user 2026-10-29, the BM_akumar6 game: 24% of all metal went into Shurikens and Wasps that flew into 25-84 flak and
 -- Hawks -- 232 Shurikens killed, Wasps 84 -> 27): while the enemy's anti-air is large, no want may queue a stunner or an air raider (roles
 -- "stunner" / "raider": Shuriken, Wasp); the next want picks instead.  A live ground raid at home lifts it (the home answer keeps its stunners).
@@ -845,7 +845,7 @@ function widget:Initialize()
     local okL, rL = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/lab_broker.lua")
     if okL then
         LB = rL
-        lb = LB.New{ cfg = { ORDER_GRACE = LAB_ORDER_GRACE, PENDING_FIRST = O("PENDING_FIRST", false), UNIT_ALLOW = K.UNIT_ALLOW, UNIT_BAN = K.UNIT_BAN,
+        lb = LB.New{ cfg = { ORDER_GRACE = LAB_ORDER_GRACE, PENDING_FIRST = O("PENDING_FIRST", false), UNIT_ALLOW = K.UNIT_ALLOW, UNIT_BAN = K.UNIT_BAN, AIR_BUDGET = K.AIR_BUDGET,
                              LIVE_SWAP = K.MIX_SWAP and function(defID, labDef)      -- { corgator = "corraid" }: from the T2 lab on (match_first.lua MIX: mb.mixThen)
                                  local mb = WG and WG.MetalBot
                                  local to = mb and mb.mixThen and UnitDefs[defID] and UnitDefNames[K.MIX_SWAP[UnitDefs[defID].name] or ""]

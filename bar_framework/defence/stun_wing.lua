@@ -67,6 +67,7 @@ M.CFG = {
     FLEE_NEAR = 1100,    -- the Shurikens run from a fighter this close ...
     FLEE_R    = 1800,    -- ... or this close and coming at them: closing at CLOSING /s or more (a Valiant does 298; at 60 and 2200 they ran from
     CLOSING   = 150,     --     patrols that never came, game 20261222_184344)
+    RAID_CAP  = false,   -- n (air1, 9:05: "2 units need 30", all 15 waited at home and no strike went out 7:35-10:50): this many + those for its AA answer any raid, counted as for a strike
     SAFE_R    = 450,     -- this close to the AA they run to = there
     CLEAR_S   = 4,       -- no such fighter for this long: over
     FIG_HOLD_R = 1500,   -- no pack goes to a raid with an enemy fighter this close to it (the escort clears it first if it is ESC_VS x as many)
@@ -107,6 +108,16 @@ M.STRIKE = {
     MIN_V     = 50,      -- (metal) a fight worth it: a Grunt; scouts are not counted at all (game 20261222_222727: 14 of 19 strikes at lone Rascals)
     AA_R      = 1200,    -- no AA unit or gun known this close to it
     AA_SEEN_S = 180,
+    AA_NEAR   = false,   -- { STAND = 120, MOB_R = 850, MOB_S = 15, BACK = 300, TIGHT = 400, REST_S = 4, CROWD_R = 500, CROWD_S = 8, GROUP_R = 300, HOLD_S = 40, HERE_R = 700 }  (user 2026-12-24, so2n 5:46: "there are shuriken right next to two pounders but they don't stun them ...
+                         -- a little bit more agresive ... know the limits a little bit better").  33 strikes before 10:00 in 8 games, 5 hits, 12 turned back for AA; that one for a Thistle 1,100 away that shoots 760.
+                         -- A gun counts only to its own range + STAND; a moving AA unit seen within MOB_R in MOB_S costs W_AA Shurikens, it does not stop the strike unless they are too few; no spare one
+                         -- wanted for a Pounder; those already together (TIGHT) go in at once; with AA where they wait beside the raid they stand BACK further off instead of going home.
+                         -- CROWD: what else counts for how many are needed: this close to the target, seen this lately (was 1,000 and 45 s: 11 wanted for one Pounder, so2n 7:00).  GROUP_R: one target group
+                         -- HOLD_S (user, the same message: "they should not be going home ... stun both pounders and let the our units kill them"; sw1: three strikes home after 12 s, 75 and 86% of them stunned,
+                         -- one with none as the 12 s went on the way there): in for this long from HERE_R on, and not home when everything is stunned -- the keepers stay while our units are there.
+                         -- FIX_W, FIX_W2 (user 2026-12-24: "still a little bit too hesitent ... Shuriken kind of beat ground aa when grouped up"): a standing gun that shoots air costs this many
+                         -- Shurikens (T1, T2) instead of stopping every strike.  ENOUGH: this many + those for the AA are enough whatever the group's size, and once in only awake AA (or being alone)
+                         -- sends them home (sw2 6:18, 8:18: in and home after 0.0 s, 3 v a few tanks that cannot shoot up)
     COM_R     = 900,     -- nor a commander
     GO_R      = 3500,    -- a strike starts from this far away at most
     BEHIND    = 120,     -- the line forms this far behind our ground units, never nearer the enemy than they are
@@ -256,8 +267,19 @@ function M.New(o)
     end
 
     -- the least number of Shurikens that stuns this threat
-    function SW.Need(t, skip)                -- (skip: names that count nothing)
-        local function W(id) local d = skip and UnitDefs[id]; return d and skip[d.name] and 0 or Kind(id).w end
+    local AN = ST and ST.AA_NEAR or nil
+    local function GunR(c) return min(900, ((c.range or 0) > 0 and c.range or 760) + AN.STAND) end
+    local function FixW(id)                  -- (AA_NEAR.FIX_W: what a standing gun that shoots air costs, in Shurikens)
+        local d = UnitDefs[id or -1]
+        return d and (tonumber((d.customParams or {}).techlevel) or 1) >= 2 and AN.FIX_W2 or AN.FIX_W
+    end
+    function SW.Need(t, skip)                -- (skip: names that count nothing)  -> how many, and how many of them for its AA
+        local aaW = 0
+        local function W(id)
+            local d, k = skip and UnitDefs[id], Kind(id)
+            if k.aa then aaW = aaW + k.w end
+            return d and skip[d.name] and 0 or k.w
+        end
         local recs = EI and EI.Records and EI.Records() or {}
         local frame = Spring.GetGameFrame()
         local w, own = 0, {}
@@ -272,17 +294,26 @@ function M.New(o)
             local c = r.c
             if c and not c.air then
                 local d2 = (r.x - t.x) ^ 2 + (r.z - t.z) ^ 2
-                if not c.mobile then if c.hitsAir and d2 <= C.STATIC_R ^ 2 then w = w + C.W_AA_T2 end
-                elseif r.uid and r.defID and not own[r.uid] and d2 <= C.ENGAGE_R ^ 2 and frame - (r.frame or -1e9) <= C.NEAR_S * 30 then w = w + W(r.defID) end
+                if not c.mobile then if c.hitsAir and d2 <= (skip and AN and GunR(c) or C.STATIC_R) ^ 2 then
+                        local k = skip and AN and AN.FIX_W and FixW(r.defID) or C.W_AA_T2
+                        w, aaW = w + k, aaW + k
+                    end
+                elseif r.uid and r.defID and not own[r.uid] and d2 <= (skip and AN and (Kind(r.defID).aa and AN.MOB_R or AN.CROWD_R) or C.ENGAGE_R) ^ 2 and frame - (r.frame or -1e9) <= (skip and AN and (Kind(r.defID).aa and AN.MOB_S or AN.CROWD_S) or C.NEAR_S) * 30 then w = w + W(r.defID) end
             end
         end
-        return ceil(w - 1e-6)
+        return ceil(w - 1e-6), ceil(aaW - 1e-6)
+    end
+
+    local function RaidNeed(t)
+        if not (C.RAID_CAP and AN) then return (SW.Need(t)) end
+        local need, aaW = SW.Need(t, ST.NO_AA or {})
+        return min(need, C.RAID_CAP + aaW)
     end
 
     -- how many Shurikens to have: enough for every raid near us and for what is on its way
     function SW.Want(threats, incomingN)
         local n = 0
-        for _, t in ipairs(threats) do if (t.dEco or 1e9) <= 2 * C.GO_R then n = n + max(C.MIN_PACK, ceil(C.SAFE * SW.Need(t))) end end
+        for _, t in ipairs(threats) do if (t.dEco or 1e9) <= 2 * C.GO_R then n = n + max(C.MIN_PACK, ceil(C.SAFE * RaidNeed(t))) end end
         n = n + ceil(C.SAFE * C.W_UNIT * (incomingN or 0))
         return min(C.WANT_MAX, n)
     end
@@ -464,12 +495,23 @@ function M.New(o)
         return n / 9
     end
     -- AA or a commander known near (x, z)
-    local function Guarded(frame, recs, x, z)
+    local function Guarded(frame, recs, x, z, have)       -- (AA_NEAR: have = how many Shurikens would be there)
+        local mob = 0
         for _, r in ipairs(recs) do
             local c = r.c
             if c and not c.air and r.defID then
                 local d2 = (r.x - x) ^ 2 + (r.z - z) ^ 2
-                if d2 <= ST.AA_R ^ 2 and ((c.mobile and Kind(r.defID).aa and frame - (r.frame or -1e9) <= ST.AA_SEEN_S * 30) or (not c.mobile and c.hitsAir)) then return "AA" end
+                if AN then
+                    if not c.mobile and c.hitsAir and d2 <= GunR(c) ^ 2 then
+                        if not AN.FIX_W then return "AA" end
+                        mob = mob + FixW(r.defID)
+                        if mob >= (have or 0) then return "AA" end
+                    end
+                    if c.mobile and Kind(r.defID).aa and d2 <= AN.MOB_R ^ 2 and frame - (r.frame or -1e9) <= AN.MOB_S * 30 and not (Spring.GetUnitIsStunned and Spring.GetUnitPosition(r.uid) and Spring.GetUnitIsStunned(r.uid)) then
+                        mob = mob + Kind(r.defID).w
+                        if mob >= (have or 0) then return "AA" end
+                    end
+                elseif d2 <= ST.AA_R ^ 2 and ((c.mobile and Kind(r.defID).aa and frame - (r.frame or -1e9) <= ST.AA_SEEN_S * 30) or (not c.mobile and c.hitsAir)) then return "AA" end
                 if c.commander and d2 <= ST.COM_R ^ 2 and frame - (r.frame or -1e9) <= C.NEAR_S * 30 then return "commander" end
             end
         end
@@ -505,7 +547,7 @@ function M.New(o)
                     tried = tried + 1
                     local t = { ids = {}, x = 0, z = 0, v = 0, id = "s" .. r.uid }
                     for _, q in ipairs(fresh) do
-                        if not used[q.uid] and (q.x - r.x) ^ 2 + (q.z - r.z) ^ 2 <= ST.GROUP_R ^ 2 then
+                        if not used[q.uid] and (q.x - r.x) ^ 2 + (q.z - r.z) ^ 2 <= (AN and AN.GROUP_R or ST.GROUP_R) ^ 2 then
                             used[q.uid] = true
                             t.ids[#t.ids + 1] = q.uid
                             t.x, t.z, t.v = t.x + q.x, t.z + q.z, t.v + (q.c.value or 0)
@@ -528,16 +570,21 @@ function M.New(o)
                         if t.mates < ST.MATE_K * t.v then no = "no ground units there"
                         elseif t.v < ST.MIN_V then no = "not worth it"
                         else
-                            t.need = SW.Need(t, ST.NO_AA)
+                            local aaW
+                            t.need, aaW = SW.Need(t, ST.NO_AA)
                             t.go = max(ST.MIN, ceil(ST.SAFE * t.need))
                             local pref = 1
                             if ST.PREF then                             -- (a Pounder takes 3 shots, and one more in case one is shot down)
                                 for _, id in ipairs(t.ids) do
                                     local d = UnitDefs[Spring.GetUnitDefID(id) or -1]
-                                    if d and ST.PREF[d.name] then pref = max(pref, ST.PREF[d.name]); t.go = max(t.go, ceil(d.health / C.EMP) + 1) end
+                                    if d and ST.PREF[d.name] then pref = max(pref, ST.PREF[d.name]); t.go = max(t.go, ceil(d.health / C.EMP) + (AN and 0 or 1)) end
                                 end
                             end
                             if ST.NO_AA then t.need = max(t.need, ST.PREF and pref > 1 and t.go or 1) end
+                            if AN and AN.ENOUGH then                    -- (part of a big group stunned is worth it: only its AA asks for more)
+                                local cap = AN.ENOUGH + ceil(ST.SAFE * aaW)
+                                t.need, t.go = min(t.need, cap), min(t.go, cap)
+                            end
                             local way = pool[min(#pool, t.go)]
                             way = sqrt((way.x - t.x) ^ 2 + (way.z - t.z) ^ 2)
                             local vx, vz, nv = 0, 0, 0
@@ -554,7 +601,7 @@ function M.New(o)
                             elseif not Reach(t.ml, t.x + vx * s, t.z + vz * s, ST.REACH + ST.LEAVE_R) then no = "leaving"
                             elseif Resting(t, frame) then no = "resting"
                             else
-                                no = Guarded(frame, recs, t.x, t.z)
+                                no = Guarded(frame, recs, t.x, t.z, #pool)
                                 if not no and C.ESCORT and Danger(t.x, t.z, C.FIG_HOLD_R, true) then no = "fighters" end
                                 if not no and Picture(t.x, t.z) < ST.PIC then no = "picture" end
                             end
@@ -589,6 +636,11 @@ function M.New(o)
             local dx, dz = hx - rx, hz - rz
             local d = max(1, sqrt(dx * dx + dz * dz))
             local gx, gz = rx + dx / d * min(d, ST.FOLLOW_R), rz + dz / d * min(d, ST.FOLLOW_R)
+            if AN then for k = 1, 4 do
+                if not Guarded(frame, recs, gx, gz) then break end
+                local b = min(d, ST.FOLLOW_R + k * AN.BACK)
+                gx, gz = rx + dx / d * b, rz + dz / d * b
+            end end
             if Guarded(frame, recs, gx, gz) or (C.ESCORT and Danger(gx, gz, C.FLEE_R)) then rx = nil
             else
                 local n, most = 0, max(ST.FOLLOW, min(ST.FOLLOW_MAX, floor(ST.FOLLOW_F * #free)))
@@ -638,14 +690,14 @@ function M.New(o)
                 -- its raid (or one that came to the same place): no second pack
                 if t.id == p.tid then
                     taken[t.id] = p
-                    if p.phase == "form" then p.x, p.z, p.need = t.x, t.z, SW.Need(t) end
+                    if p.phase == "form" then p.x, p.z, p.need = t.x, t.z, RaidNeed(t) end
                 elseif (t.x - p.x) ^ 2 + (t.z - p.z) ^ 2 <= (0.7 * C.ENGAGE_R) ^ 2 then taken[t.id] = taken[t.id] or p end
             end
         end
         local short, cand = nil, {}
         for _, t in ipairs(list) do
             if not taken[t.id] and (t.dEco or 0) <= C.GO_R then
-                local need = SW.Need(t)
+                local need = RaidNeed(t)
                 local go = max(C.MIN_PACK, ceil(((t.dEco or 0) <= C.URGENT_R and 1 or C.SAFE) * need))
                 if need >= C.SMALL or (need > 0 and (t.dEco or 0) <= C.URGENT_R) then
                     cand[#cand + 1] = { t = t, need = need, go = go }
@@ -745,7 +797,7 @@ function M.New(o)
             local defID = Spring.GetUnitAllyTeam(eid) ~= o.allyID and Spring.GetUnitDefID(eid)
             local k = defID and Kind(defID)
             local x, _, z = Spring.GetUnitPosition(eid)
-            if k and k.mobile and x and (not p.strike or Reach(p.ml or {}, x, z, ST.REACH + ST.REACH_IN)) then
+            if k and k.mobile and x and (not p.strike or AN and k.aa or Reach(p.ml or {}, x, z, ST.REACH + ST.REACH_IN)) then
                 local hp, mhp, _, _, build = Spring.GetUnitHealth(eid)
                 local emp = hp and select(3, Spring.GetUnitHealth(eid)) or nil
                 if not (build and build < 1) then
@@ -885,7 +937,7 @@ function M.New(o)
             elseif p.phase == "form" and frame - p.foeF > C.EMPTY_S * 30 then no = "they are gone" end
             if frame - (p.chkF or -1e9) >= 15 then
                 p.chkF = frame
-                no = no or Guarded(frame, EI and EI.ArmedRecords and EI.ArmedRecords() or {}, p.x, p.z)
+                no = no or Guarded(frame, EI and EI.ArmedRecords and EI.ArmedRecords() or {}, p.x, p.z, #mine)
                 local v, mx, mz, l = Mates(p.x, p.z, ST.MATE_R + 150)
                 if v > 0 then
                     p.mateF, p.ml = frame, l
@@ -894,10 +946,12 @@ function M.New(o)
                 p.mateF = p.mateF or frame
                 if frame - p.mateF > 60 then no = no or "nobody there to kill them" end
             end
-            if p.phase == "in" and frame - p.inF > ST.MAX_S * 30 then no = no or "long enough" end
+            if AN and p.phase == "in" and not p.hereF then
+                if (p.cx - p.x) ^ 2 + (p.cz - p.z) ^ 2 <= AN.HERE_R ^ 2 or frame - p.inF > 25 * 30 then p.hereF, p.inF = frame, frame end
+            elseif p.phase == "in" and frame - p.inF > (AN and AN.HOLD_S or ST.MAX_S) * 30 then no = no or "long enough" end
             if no then
                 Say(frame, "STRIKE pack %d home (%s): %d of %d back, held %.0f%% at best", p.id, no, #mine, p.n0, 100 * (p.best or 0))
-                rests[#rests + 1] = { x = p.x, z = p.z, f = frame + (ST.REST_S - C.REST_S) * 30 }
+                rests[#rests + 1] = { x = p.x, z = p.z, f = frame + ((AN and AN.REST_S or ST.REST_S) - C.REST_S) * 30 }
                 return Close(p)
             end
         end
@@ -912,6 +966,15 @@ function M.New(o)
                 if d <= C.FORM_TOL then there = there + 1 end
                 if d <= 3 * C.FORM_TOL then near[s.uid] = true end
                 MoveTo(frame, s, gx, gz)
+            end
+            if AN and p.strike then                                    -- (together already: in, the others come after)
+                local k = 0
+                for _, s in ipairs(mine) do if (s.x - p.cx) ^ 2 + (s.z - p.cz) ^ 2 <= AN.TIGHT ^ 2 then k = k + 1 end end
+                if k >= max(p.minN, min(p.need, #mine)) and k >= 0.6 * #mine then
+                    p.phase, p.inF, p.foeF = "in", frame, frame
+                    Say(frame, "pack %d goes in: %d together, no line, after %.1fs", p.id, k, (frame - p.f0) / 30)
+                    return
+                end
             end
             if there >= 0.5 * #mine then p.halfF = p.halfF or frame end
             local late = p.halfF and frame - p.halfF >= C.FORM_S * 30
@@ -934,11 +997,13 @@ function M.New(o)
             return
         end
         local foes = Foes(frame, p)
-        local nArmed, sx, sz, awake, aa, down = 0, 0, 0, 0, 0, 0
+        p.foeIds = {}
+        for _, t in ipairs(foes) do if t.k.armed then p.foeIds[t.id] = true end end
+        local nArmed, sx, sz, awake, aa, down, aaW = 0, 0, 0, 0, 0, 0, 0
         for _, t in ipairs(foes) do
             if t.k.armed then
                 nArmed, sx, sz = nArmed + 1, sx + t.x, sz + t.z
-                if t.st then down = down + 1 else awake = awake + t.k.w; if t.k.aa then aa = aa + 1 end end
+                if t.st then down = down + 1 else awake = awake + t.k.w; if t.k.aa then aa, aaW = aa + 1, aaW + t.k.w end end
             end
         end
         p.aaAwake = aa
@@ -948,7 +1013,12 @@ function M.New(o)
             local frac = down / nArmed
             if frac > (p.best or 0) then p.best, p.bestF = frac, frame end
         end
-        if p.strike and not ST.HOLD and nArmed > 0 and down == nArmed then
+        if p.strike and AN and nArmed > 0 and down == nArmed and not p.hitF then
+            p.hitF = frame
+            Say(frame, "STRIKE pack %d hit: %d units stunned after %.1fs, %d of %d stay on them", p.id, down, (frame - p.inF) / 30, #mine, p.n0)
+            stats.hits = (stats.hits or 0) + 1
+        end
+        if p.strike and not (ST.HOLD or AN) and nArmed > 0 and down == nArmed then
             Say(frame, "STRIKE pack %d hit: %d units stunned after %.1fs, %d of %d go back", p.id, down, (frame - p.inF) / 30, #mine, p.n0)
             stats.hits = (stats.hits or 0) + 1
             rests[#rests + 1] = { x = p.x, z = p.z, f = frame + (ST.AGAIN_S - C.REST_S) * 30 }
@@ -957,7 +1027,7 @@ function M.New(o)
         local why
         if frame - p.foeF >= C.EMPTY_S * 30 then why = "nothing left there"
         elseif p.area and p.area.Dist and p.area.Dist(p.x, p.z) > C.LEASH then why = "it left"
-        elseif #mine < (p.strike and 1 or C.BAIL) * awake then why = "too few left"; stats.bailed = stats.bailed + 1; Rest(p, frame) end
+        elseif #mine < (p.strike and 1 or C.BAIL) * ((p.strike and AN and AN.ENOUGH or C.RAID_CAP) and max(aaW, nArmed > down and 2 or 0) or awake) then why = "too few left"; stats.bailed = stats.bailed + 1; Rest(p, frame) end
         if why then
             Say(frame, "pack %d home (%s): %d of %d back, held %.0f%% at best (%.1fs after going in)", p.id, why, #mine, p.n0, 100 * (p.best or 0), ((p.bestF or p.inF) - p.inF) / 30)
             return Close(p)
@@ -1010,6 +1080,7 @@ function M.New(o)
         end
     end
 
+    local ST_SPEED = ST and ST.SPEED or 270
     function SW.Fly(frame)
         local watched = false
         if C.ESCORT and SW.waitX and frame - watchF >= C.WATCH_EVERY then
@@ -1026,6 +1097,7 @@ function M.New(o)
         end
         if next(packs) == nil or frame - flyF < C.FLY_EVERY then
             if watched then FlyEscort(frame) end
+            if next(packs) == nil and WG then WG.StunStrike = nil end
             return
         end
         flyF = frame
@@ -1033,6 +1105,14 @@ function M.New(o)
         for _, p in pairs(packs) do l[#l + 1] = p end
         table.sort(l, function(a, b) return a.id < b.id end)
         for _, p in ipairs(l) do FlyPack(frame, p) end
+        -- WG.StunStrike: who is being stunned, for the ground units (early_pair JOIN_STRIKE): { { x, z, eta = s until they are there, ids = { [enemy] = true }, n, f } }
+        local out = {}
+        for _, p in ipairs(l) do
+            if packs[p.id] and p.phase == "in" and p.cx then
+                out[#out + 1] = { id = p.id, x = p.x, z = p.z, eta = max(0, sqrt((p.cx - p.x) ^ 2 + (p.cz - p.z) ^ 2) - 150) / ST_SPEED, ids = p.foeIds or {}, n = p.alive or 0, f = frame }
+            end
+        end
+        if WG then WG.StunStrike = #out > 0 and out or nil end
         if watched then FlyEscort(frame) end
     end
 

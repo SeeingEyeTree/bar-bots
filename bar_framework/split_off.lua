@@ -8,11 +8,13 @@
 --   how many   the guard in units, one at least; more where more stands (one per RICH metal); not over MAX_N (4; one more per GROW units we have over 20, to 8), else the place is left alone.
 --   who     the nearest units, the big group's own ones last (BODY_FAR), at most SHARE of all (HOLD_SHARE while the big group cannot go in where it wants to).  None while the big group is losing a fight.
 --   where   worth over the way there, x less the nearer its angle round their base is to a team's (or the big group's) that is out already: ANGLE.
+--           Not from further away than the big group is (+ BEHIND): what comes from home would have to go through the front (game so1n).
+--   met on the way    more than it can take, but not at the place itself (ROUND_R): back a little and round it, TRIES times.
 --   there   the building shot from all sides, then the next one within HOP.  What meets it: fought when beaten START x over, else off, back past the nearest of ours, and the place left alone AVOID_S.
 -- [SPLIT] rows: every team out and home, and a minute's sum (teams out, buildings and metal killed, units and metal lost).
 local M = {}
 M.DEFAULTS = { CELL = 500, DEF_R = 700, COME_R = 1600, COME = 0.25, BUSY_R = 1300, AGAIN_S = 3, NANO = 10, K = 1.8, RICH = 300, MAX_N = 4, GROW = 10, TEAMS = 8, SHARE = 0.35, HOLD_SHARE = 0.7, BODY_FAR = 900, FAR = 7000, ANGLE = 60, HOP = 1800,
-               START = 1.2, AVOID_S = 40, EVERY = 30, IDLE_S = 45, REACH = 600, COM_R = 900, COM_S = 60, APART = 700, TOWER = 90 }
+               START = 1.2, AVOID_S = 40, EVERY = 30, IDLE_S = 45, REACH = 600, COM_R = 900, COM_S = 60, APART = 700, TOWER = 90, TRIES = 3, ROUND_R = 1500, BEHIND = 600 }
 
 -- X: early_pair's helpers (gator_group's X);  H: { FallBack, G };  returns { Step, Has, Count }
 function M.New(X, H, cfg)
@@ -157,12 +159,16 @@ function M.New(X, H, cfg)
                 local job, jd = Job(t, x, z)
                 local mate = body and Dist(x, z, body.x, body.z) <= 1000 and (H.worth or 0) or 0      -- (beside the big group it is not alone)
                 if E and need * F.START > ours + mate then -- more than it can take: off, past the nearest of ours
-                    avoid[#avoid + 1] = { x = t.at.x, z = t.at.z, till = frame + F.AVOID_S * 30 }
-                    if frame - (t.runF or -1e9) > 300 then Say(frame, "team %d off %.0f,%.0f: %.0f against %.0f", t.id, x, z, ours, need) end
+                    local new = frame - (t.runF or -1e9) > 90
+                    if new then t.tries = (t.tries or 0) + 1 end
+                    local round = Dist(E.x, E.z, t.at.x, t.at.z) > F.ROUND_R and t.tries <= F.TRIES
+                    if not round then avoid[#avoid + 1] = { x = t.at.x, z = t.at.z, till = frame + F.AVOID_S * 30 } end
+                    if frame - (t.runF or -1e9) > 300 then Say(frame, "team %d off %.0f,%.0f: %.0f against %.0f%s", t.id, x, z, ours, need, round and ", then round it" or "") end
                     t.runF, t.seenF = frame, frame
                     H.FallBack(frame, t, all, E.x, E.z, H.hx, H.hz)
                     t.fx, t.fz = E.x, E.z
-                    t.at.jobs = {}
+                    t.way = nil
+                    if not round then t.at.jobs = {} end
                 elseif t.runF and frame - t.runF < 60 then
                     H.FallBack(frame, t, all, t.fx or bx, t.fz or bz, H.hx, H.hz)
                 elseif T and T.d <= 700 and need <= ours + mate and mate == 0 then
@@ -221,7 +227,8 @@ function M.New(X, H, cfg)
                     if not Taken(q) and not (body and body.aim and Dist(body.aim.x, body.aim.z, q.x, q.z) < F.APART) then
                         local near, nd                                  -- (the nearest unit says how far it is and what comes)
                         for _, p in ipairs(pool) do local d = Dist(p.u.x, p.u.z, q.x, q.z) + (p.c == body and F.BODY_FAR or 0); if not nd or d < nd then near, nd = p, d end end
-                        local n = nd <= F.FAR and Size(q, Need(near.u.d), maxN)
+                        local from = body and Dist(body.x, body.z, q.x, q.z) + F.BEHIND or F.FAR
+                        local n = (near.c == body or nd <= from) and nd <= F.FAR and Size(q, Need(near.u.d), maxN)
                         if n then
                             local s = q.v / (nd + 1500) / math.sqrt(n) * Angle(q, bx, bz, body)
                             cand[#cand + 1] = { q = q, s = s, n = n, near = near.u }
@@ -234,6 +241,11 @@ function M.New(X, H, cfg)
                     local k = cand[i]
                     local fld = X.Way() and X.Way().Field(frame, k.near.x, k.near.z, k.n * Need(k.near.d))
                     if not fld or fld.Cost(k.q.x, k.q.z) then best, bn, bd, bway = k.q, k.n, k.near.d, fld and fld.Way(k.q.x, k.q.z); break end
+                end
+                if #cand == 0 then
+                    local g, a
+                    for _, q in ipairs(places) do if not g or q.guard < g then g, a = q.guard, q end end
+                    tot.least = string.format("%d places, the least guarded %.0f at %.0f,%.0f, room for %d", #places, g or -1, a and a.x or 0, a and a.z or 0, maxN)
                 end
                 if #cand == 0 or not best then tot.none = (tot.none or 0) + 1; tot.why = #cand == 0 and "every place too well guarded" or "no way round to any" end
                 if best then
@@ -262,7 +274,7 @@ function M.New(X, H, cfg)
         sumF = sumF or frame
         if frame - sumF >= 1800 then
             sumF = frame
-            Say(frame, "so far: %d units sent, at most %d teams at once, %d buildings worth %.0f killed, %d units worth %.0f lost; looked in vain %d times (last: %s)", tot.sent, tot.max, tot.n, tot.v, tot.lost, tot.lostV, tot.none or 0, tot.why or "-")
+            Say(frame, "so far: %d units sent, at most %d teams at once, %d buildings worth %.0f killed, %d units worth %.0f lost; looked in vain %d times (last: %s; %s)", tot.sent, tot.max, tot.n, tot.v, tot.lost, tot.lostV, tot.none or 0, tot.why or "-", tot.least or "-")
         end
     end
     return S
