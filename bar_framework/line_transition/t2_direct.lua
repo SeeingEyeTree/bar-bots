@@ -478,7 +478,8 @@ function M.Install(X)
         if R.HELP and NANO and again then
             local cur = Spring.GetUnitIsBuilding(st.uid)
             local cd = cur and UnitDefs[Spring.GetUnitDefID(cur) or -1]
-            local fight = cd and not cd.isBuilder and #(cd.weapons or {}) > 0
+            -- ALSO { unit = true } (#242, ln14m / lk11: a T2 con sat 85-93 s in the only T2 lab in a metal stall, the Banisher queued behind it)
+            local fight = cd and (not cd.isBuilder and #(cd.weapons or {}) > 0 or R.ALSO and R.ALSO[cd.name])
             local l, keep = {}, {}
             if fight then
                 for _, n in ipairs(T.BP.NanosInRange(st.x, st.z) or {}) do
