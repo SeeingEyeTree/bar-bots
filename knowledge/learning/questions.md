@@ -1551,3 +1551,21 @@ User: "The concave logic you are using to get flaking damge works really well in
 - **ln6 (Blitz, LEAD_PART): won, ground 54.5k v 45.4k, 898 v 604 m/s; non-army losses 11.5k.**  Both games pass the 8k expected.  Not passed: the front reaching the dive's target.  The 10:45 dive (31 units) was stopped at x 7,200-7,700 by Blitzes and called off at 11:25.
   17.1k v 7.3k at 10:00 became 33.4k v 34.7k at 13:00 (their income passed ours at 10:00-12:00) and at 14:00 our army stood on our own half.  Open: why a 2:1 army at 10:00 is only 31 units at the front (4.8k of 17k in the home quarter, 3.5k in the next).
 - Stuns in ln6 + ln6n: 0 of 199 enemy deaths, 34 Shurikens lost.  With the 13 of 292 before: 13 of 491.
+
+### #232 Are Shuriken strikes worth their price? (queued by #230, 2026-12-24)
+- Test ns1 (Blitz) / ns1n (NEEDS): STRIKE off, STUN_FLOOR 30 -> 8 (raids still ask for what they need).  Before: 13 of 491 enemy deaths within 8 s of a stun, ~17 Shurikens lost a game before 10:00 (58 metal and 1,300 energy each).
+- Expected if strikes are worth nothing: ground army and income at 10:00 equal or better (ln6 17.1k and 355 m/s, ln6n 13.2k and 289), fewer Shurikens lost, no more eco lost to raids (1.5k / 0 at 10:00).  If the ground army trades clearly worse to 10:00
+  (ln6: 6.0k lost for 13.5k, ln6n 10.2k for 14.2k), the stuns did something the 8 s count does not see, and they come back.
+
+### #233 Nano turrets eat an army that fights beside them (found in ln6, 2026-12-24)
+- 11:30-12:30: 63 Brutes lost at x ~7,800 for ~41 Blitzes.  17 of them have a nano turret as killer and no nano died within 3 frames, so it is RECLAIM, not an explosion.  All games: 0-21 of 100-290 army units of ours a game; es1n: OUR nanos ate 91.
+- Mechanic: reclaim takes buildTime / build power whatever the hp: Brute 3,900 / 200 = 19 s for one nano, 2 s for ten; Gator 11 s, Blitz 10 s, Banisher 150 s, Shiva 300 s.  Reach 400, more than a Brute's 350.  560 hp, 230 metal.  So a nest of nanos is the
+  cheapest defence there is against T1, and near nothing against T2 / T3 units with a long build time (that is a reason to break bases with Banishers / Shivas, not Brutes).
+- Raiders already keep out of nano circles and dives hit nanos first; the LINE (N >= 16) aimed at tanks only.  Changed: LINE.NANO = 4 guns per nano in range.
+- Expected: `[EP] line: N of M shoot nanos` rows, and army units of ours eaten 21 -> under 10 in a Blitz game that reaches their base.
+- **#232 result: strikes come BACK (ns1 Blitz, ns1n NEEDS; one game each).**  Without them: army trade to 10:00 5.7k lost for 9.1k (with: 6.0k for 13.5k) and 13.2k for 10.1k (with: 10.2k for 14.2k); enemy army deaths before 10:00 56 and 54 (with: 97 and 102); ground at 14:00
+  33.8k v 36.3k and 31.0k v 40.3k, their non-army losses 3.9k and 1.1k (with: 11.5k and 10.3k).  Not noise-free (one game a side), but both games and every number point the same way, and the rule written before the run was this one.
+- So "died within 8 s of a stun" is a bad measure of what they do.  Candidates for what it misses: the place it looks at is where the pack was SENT, not where it stunned; stunned units do not shoot (our side lives); the enemy's AA and attention go to them.  Judge air support by
+  the ground trade with and without it.
+- **#233 result (ln7 Blitz won 44.3k v 19.4k ground; ln7n NEEDS won 33.9k v 13.8k; one game each).**  Army units of ours eaten 21 -> 3 and 3 -> 1, but NOT shown to be the fix: at most 5 guns ever shot at nanos, the fights stood elsewhere.  Army deaths 134 for 442 and 112 for 357 (ln6: 150 for 351, ln6n 142 for 279).
+  Their non-army losses only 6.5k and 3.1k (ln6 / ln6n 11.5k / 10.3k): a 2:1 army at 12:00-14:00 that does not go in.  Three dives each game, none broke the base: next question.

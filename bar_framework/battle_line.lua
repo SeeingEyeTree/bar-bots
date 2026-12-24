@@ -9,7 +9,8 @@
 --   each unit shoots at the enemy nearest to it, so the shots spread along their front
 -- Plan(units { uid, x, z, r }, foes { uid, x, z }, cfg, state) -> { [uid] = { x, z, tid } }, columns, rows.  O(units x foes): give it the FOES nearest ones.
 local M = {}
-M.CFG = { N = 16, GAP = 52, ROW = 42, ROWS = 3, WRAP = 1.0, BEND = 1.9, EDGE = 0.92, NEAREST = 0.5, TURN = 0.3, FOES = 40, FOE_R = 900 }
+M.CFG = { N = 16, GAP = 52, ROW = 42, ROWS = 3, WRAP = 1.0, BEND = 1.9, EDGE = 0.92, NEAREST = 0.5, TURN = 0.3, FOES = 40, FOE_R = 900,
+          NANO = false }   -- NANO (early_pair LinePlan): guns per enemy nano turret in range, before the tanks; false = tanks only
 
 local sqrt, cos, sin, abs, min, max, ceil, floor = math.sqrt, math.cos, math.sin, math.abs, math.min, math.max, math.ceil, math.floor
 

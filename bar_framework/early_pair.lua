@@ -651,11 +651,15 @@ local function LinePlan(frame, sq, lead, tx, tz)
     sq.line = sq.line or {}
     local S = sq.line
     if #lead < O.N * (S.on and 0.75 or 1) then S.on = nil; return nil end
-    local foes = {}
+    local foes, nanos = {}, {}
     for _, eid in ipairs(Spring.GetUnitsInCylinder(tx, tz, O.FOE_R) or {}) do
         if Spring.GetUnitAllyTeam(eid) ~= allyID then
             local defID = Spring.GetUnitDefID(eid)
             local c = defID and EI.Class and EI.Class(defID)
+            if O.NANO and c and c.builder and not c.factory and not c.mobile then
+                local x, _, z = Spring.GetUnitPosition(eid)
+                if x then nanos[#nanos + 1] = { uid = eid, x = x, z = z, n = 0 } end
+            end
             if c and c.armed and c.hitsGnd and not c.aaOnly and not c.commander and not (UnitDefs[defID] or {}).canFly then
                 local x, _, z = Spring.GetUnitPosition(eid)
                 if x then foes[#foes + 1] = { uid = eid, x = x, z = z, d = Dist(x, z, tx, tz) } end
@@ -668,6 +672,17 @@ local function LinePlan(frame, sq, lead, tx, tz)
     local us = {}
     for _, u in ipairs(lead) do us[#us + 1] = { uid = u.uid, x = u.x, z = u.z, r = rangeOf[u.d] or 230 } end
     local at, cols, rows = BL.Plan(us, foes, O, S)
+    -- LINE.NANO = guns per nano (2026-12-24, #233): a nano turret RECLAIMS what stands within 400 of it whatever its hp (a Brute in 19 s, ten nanos in 2) and has 560 hp:
+    -- whoever has one in range shoots it before the tanks
+    if #nanos > 0 then
+        local shot = 0
+        for _, u in ipairs(us) do
+            local b, bd
+            for _, e in ipairs(nanos) do local d = Dist(u.x, u.z, e.x, e.z); if d <= u.r and e.n < O.NANO and (not b or d < bd) then b, bd = e, d end end
+            if b and at[u.uid] then b.n, shot = b.n + 1, shot + 1; at[u.uid].tid = b.uid end
+        end
+        if shot > 0 and frame - (S.nanoF or -1e9) >= 300 then S.nanoF = frame; Log(frame, "line: %d of %d shoot nanos (%d in reach of the fight)", shot, #us, #nanos) end
+    end
     if not S.on or frame - (S.sayF or -1e9) >= 450 then
         S.sayF = frame
         Log(frame, "line: %d of ours in %d columns, %d rows, along %d of theirs", #lead, cols, rows, #foes)
