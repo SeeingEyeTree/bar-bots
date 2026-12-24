@@ -1413,3 +1413,8 @@ Goal in the user's words: "I want to try and get a lead with just good shuriken 
     Expected: `join` quiet near 0; what is left names the next cause.
 - **#208 result, second dive game (dv2n, NEEDS: lost on score):** counting who can come moved the dives to the far side of their base ("11721,8189 ... 23 known, 7,171 away"), a march round it with 38-48 units while the armies were
   even (26.9k v 24.7k at 11:00).  None reached a building.  Now without 2 x their army (enemy model or what is known, the larger) only a place within 3,000 of way (`DIVE.LEAD`, `NEAR`): trim when even, go in when far ahead.
+- **#208 result, the user's game against BARb (deployed 1c5b5ee, before `COUNT` / `FREE` / `LEAD`):** the first dive that ended a game.  On their commander from 8:23, 33-68 units worth 310-473 against 31-149 known there; BARb's
+  commander dead at 9:50.  From 5:33 to 7:01 the group mostly held off (49-102 against 58-119 known).  The rez bots stayed home in it (0 wrecks allowed to 7:00 at least), as #210 says.
+- **#212 (user 2026-12-24, `studying`): "How does the bot know where the enemy spawned."**  Harness games: `Spring.GetTeamStartPosition` of the enemy gives the exact point (`map_model` ResolveFoe, "start_pos").  The user's
+  game: "start_box", the middle of the box.  Test games now run with `METALBOT_BLIND_START=1` (from dl1 on); all earlier ones had the point.  SEARCH starts all 4 scouts at the box's corner nearest slice 1, so how soon the
+  base is found hangs on where it is.  Asked: one scout to each quarter, and blind by default.
