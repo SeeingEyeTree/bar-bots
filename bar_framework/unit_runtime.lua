@@ -1931,7 +1931,7 @@ local function PublishState(frame)
     end
     local threats = {}
     for _, g in ipairs(RESP and RESP.clusters or {}) do
-        threats[#threats + 1] = { x = g.x, z = g.z, channel = g.channel, score = g.score }
+        threats[#threats + 1] = { x = g.x, z = g.z, channel = g.channel, score = g.score or math.max(g.gnd or 0, g.air or 0) }      -- (2026-12-24, #246: the groups have no score, so slot_spine FIRST_THREAT_MIN never let one pass)
     end
     mb.threats = threats
     if EI then mb.intel = EI.Summary(frame) end

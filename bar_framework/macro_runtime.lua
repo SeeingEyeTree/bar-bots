@@ -212,6 +212,10 @@ M.DEFAULTS = {
     CON_HOLD_INC        = false,
     FRONT_T2            = false,    -- { INC, PER, MAX, UNIT }: the T2 radar and T2 guns at the forward crew's post (defense_crew.lua)
     T2_RADAR            = false,    -- income from which defense_crew keeps one T2 radar in front of home (needs a T2 con)
+    -- SPINE_LEND { WAIT_S, KEEP, N, UNTIL } (2026-12-24, #244: over 11 games the second vehicle lab stood ordered 10-119 s, median 43, with nobody to build it: the one vehicle lab makes Gators, no
+    -- con, from 4:12 to 5:30): a spine lab job WAIT_S without a builder and no spine con idle -> the nearest line con builds it, while more than KEEP are on the line; N times at most,
+    -- before UNTIL.  BANDS BORROW gives it a lane again after.
+    SPINE_LEND          = false,
     AIR_DENY            = false,    -- { LOST, WINDOW_S, MIN, K, MAX, MAX_S, REST_S } (2026-12-23, air_deny.lua): air cons shot down in a row -> fighters first, no new air con
     LINE_CON_ANY        = false,    -- 2026-12-23 (game n6, lost: 5 band builders from 6:00 to 9:30 with 2-5k banked; con #8 was ordered at 6:20 into a lab that was eaten at 6:26, #9
                                     -- waited 110 s in one air lab behind Shurikens / fighters / scouts put ahead of it): BANDS AIR_CONS orders go to the T1 air lab with the
@@ -1017,8 +1021,37 @@ function TS.BandsBorrow(frame)
     end
 end
 
+function TS.SpineLend(frame)
+    local L = CFG.SPINE_LEND
+    if not L or frame % 15 ~= 0 or frame > (L.UNTIL or 8 * 60 * 30) or (TS.lentN or 0) >= (L.N or 3) or frame - (TS.lentF or -1e9) < 600 then return end
+    if not (crew and trans and trans.CB and trans.spineMod and trans.spineMod.PoolCount and trans.spineMod.ConWanted and trans.spineMod.AdoptCon) then return end
+    local P = trans.spineMod.PoolCount()
+    local s = P.site
+    if not s or P.idle > 0 or frame - s.since < (L.WAIT_S or 3) * 30 then return end
+    local best, bd, n = nil, nil, 0
+    for id, c in pairs(crew.cons) do
+        local d = not c.cmdr and spGetUnitDefID(id)
+        if d and not (UnitDefs[d] or {}).canFly then
+            n = n + 1
+            local can = c.phase ~= "suspended" and not c.curJob
+            for wd in pairs(trans.spineMod.ConWanted()) do if not trans.BP.CanBuild(d, wd) then can = false end end
+            local x, _, z = spGetUnitPosition(id)
+            local v = can and x and math.sqrt((x - s.x) ^ 2 + (z - s.z) ^ 2) + (c.phase == "build" and 200 or 0)      -- (one in the middle of a building: 200 further)
+            if v and (not bd or v < bd or v == bd and id < best) then best, bd = id, v end
+        end
+    end
+    if not best or n <= (L.KEEP or 3) then return end
+    LC.Release(crew, best)
+    CB.Release(trans.CB, best, true)
+    CB.Claim(trans.CB, best, "spine")
+    trans.spineMod.AdoptCon(best)
+    TS.lentN, TS.lentF = (TS.lentN or 0) + 1, frame
+    Spring.Echo(string.format("[BND] %s line con %d is lent to the spine: a lab job waited %d s for a builder, %d away (%d on the line, %d so far)", Clock(frame), best, math.floor((frame - s.since) / 30), math.floor(bd), n - 1, TS.lentN))
+end
+
 local function MaybeQueueNextCon(frame, res)
     TS.BandsBorrow(frame)
+    TS.SpineLend(frame)
     if CFG.LINE_CON_ANY and TS.conOrderOpen and TS.lineConLab and TS.conOpenF and frame - TS.conOpenF > 30
        and (not spGetUnitDefID(TS.lineConLab) or (trans and trans.t2dEating and trans.t2dEating[TS.lineConLab])) and not next(TS.pendingCons) then
         Spring.Echo(string.format("[BND] %s the lab of the open con order is gone: ordered again", Clock(frame)))

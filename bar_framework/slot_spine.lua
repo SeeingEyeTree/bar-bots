@@ -877,11 +877,14 @@ function M.PoolCount()
             end
         end
     end
-    local waiting = 0                -- lab jobs with no builder yet (macro_runtime BandsBorrow: an idle con is theirs first)
+    local waiting, site = 0, nil     -- lab jobs with no builder yet (macro_runtime BandsBorrow: an idle con is theirs first); site: the first one's place (SPINE_LEND)
     for _, ses in ipairs(S and S.sessions or {}) do
-        if ses.kind ~= "block" and not ses.done and #(ses.state and ses.state.builders or {}) == 0 then waiting = waiting + 1 end
+        if ses.kind ~= "block" and not ses.done and #(ses.state and ses.state.builders or {}) == 0 then
+            waiting = waiting + 1
+            if not site and ses.slot and ses.slot.wx and ses.noConF then site = { x = ses.slot.wx, z = ses.slot.wz, since = ses.noConF } end
+        end
     end
-    return { total = total, idle = idle, waiting = waiting }
+    return { total = total, idle = idle, waiting = waiting, site = site }
 end
 
 -- (the older entry points: the DRAGON_ECO macro and the tests call these; a borrow here may also take a builder off a block job)

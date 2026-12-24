@@ -1393,3 +1393,16 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Root cause:** CON_HOLD_VALUE stops new air constructors while any 800 metal raid is near the eco, for as long as raids go on.
 - **Measure:** `[LT] CON HOLD` rows now name their cause (raid / their fighters), `CON HOLD over` when the 45 s cap ends it.
 - **Before -> after:** NOT shown: 13-15 hold rows in the raided games, 1-7 since, but no later game was raided the same way.
+
+## #127 A won game not finished: the main group drives round their base (2026-12-24)
+- **Problem:** 38.7k v 10.9k at 14:00 (lo1w) and no kill by 20:00; the Gator / Brute group dived at the wind field behind the enemy base, 3,500-6,900 of way, losing the front unit every few seconds.
+- **Root cause:** a dive's place needs 3 to 1 of the group's own strength; the Banishers standing beside the near places were not counted, so only the far, empty places passed, and with a 2 to 1 lead no distance was too far.
+- **Measure:** `dive_report.py <tag>`: metal aimed at, gone there, lost, by length of way; the `body DIVES` row now ends with `guns there N`.
+- **Before -> after:** ten games: 17 of 29 dives over 3,500, 245k aimed at, 23k gone there, 166k lost.  lq1m: 0 of 3 (all 552-1,910), 8.4k gone for 5.0k aimed at, 12.0k lost, game won at ~16:50.  One game.
+
+## #128 An option that never worked: FIRST_THREAT_MIN (2026-12-24)
+- **Problem:** the first spine cells (the second vehicle lab) refused for 60 s because of a few Grunts, though VECH sets the option against that (lp1m, ln15m).
+- **Root cause:** `mb.threats` publishes `g.score`; the intruder groups have no `score`, and grid_recovery's ThreatNear takes a missing one as a threat.  Nothing warned: the option exists and the module binds.
+- **Measure:** `[SLOT] ... refused: threat` rows before the second block; time from "first block opens" to "slot 1: building".
+- **Before -> after:** 60-61 s in 2 of 10 games -> no refusal in lq1m (ordered 4:43).
+- **Same games, #244:** the job then waited 10-119 s (median 43) for a builder -> a line con is lent after 3-4 s (lp1m, lq1m; `[BND] ... is lent to the spine`).

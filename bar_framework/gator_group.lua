@@ -57,6 +57,11 @@ M.DIVE = { MIN = 150, K = 3, OFF = 0.6, STAY = 0.4, PASS = 6, CELL = 500, DEF_R 
            -- COM_LEAD { K, MIN, S } (nil = off; #235, lk2w: 60-140k of army v 12-22k and never at him, the body itself was worth 150-230): with K x their army a body worth MIN is enough (not COM), and a
            -- sighting S seconds old will do
            HUNT = nil, COM_LEAD = nil,
+           -- MAXD (nil = off; 2026-12-24, #245): no building further than this along the way.  17 dives of 3500+ in ten games, 81 s each: 245k aimed at, 23k of it gone after, 166k of Gators / Brutes lost,
+           -- all round their base to the wind field behind it.  (Their commander is worth any way.)
+           -- ALLY { UNITS, R } (nil = off; #245): our slow guns (the Banishers' groups) within R of the place, or of the body, count with the body: lo1w 14:00, 17 Banishers stood before the labs the body
+           -- found too strong by itself, and it drove off to the far side
+           MAXD = nil, ALLY = nil,
            -- STAY: a dive under way goes on (K x this = 1.2 to one, what a fight starts at) while the body or the place it is going to is no worse; another place needs K x OFF.
            -- 45 dive ends in six games (2026-12-24): 29 of them at 1.5-1.8 to one, i.e. out of fights we were winning.
            COME_R = 3500, COME_S = 90 }      -- COME_R: their moving units this near the place count too, less the further off (they come to meet us); COME_S: seen this lately
@@ -195,13 +200,31 @@ function M.New(X, cfg)
         end
         return n
     end
+    -- ALLY: what our slow guns near a place are worth, in the body's own measure
+    local guns
+    local function Ally(frame, x, z)
+        local A = G.DIVE.ALLY
+        if not A then return 0 end
+        if not guns or frame - guns.f >= 45 then
+            guns = { f = frame }
+            local ids = {}
+            for name in pairs(A.UNITS or {}) do local d = (UnitDefNames or {})[name]; if d then ids[#ids + 1] = d.id end end
+            for _, uid in ipairs(#ids > 0 and Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), ids) or {}) do
+                local gx, _, gz = Spring.GetUnitPosition(uid)
+                if gx and not Spring.GetUnitIsBeingBuilt(uid) then guns[#guns + 1] = { x = gx, z = gz, v = X.Need(Spring.GetUnitDefID(uid)) * X.HpFrac(uid) } end
+            end
+        end
+        local v, R = 0, A.R or 1300
+        for _, g in ipairs(guns) do if Dist(g.x, g.z, x, z) <= R then v = v + g.v end end
+        return v
+    end
     -- DIVE: the place to go in at, or nil: { x, z, v, def, name, com }
     local dfld
     local function DiveAt(frame, body, ours)
         local D, way = G.DIVE, X.Way()
         if not way or ours < D.MIN * (P.dive and D.OFF or 1) then return end
         local k = D.K * (P.dive and D.OFF or 1)
-        if Known(frame, body.x, body.z, D.DEF_R) * (P.dive and D.K * D.STAY or k) > ours then return end
+        if Known(frame, body.x, body.z, D.DEF_R) * (P.dive and D.K * D.STAY or k) > ours + Ally(frame, body.x, body.z) then return end
         if not dfld or frame - dfld.f >= 60 or Dist(dfld.x, dfld.z, body.x, body.z) > 500 then dfld = way.Field(frame, body.x, body.z, ours, true) end
         local cells = {}
         for _, rec in ipairs(EI.EcoRecords()) do
@@ -232,13 +255,13 @@ function M.New(X, cfg)
         P.leadNote = string.format("army %.0f v %.0f", mb and mb.armyGround or 0, est)
         local him = false                                              -- (COM_LEAD: he can be had now, so the building the dive is at does not hold it)
         if far and P.dive and not P.dive.com and list[1] and list[1].com and dfld.Cost(com.x, com.z) then
-            him = (Known(frame, com.x, com.z, D.DEF_R) + Come(movers, com.x, com.z)) * k <= ours
+            him = (Known(frame, com.x, com.z, D.DEF_R) + Come(movers, com.x, com.z)) * k <= ours + Ally(frame, com.x, com.z)
         end
         if D.HOLD and P.dive and not him then
             for _, q in ipairs(list) do
                 if q.key == P.dive.key then
                     local def = Known(frame, q.x, q.z, D.DEF_R) + Come(movers, q.x, q.z)
-                    if q.v >= D.HOLD * (P.dive.v0 or P.dive.v) and dfld.Cost(q.x, q.z) and def * D.K * D.STAY <= ours then
+                    if q.v >= D.HOLD * (P.dive.v0 or P.dive.v) and dfld.Cost(q.x, q.z) and def * D.K * D.STAY <= ours + Ally(frame, q.x, q.z) then
                         q.def, q.v0 = def, P.dive.v0 or P.dive.v
                         return q
                     end
@@ -248,11 +271,12 @@ function M.New(X, cfg)
         end
         for _, q in ipairs(list) do
             local cost = dfld.Cost(q.x, q.z)
-            if cost and (lead or cost <= D.NEAR) then
+            if cost and (lead or cost <= D.NEAR) and (not D.MAXD or q.com or cost <= D.MAXD) then
                 local def = Known(frame, q.x, q.z, D.DEF_R) + Come(movers, q.x, q.z)
-                if def * (P.dive and P.dive.key == q.key and D.K * D.STAY or k) <= ours then
+                local ally = Ally(frame, q.x, q.z)
+                if def * (P.dive and P.dive.key == q.key and D.K * D.STAY or k) <= ours + ally then
                     local s = q.v / (cost + 1500) ^ (D.FAR or 1) / (1 + G.DEF_K * def / ours) * (P.dive and P.dive.key == q.key and D.STICKY or 1)
-                    if not bs or s > bs then best, bs, q.def = q, s, def end
+                    if not bs or s > bs then best, bs, q.def, q.ally = q, s, def, ally end
                 end
             end
         end
@@ -566,8 +590,8 @@ function M.New(X, cfg)
                 P.dive = G.DIVE and DiveAt(frame, c, ours) or nil
                 if P.dive and (not was or was.key ~= P.dive.key and frame - (P.diveF or -1e9) >= 150) then
                     P.diveF = frame
-                    X.Log(frame, "body DIVES at %.0f,%.0f: %d buildings%s worth %.0f, %.0f known there or near enough to come, ours %.0f (%d units), %.0f away, %s", P.dive.x, P.dive.z, P.dive.n, P.dive.com and " (their COMMANDER)" or "", P.dive.v, P.dive.def or 0,
-                        ours, #c.list, Dist(c.x, c.z, P.dive.x, P.dive.z), P.leadNote or "")
+                    X.Log(frame, "body DIVES at %.0f,%.0f: %d buildings%s worth %.0f, %.0f known there or near enough to come, ours %.0f (%d units), %.0f away, %s, guns there %.0f", P.dive.x, P.dive.z, P.dive.n, P.dive.com and " (their COMMANDER)" or "", P.dive.v, P.dive.def or 0,
+                        ours, #c.list, Dist(c.x, c.z, P.dive.x, P.dive.z), P.leadNote or "", P.dive.ally or 0)
                 elseif was and not P.dive then X.Log(frame, "body's dive is over: ours %.0f, %.0f known round it", ours, Known(frame, c.x, c.z, G.DIVE.DEF_R)) end
             end
             if G.DIVE and G.DIVE.HUNT and P.dive and P.dive.com and com then c.list = Hunt(frame, c.list) end

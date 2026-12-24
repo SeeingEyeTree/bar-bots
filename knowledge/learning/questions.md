@@ -1679,3 +1679,52 @@ User: "The concave logic you are using to get flaking damge works really well in
 - **ln16m (MASS, FILL): points win from behind**, 27.8k v 45.1k at 13:00, 76.8k v 30.0k at 20:00; 21 / 42 / 40 vehicles, 65% of the allowance at 9:20 (57% in ln15m).  They still made more (43 / 54 / 56), so the first minutes stay open.
   Banishers killed 175.8k for 7.0k lost: they turned it, not the Gators.
 - **MASS tonight: L W L W** (ln13m, ln14m, ln15m, ln16m), code changed between games.  Seen in ln16m: 9 fusions started 12-14:00 while behind 28k v 45k; four (14.4k metal) were killed, with 100 winds.
+
+### #244 The second vehicle lab waits for a builder (2026-12-24, status: testing)
+- **Seen:** MASS opens with 3 vehicle labs by ~5:00 and no air lab until ~5:47: 4.7-6.4k of army made by 7:00, ours 2.6-3.9k (1 vehicle lab + 2 air labs).  Our second vehicle lab's frame went down at 5:12 / 5:21 in the two wins, 6:03 / 6:30 in the two losses.
+- **Cause:** the spine orders it at 4:31-5:25 but has nobody to build it: the only vehicle lab makes Gators, no constructor, from ~4:12 to 5:30-5:50.  Wait over 11 games: 10-119 s, median 43.
+- **Change (`SPINE_LEND`, macro_runtime; VECH only):** a spine lab job 3 s without a builder and no idle spine con -> the nearest ground line con builds it (more than 3 must be on the line, 3 loans at most, before 8:00); `BORROW` gives it a lane again.
+- **Expected, written before the games:** wait under 15 s, second lab's frame at ~4:45-5:00, 20-30 s of one line con lost; more vehicles in minutes 6-8.
+- **eco_sim (3 seeds):** seed 3: ordered 4:40, lent 4:44, an idle spine con has a lane again 4:52; income at 14:00 1,194 v 1,168 (no difference).  It also lends for the 6:02 air lab, from 1,200 away.  The sim has no raids, so its waits are short anyway.
+
+### #245 A big lead drives round their base instead of into it (2026-12-24, status: testing)
+- **Point:** lo1w (Wasp, code ca96d99): points win 153.1k v 43.9k, but 38.7k v 10.9k at 14:00 did not end it.  Same as the user's "how does it not win the game".
+- **State:** 13:00-18:00 our army outside the home quarter grew 24k -> 69k and stood at x 4,900-7,700; almost nothing came within 900 of a lab or the commander (8,800, 6,300).  *Not* the cause: 25-30% of
+  the army in our own quarter: that is new units being built or driving out (20k+ made a minute).
+- **What it did:** the Gator / Brute group dived at the wind field behind their base (11,234, 5,749), round the whole base; the front unit died every few seconds and the rest drove on.
+  The Banishers (9-20) stood before the near labs at (8,136, 5,832) by themselves.
+- **Measured, ten games** (scratch `divepay.py`; "there" = buildings gone within 900 of the place, from the snapshots):
+  | way to the place | dives | aimed at | gone there | Gators / Brutes lost |
+  |---|---|---|---|---|
+  | under 1,500 | 5 | 25.0k | 2.7k | 15.3k |
+  | 1,500-2,500 | 5 | 12.9k | 2.9k | 29.1k |
+  | 2,500-3,500 | 2 | 5.1k | 3.6k | 7.8k |
+  | over 3,500 | 17 | 245.5k | 23.0k | 165.8k |
+- **Why:** a place needs 3 to 1 of the group's own strength, and the Banishers standing next to it did not count: every near place failed, the far one passed.
+- **Principle (candidate):** two arms that each judge a fight alone each find it too strong; strength is what can shoot *at that place*, whichever group it belongs to.
+- **Change (gator_group DIVE, VECH only):** `MAXD` 3,000 (their commander excepted), `ALLY`: Banishers / Shivas / Tigers within 1,300 of the place or the body count.
+- **Expected, written before the games:** no dive over 3,000; `guns there` above 0 in most dives after 12:00; more than half of what a dive aims at gone; more labs killed 12-16:00.  Risk: the group stays
+  at the near edge and kills less eco.
+
+### #246 The first spine cell is refused for a minute (2026-12-24, status: testing)
+- **Seen:** lp1m (MASS): bank 501-521 from 4:00, the spine opens 4:49, both first cells "refused: threat", again 5:20, the second vehicle lab ordered 5:50, its frame 6:13.  Same in ln15m (4:24, 4:55; ordered 5:25).
+  Two games of ten.  On our side at that moment: a handful of Grunts and scouts (score 179).
+- **Cause:** VECH has `FIRST_THREAT_MIN` 1e9 since 2026-12-22 for exactly this, and it never worked: `mb.threats` publishes `g.score`, the intruder groups have no such field, and a missing score counts as a threat.
+- **Fix:** unit_runtime publishes the group's ground / air metal as the score.  Only grid_recovery's ThreatNear reads it.
+- **Expected:** no "refused: threat" before the second block; the second vehicle lab is ordered within a few seconds of "first block opens".
+- **Lesson:** an option that names a field another module should publish needs one look at a real row; both checks (option known, module bound) passed for two days.
+- **lo1r (RASCAL, ca96d99): weak points win** 75.2k v 69.6k ground, behind from 9:00 to 19:00 (8.4k v 13.3k; 22.1k v 53.0k at 16:00).  They put 40-70% of income into army, we 20-34%.  Banishers 16x, Brutes 1.6x (#219 stays the user's call).
+
+### #247 The T2 air lab in a game we are losing (2026-12-24, status: testing)
+- **lp1m (MASS, constructor loan): LOST**, commander dead ~16:30; 17.6k v 37.4k at 12:00.  Level to 9:00 (9.8k v 11.2k), then their income 322 / 405 / 518 v 239 / 281 / 328 (9 / 11 / 13:00) and
+  85-107 vehicles a minute v 36-39.  MASS so far: L W L W L.  Banishers 13x, but only 3 by 11:00.
+- **The loan (#244) itself:** lab job ordered 5:50, con lent 5:54, frame 6:13; next one 6:54 -> 6:58.  The order was the late part (#246).
+- **What they buy that we do not** (five MASS games, by 6:00 17.7-18.8k of metal placed v 15.5-17.5k, incomes about level): 3 T1 labs v 1-2 + 2 air labs; 6-10:00 more mex / wind and nanos.
+- **The T2 air lab (2.9k = 12 Brutes), twelve games:** army at that moment behind (lp1m, ln16m, ln15m, ln13m): first T2 con never / 149 s / 137 s / 7 min after; ahead (7 games): 45-60 s in five, 137 and 168 s in two.
+  It came by the LATE rule (from 7:30 at 220 m/s instead of 350).
+- **Principle:** an investment that pays back in minutes is only worth it if the minutes are there; behind, the same metal is the army that buys them.
+- **Change (t2_direct `LATE.LEAD` 0.7, VECH only):** the LATE rule waits while our ground army is under 0.7 x their estimated one; 350 m/s still opens it.
+- **Expected:** v MASS no coraap before ~10:30 when behind, 2-3k more army at 10-11:00; no change when ahead.
+- **lq1m (MASS, #244 + #245 + #246, not yet #247): WON by game over at ~16:50**, 52.5k v 11.2k, from 7.7k v 11.3k at 9:00 and 8.8k v 16.0k at 10:00.  MASS: L W L W L W.
+  #246: no refused cell, second lab ordered 4:43, con lent 4:47, stands 5:44 (6:53 in lp1m).  #245: six dives, all 552-1,910 away, 392-1,226 of guns there each time; in three of them 7.8k + 0.6k went for 5.0k aimed at
+  (12 near dives before: 9.2k for 43k aimed at), Gators / Brutes lost 12.0k.  The T2 air lab came at ~9:00 while behind here too, so the win does not need #247.
