@@ -27,7 +27,7 @@ M.SCHEMA = {
         homeX = "number", homeZ = "number", foeX = "number", foeZ = "number", axisX = "number", axisZ = "number",
         foeDist = "number", threats = "table", raid = "table", airLosses = "number", intel = "table",
         scoutWant = "number", ringRadarWant = "number", callScouts = "number",
-        armyCount = "number", armyValue = "number", armyGround = "number", armyAir = "number", squadHave = "number", squadWant = "number", squadMade = "number", garrisonHave = "number", garrisonWant = "number", garrisonMade = "number", avOwnRate = "number", avEnemyRate = "number", avProjRatio = "number",
+        armyCount = "number", armyValue = "number", armyOwedS = "number", armyGround = "number", armyAir = "number", squadHave = "number", squadWant = "number", squadMade = "number", garrisonHave = "number", garrisonWant = "number", garrisonMade = "number", avOwnRate = "number", avEnemyRate = "number", avProjRatio = "number",
         trade = "table", airKills = "number", airLost = "number", hunt = "boolean", airAlarm = "table", airRaid = "table", raidAir = "table", supportHold = "table", blobs = "table",
         anchors = "table",
         pushTrade = "table",   -- death_ledger.Trade("PUSH", 180): { killed, lost } over the last 3 min (needs/portfolio.lua: heavy's results)     -- defence/anchor.lua (ANCHORS): { [guard key] = anchors alive } (needs/guard.lua's `have`)

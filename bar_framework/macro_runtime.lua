@@ -2258,6 +2258,7 @@ function widget:Initialize()
                                   local maxS, cap = EC.MAX_S or 60, EC.SHARE or 0.45
                                   local left, lastF, spent = maxS, nil, false
                                   local ah, ahF = false, -1e9
+                                  local incA                  -- our income, smoothed over ~30 s
                                   local beatF, beatN = nil, 0
                                   base = function(state, strat)
                                       local sh = b0(state, strat)
@@ -2277,9 +2278,14 @@ function widget:Initialize()
                                           local us, foe = mbA and mbA.armyValue or 0, em and (em.armyEst or em.cls and em.cls.army) or 1e9
                                           local k = (AH.K or 3) * (ah and 0.7 or 1)
                                           local now = us >= (AH.MIN or 25000) * (ah and 0.8 or 1) and us >= k * foe and (v and v.cov180 or 0) >= (AH.VIEW or 0.4) * (ah and 0.6 or 1)
+                                          -- FOE_INC (nil = off; 2026-12-24, lk4: far ahead 12:50-17:30 at 25% army, 29% of the income against their 60% on the same income: 41k v 10k at 15:00 -> 44k v 36k at
+                                          -- 17:00): an army lead over an enemy who can build it again in a minute is no lead; only when the income of their known mexes is under this part of ours
+                                          local incNow = select(4, Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")) or 0
+                                          incA = incA and incA + (incNow - incA) * math.min(1, dt / 30) or incNow
+                                          if AH.FOE_INC and (not em or (em.inc or 1e9) > AH.FOE_INC * (ah and 1.25 or 1) * incA) then now = false end
                                           if now ~= ah and f - ahF >= 300 then
                                               ah, ahF = now, f
-                                              Spring.Echo(string.format("[ECOCUT] %s %s: our army %.0f, theirs about %.0f, %.0f%% of their base in view", Clock(f), now and string.format("far ahead, army at most %.0f%%", 100 * (AH.SHARE or 0.25)) or "no longer far ahead", us, foe, 100 * (v and v.cov180 or 0)))
+                                              Spring.Echo(string.format("[ECOCUT] %s %s: our army %.0f, theirs about %.0f, %.0f%% of their base in view, income %.0f v about %.0f", Clock(f), now and string.format("far ahead, army at most %.0f%%", 100 * (AH.SHARE or 0.25)) or "no longer far ahead", us, foe, 100 * (v and v.cov180 or 0), incA, em and em.inc or -1))
                                           end
                                           if ah then return math.min(sh, AH.SHARE or 0.25) end
                                       end

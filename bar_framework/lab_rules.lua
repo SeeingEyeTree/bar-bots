@@ -734,6 +734,7 @@ local function BudgetUpdate(frame, share, income, metalFill, metalCur, metalStor
     local rate = income * share
     budget.rate = rate
     budget.v = math.min(budget.v + rate * (frame - last) / 30, math.max(400, rate * BUDGET_CAP_SECONDS))
+    if WG and WG.MetalBot then WG.MetalBot.armyOwedS = rate > 5 and budget.v / rate or 0 end      -- seconds of the army's rate not spent (needs/urgent.lua OWED)
 end
 
 local function StancePick(labDefID, labID)

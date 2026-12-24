@@ -1369,3 +1369,15 @@ Keep it light: a measure that does not separate before from after on real runs i
   the front was ordered back to it: a gather step nobody wrote as one.  Now `LEAD_PART` (the furthest third along the way).
 - **Measure:** the enemy tracker's non-army losses to us, 9:00-14:00 (`lost_enemy_mv - lost_enemy_army_mv` of the ENEMY's combat rows).  Do not sum the `[STATS] destroyed` rows: lab frames count at full price there (28.5k against 10.3k).
   **Before -> after:** 7.1k / 3.3k -> 11.5k (Blitz) / 10.3k (NEEDS), one game each.
+
+### #123 The commander nobody went for (2026-12-24)
+- **Problem (user):** "it just needs to kill the enemy, with it".  lk1w and lk2w ended on points at 20:00 with 184k v 1k and 140k v 12k of ground, their commander alive.  **Root cause:** he was one target among the buildings, needed a fresh sighting and a big body,
+  and the units sent there walked to a place, not to him.  Now HUNT / COM_LEAD (gator_group) and COM (skirmish) once our army is three times theirs.
+- **Measure:** `commander_lost killer=` and the minute the game ends.  A lead of 3:1 with him alive 3 minutes later is the flag (read by hand from `[TRK] army` and `commander_lost`).
+  **Before -> after:** alive at 20:00 (2 WASP games) -> killed 17:38 (WASP) / 14:35 (NEEDS), one game each.
+
+### #124 The army's share decided and not spent (2026-12-24)
+- **Problem (user):** big leads at 9-13 min that do not end the game.  lk4: 41k v 10k at 15:00, 44k v 36k at 17:00.  **Root causes:** (1) ECO_CUT AHEAD cut the army to 25% while the enemy had the income to build his again in a minute; (2) in a metal stall the band nanos (HIGH)
+  ate first and the labs (LOW) got what was left: 7-29k of army budget unspent.
+- **Measure:** army value made per minute (change of `army mv` + `lost_army_mv`) as a part of `metal_inc_avg`, both sides, from the tracker rows; `mb.armyOwedS` / `[OWED]` rows live.  Under 0.35 with a share of 0.45 = the budget is not carried out.
+  **Before -> after (11:00-14:00):** 0.25-0.30 (lk5n) -> 0.34-0.46 (lk7n), NEEDS, one game each.

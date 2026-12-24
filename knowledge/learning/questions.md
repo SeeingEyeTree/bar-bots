@@ -1579,3 +1579,48 @@ User: "The concave logic you are using to get flaking damge works really well in
 - **#234 result (ln8 Blitz won, ground 43.9k v 9.2k; ln8n NEEDS won, 34.4k v 23.6k; one game each).**  Median distance to their nearest building 688 / 786 (Blitz, 12:00 / 14:00) but 1,354 / 1,277 (NEEDS, 13:00 / 14:00); 1,233 and 426 looks walked on; no Banisher lost before 14:00 in either.  Army deaths 126 for 434 and
   187 for 296.  Their non-army losses 5.8k and 2.4k: NOT the 8k expected.  Half right: they come nearer against Blitz, not against NEEDS, and the bases still stand.  In ln8 at 13:00 five of eleven were on the first quarter of the way: new ones walk 100 s to the front.
 - Next: 20:00 games, does a 4:1 lead at 14:00 end the game.
+
+### #235 A won game that does not end (lk1w, WASP, 20:00, 2026-12-24)
+- Won: ground 184.4k v 1.3k, their income 551 -> 189, but the commander outlived his army.  43k v 16k at 14:00, 73k v 10k at 17:00: the base took until 19:00.
+- 18:37-20:08: 34-82 units "dived" at him, his hp read 100% at every look.  At 20:00 sixty Brutes stood 690-880 from him, all on one side: a queue behind him, not a ring.  He walks ~33 a second, a Brute 72.  They were put into rows of 14 at where he had been (the same place at 19:31 and 19:46) and
+  turned to a line fight for every few Gators.
+- Changed: DIVE.HUNT (8+ units within 1,500 of him: each straight at where he will be in 1.5 s, on its own bearing, 0.7 x its range short, shooting at nothing else).  Expected: `HUNT` rows with his hp falling, and a game that ends before 20:00.
+- Open: 17:11-18:31 95-109 units worked on 1-2 lone buildings at 11,631,4,340 while ~290 stood elsewhere (HOLD keeps a place while a quarter of its worth stands: one lone fusion is all of it).  Nanos ate 54 of our 299 (18%).
+- **lk1 (Blitz, 20:00): won on phi, not decisive.**  Ground 46k v 50k at 14:00, 63k v 105k at 18:00, 99k v 72k at 20:00; army units lost 445 for 2,419; their income 908 v our 655 at 14:00.  The same bot had them at 43.9k v 9.2k at 14:00 in ln8: the spread between two games is this large, so one pair proves little.
+  The 9:00 fight was lost (22 units at x 7,900); no fault in the behaviour found.  That a 5:1 trade did not win ground: they make Blitzes as fast as we kill them, so only their nanos / labs end it.
+- **#217 (first T3 lab far back), studied:** lk1 / lk1w: at x 1,056 / 1,040, 2,000 behind our start, 2 nanos in reach when placed; Shivas (45 a second) round the whole base, the first at the front ~19:45, 2:20 after it was made.  The place is scored on nanos in reach only, while 44 of our 140 nanos stood at x 3,600-4,000.
+  Changed: T2_DIRECT option FWD = 4 (1,000 nearer to the middle of the map = 4 nanos).  Expected: the first corgant at x > 2,800, first Shiva at the front (x > 5,500) before 18:45.
+- **lk3 (NEEDS): their COMMANDER killed at 14:35 by a Banisher, the first real end of a game of this round** (ground 46.8k v 5.2k at 14:00, their income falling 146 -> 114).  Not by HUNT (no row): by the Banishers walking on (#234).  He D-guns at 250, they shoot 800: the tool for him.
+- **lk2w (WASP): won, 139.7k v 12.0k at 20:00, he lived; HUNT never ran.**  A dive at him asked for a body worth 250; it was worth 150-230 while the whole army was 60-140k.  Changed: COM_LEAD (army 3x theirs: a body of 120 will do, a sighting 90 s old will do, a building does not hold the dive) and
+  skirmish COM (same lead: the first Banisher group goes for him).  Expected: `HUNT` / `first group at their commander` rows and him dead within 3 minutes of the first.
+- #217: lk3's first T3 lab stood at x 3,344 (5 nanos in reach) instead of ~1,050; whether the Shivas came sooner is not seen (the game ended).
+- **lk4w (WASP): their commander killed at 17:38 by HUNT** (91.1k v 0.6k ground at 17:00; in lk1w and lk2w he lived to 20:00).  Dives at him from 11:15 on; the first contact was 16:55, his hp 97% at 17:05 and 4% at 17:35: 40-69 units on him, 1-7 in range at a time (they queue behind him).
+  15:48-16:13 up to 50 units stood on the place he had left: a sighting is now forgotten when 4 of ours stand within 400 of it and do not see him.
+
+### #236 A lead over an enemy who can build it again is no lead (2026-12-24, lk4, status: testing)
+- **State:** lk4 (Blitz): 40.8k v 10.0k army at 15:00, 43.5k v 36.0k at 17:00, on equal income (814 v 557, 1048 v 942).  We killed 238k for 77k in the whole game and only 0.2k of buildings 9:00-14:00.
+- **What the bot did:** ECO_CUT AHEAD held the army at 25% from 12:50 to 17:30.  Made per minute 13:00-18:00: we 25-30% of the income, they 54-64%.  In lk4w the same rule was right: their income was 40-290 against our 550-1,278.
+- **Principle:** the army lead counts in minutes of the enemy's production: 10k at 550 m/s and 60% army is half a minute.  Cut the army only when the enemy cannot rebuild it.
+- **Change:** AHEAD `FOE_INC` 0.4 (income of their known mexes, [EM]; it read 540 v 557 real).  **Expected:** Blitz: army share of income 13-17:00 from 0.28 to 0.40+; WASP: the rule still comes on at ~12:00.
+
+### #237 The army's budget lies unspent while the bands eat first (2026-12-24, lk5n, status: testing)
+- **State:** lk5n (NEEDS): win on points, 271k killed for 104k, no building killed 9:00-14:00.  ECO_CUT allowed 45% from 13:18, the army got 16-28% of the income (theirs 64-76%).  Budget unspent: 7k at 13:52, 11.5k at 16:14, 29k at 17:14 (the full bucket, 20 s: more was lost).
+- **Why:** metal stalled most of the time.  BAR feeds HIGH builders first: ~100 band nanos (BAND_HIGH, user: "only take them off high prio when the bot really needs to spend on army"), the labs and their nanos LOW: they had ~600 m/s of build power and got ~200.
+- **Principle:** a share is not a decision until the build power behind it is served; a budget that is always full is a plan nobody carries out.
+- **Change:** needs/urgent.lua `OWED`: over 10 s of unspent budget the labs on armed units and nanos on such units are HIGH too, until under 3 s; the bands stay HIGH.
+- **Eco sim (3 seeds):** income at 14:00 1,098 [1007-1189] with, 1,146 [973-1255] without.  **Expected in a game:** army share of income 13-17:00 from 0.16-0.28 to ~0.40.
+- **lk7n (NEEDS, FOE_INC + OWED):** 107k v 1.8k army at 20:00, their commander killed 19:54 by a Banisher (lk5n: 90k v 48k, alive).  Army share of income 11-14:00 0.34-0.46 (0.25-0.30 in lk5n); their buildings killed 9-14:00 4.5k (0.0k); our income at 14:00 727 (799).
+  From 13:32 ECO_CUT AHEAD held the army at 16-30% again (their income 269 known v 676): right by its rule, and the end still took 6 minutes.
+- **lk6 (Blitz, FOE_INC only): a DRAW.**  Army share 0.29-0.38 (theirs 0.44-0.65); 21k of our eco killed by Blitzes / Brutes 14-16:00.
+
+### #238 One small T2 lab (2026-12-24, status: testing)
+- **Fact (10:00-20:00, metal killed per metal lost, 5 games):** Banishers 5.0, 10.1, 18.3, 41.0, 13.5; Brutes 1.3, 0.9, 0.9, 1.1, 1.7.  The Brutes stand in front and take the shots, so the two are not independent.
+- **State:** 3-8 Banishers at 13:00.  lk6: 400 build power helped the T2 vehicle lab 9:00-12:30, a Banisher every 47+ s; lk5n 1,600: one every 16-17 s (its full speed; the lab also makes radar vehicles, AA and cons).
+- **Why:** NANOS = 16 only chooses the place.  The ring of nanos (t2_direct Ring) is built by the lab's OWN con; a lab built by a line con never got one.
+- **Corrected on the way:** the tracker's `labs` row (0.11-0.22) is not the part of the build power used: it is measured against the fastest a lab can roll units out (metalbot_stats_tracker.lua, lab utilization).
+- **Change:** T2_DIRECT `LINE_RING { N = 12 }` (line cons put the nanos, they guard the lab) and OWED `FIRST = { corban }` (that lab first in a stall).  **Expected:** 12+ Banishers at 13:00 against Blitz (3 in lk6, 10 in lk4).
+- **lk8 (Blitz, FOE_INC + OWED + FIRST, no ring yet): an outright win, their commander dead before 18:00.**  56.8k v 7.3k army at 16:00, their buildings killed 9-14:00 30.9k (lk4 0.2k, lk6 1.8k).  One game; the Blitz games differ a lot from each other (their 9:00 army was 3.6k here, 5-9k in lk4 / lk6), so the early fights did part of it.
+- **lk9 (Blitz, + LINE_RING): LOST on points** (41.7k v 54.9k at 20:00).  Our income 149 / 185 at 8 / 9:00 v 232 / 336; OWED was on from 4:10, the T2 lab took 107 s.  The other OWED games were normal there (37, 43 s), so the cause is not shown; OWED now starts with the first finished T2 lab (`AFTER`).
+  13 nanos were in reach of the lab and 4-9 of them helped it (a Banisher every ~20 s): `LINE_RING.HELP` = 12 of the nanos in reach guard it while it builds a fighting unit.  Corhllt killed 37.3k for 2.5k lost.
+- **lk10r (Rascal, + LINE_RING): an outright win at ~18:00**, 113k v 8.5k ground; 7 nanos put round the T2 lab by the line's cons; 23 Banishers at 15:00, 124k killed for 1k lost.
+- **Blitz so far (20 min):** lk1 W points, lk4 W points, lk6 draw, lk8 W commander, lk9 L.  Not solved: decided by who wins the fights at 8-10:00.

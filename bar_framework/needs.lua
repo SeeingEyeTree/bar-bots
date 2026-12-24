@@ -92,6 +92,7 @@ M.CFG = {
                                -- HEAD + army m/s (smoothed) x LIFE_S / metal per unit of the current mix, alive, ... }; cap_mode ARMY_SLOTS reads it
     CONTEST         = false,   -- (2026-12-16) { UNIT, RAID_FRAC, FROM_FRAME }: the contest group's unit from the eco window on (see Tick)   -- (2026-12-16) fighters vs the enemy air-to-ground units seen (see Tick)
     URGENT          = true,    -- needs/urgent.lua: HIGH builder priority on the labs + nanos building a deadline need (the user's overdraw)
+    OWED            = nil,     -- needs/urgent.lua Owed: { ON = 10, OFF = 3 }: the army's labs at HIGH priority while its budget lies unspent
     PLAN            = nil,     -- the doctrine stance's plan fields (army = "raid", raid_groups, batch, bomb_bank, ...): the bot's config
     LOG_EVERY       = 900,
 }
@@ -848,6 +849,10 @@ function M.Tick(frame, state, strat)
     if C.URGENT then
         local ok, n = pcall(UR.Step, frame, S.needs, strat.slotSpine)
         S.urgentLabs = ok and n or 0
+    end
+    if C.OWED then
+        local ok, err = pcall(UR.Owed, frame, C.OWED)
+        if not ok and not S.owedErr then S.owedErr = true; Spring.Echo("[OWED] error: " .. tostring(err)) end
     end
     if frame - (S.logF or -1e9) >= C.LOG_EVERY then
         S.logF = frame

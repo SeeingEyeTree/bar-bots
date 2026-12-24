@@ -77,6 +77,7 @@ Published by `unit_controller.PublishState` unless noted. All are plain values o
 | `scoutWing` | `scout_wing.lua` (unit_runtime `SCOUT_WING`): `{ orders, air, ground, airHave, groundHave, airBuilding, groundBuilding, airShort, groundShort }` -- the wing's want, alive, in production and short per kind (its scouts are NOT in `scoutWant`'s count) | `lab_rules` (`scout-lab`) `orders` = true once the wing asks the labs itself (`ORDERS`, gates passed): lab_rules' generic `scout` / `scout-ahead` wants then stop. |
 | `ringRadarWant` | ring radar units the T2 labs should trickle | `lab_controller` |
 | `callScouts` | Hawks the attack groups have called | `lab_controller` |
+| `armyOwedS` | seconds of the army budget's rate lying unspent (`lab_rules` BudgetUpdate) | `needs/urgent.lua` OWED |
 | `ecoBeat` | true during a beat of eco only (`macro_runtime` ECO_CUT BEAT): lab_rules holds the need orders the army budget does not refuse; urgent ones go through | `lab_rules` |
 | `mixThen` | true once a T2 vehicle lab stands (match_first MIX): lab_rules MIX_SWAP turns Gator orders into Brutes | `macro` |
 | `shivaSoon` | true from SHIVA.LEAD Banishers before the phase: `t2_direct` WHEN.PHASE may start a gantry | `needs` |

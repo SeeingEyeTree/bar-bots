@@ -1496,7 +1496,7 @@ end
 
 -- Called by line_crew when a job ends.
 function LT.OnJobDone(T, j, state)
-    if j.tag == "bt2nano" then return end      -- (BAND_T2: band_t2.lua watches its nano spots itself)
+    if j.tag == "bt2nano" or j.tag == "t2dring" then return end      -- (BAND_T2: band_t2.lua watches its nano spots itself)
     if j.tag == "vp2" then j.tag = "vp"; LT.OnJobDone(Vp2(T), j, state); j.tag = "vp2"; return end
     if j.tag == "vp2nano" then j.tag = "vpnano"; LT.OnJobDone(Vp2(T), j, state); j.tag = "vp2nano"; return end
     if X.IsT2DirectTag(j.tag) then X.T2DirectJobDone(T, j, state); return end

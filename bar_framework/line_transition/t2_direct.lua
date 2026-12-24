@@ -234,7 +234,7 @@ function M.Install(X)
     end
 
     -- the spot: TestBuildOrder over a 32 grid round the finished band nanos
-    local function Spot(T, def, door, spread, clear)
+    local function Spot(T, def, door, spread, clear, fwd)
         local ns, x0, x1, z0, z1 = {}, 1e9, -1e9, 1e9, -1e9
         for _, s in ipairs(T.L.nanos or {}) do
             if s.state == "nano" and s.unitID and Alive(s.unitID) and not Spring.GetUnitIsBeingBuilt(s.unitID) then
@@ -261,11 +261,16 @@ function M.Install(X)
         end
         local best
         local mx, mz = (x0 + x1) / 2, (z0 + z1) / 2
+        -- FWD (an entry's option; user 2026-12-24: "the first t3 lab was also built far back", #217; game lk1: at x 1,056, 2,000 behind our start, with 2 nanos in reach: a Shiva walks 45 a second,
+        -- round the whole base, 2:20 to the front): a place 1,000 nearer to the middle of the map is worth this many nanos in reach
+        local gx, gz = (Game.mapSizeX or 0) / 2 - mx, (Game.mapSizeZ or 0) / 2 - mz
+        local gl = math.max(1, math.sqrt(gx * gx + gz * gz))
+        gx, gz = gx / gl * (fwd or 0) / 1000, gz / gl * (fwd or 0) / 1000
         for x = x0 - 320, x1 + 320, 32 do
             for z = z0 - 320, z1 + 320, 32 do
                 local n, nw = 0, 0
                 for i = 1, #ns do if (ns[i].wx - x) ^ 2 + (ns[i].wz - z) ^ 2 <= 380 * 380 then n = n + 1; nw = nw + ns[i].w end end
-                local s = nw - 0.001 * math.sqrt((x - mx) ^ 2 + (z - mz) ^ 2)
+                local s = nw - 0.001 * math.sqrt((x - mx) ^ 2 + (z - mz) ^ 2) + (x - mx) * gx + (z - mz) * gz
                 if n > 0 and (not best or s > best.s - 3) then
                     for _, c in ipairs(T.L.slots or {}) do                        -- (a planned cell under it costs a little)
                         if c.state == "free" and math.abs(c.wx - x) < 104 and math.abs(c.wz - z) < 104 then s = s - 0.3 end
@@ -450,6 +455,76 @@ function M.Install(X)
                 Log(T.frame, "%s %d is out for the %s", st.e.CON, uid, st.e.LAB)
                 return true
             end
+        end
+    end
+    -- LINE_RING = { N, PAR, S } on an entry (nil = off; 2026-12-24, game lk6: 400 build power on the T2 vehicle lab 9:00-12:30, a Banisher every 47+ s; lk5n 1,600: one every 16 s, 8 the most it
+    -- had).  Ring below is only for a lab built by its OWN con: one a line con built never got its nanos.  Here the nearest line cons put them round it, PAR at a time, until N reach
+    -- it or S seconds are over: off every lab's way out; a planned band cell they cover is closed.  They guard the lab.
+    local function LineRing(T, st, frame)
+        local R, nd, NANO = st.e.LINE_RING, UnitDefNames["cornanotc"], T.BP.NANO
+        if not nd then return end
+        st.ring = st.ring or { jobs = {}, cons = {}, guardF = 0 }
+        local g, open = st.ring, 0
+        local again = frame - g.guardF >= 90                    -- (this planner runs every ~60 frames at an offset: no frame % n here)
+        if again then g.guardF = frame end
+        for i = #g.jobs, 1, -1 do
+            local j = g.jobs[i]
+            if j.unitID and Alive(j.unitID) and not Spring.GetUnitIsBeingBuilt(j.unitID) then
+                if NANO and again then NANO.Guard(NANO.PRIO.SPINE, j.unitID, st.uid) end
+            elseif j.state == "failed" or j.state == "done" or not Alive(j.con) or frame - j.f0 > 90 * 30 then table.remove(g.jobs, i)
+            else open = open + 1 end
+        end
+        -- HELP = n (lk9: 13 nanos in reach, 4-9 of them on the lab, the others on band jobs): while the lab builds a fighting unit n of the nanos in reach guard it, the nearest first
+        if R.HELP and NANO and again then
+            local cur = Spring.GetUnitIsBuilding(st.uid)
+            local cd = cur and UnitDefs[Spring.GetUnitDefID(cur) or -1]
+            local fight = cd and not cd.isBuilder and #(cd.weapons or {}) > 0
+            local l, keep = {}, {}
+            if fight then
+                for _, n in ipairs(T.BP.NanosInRange(st.x, st.z) or {}) do
+                    local x, _, z = Spring.GetUnitPosition(n)
+                    if x then l[#l + 1] = { n, (x - st.x) ^ 2 + (z - st.z) ^ 2 } end
+                end
+                table.sort(l, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return a[1] < b[1] end)
+                for i = 1, math.min(#l, R.HELP) do if NANO.Guard(NANO.PRIO.SPINE, l[i][1], st.uid) then keep[l[i][1]] = true end end
+            end
+            for n in pairs(g.held or {}) do if not keep[n] and Alive(n) then NANO.Release(n) end end
+            g.held = keep
+        end
+        if g.over then return end
+        local have = #(T.BP.NanosInRange(st.x, st.z) or {})
+        if have >= (R.N or 12) or frame - st.doneF > (R.S or 240) * 30 then
+            if open == 0 then
+                g.over = true
+                for c in pairs(g.cons) do if Alive(c) then BPR.SetLow(c) end end
+                Log(frame, "%s: %d nanos reach it, %d of them put there by the line's cons, %.0f s after it stood", st.e.LAB, have, #g.jobs, (frame - st.doneF) / 30)
+            end
+            return
+        end
+        if open >= (R.PAR or 2) then return end
+        local dx, dz = DIRS[st.f or 0][1], DIRS[st.f or 0][2]
+        local best, bd
+        for ox = -288, 288, 48 do
+            for oz = -288, 288, 48 do
+                local front, side = ox * dx + oz * dz, math.abs(ox * dz - oz * dx)
+                local d = ox * ox + oz * oz
+                if not (front > 0 and side < 110) and math.max(math.abs(ox), math.abs(oz)) >= 96 and (not bd or d < bd) then
+                    local x, z = T.BP.SnapToBuildGrid(nd.id, st.x + ox, st.z + oz, 0)
+                    local free = (Spring.TestBuildOrder(nd.id, x, Spring.GetGroundHeight(x, z) or 0, z, 0) or 0) ~= 0 and not X.InLabWay(T, nd, x, z)
+                    for _, j in ipairs(free and g.jobs or {}) do if math.abs(j.x - x) < 48 and math.abs(j.z - z) < 48 then free = false; break end end
+                    if free then best, bd = { x, z }, d end
+                end
+            end
+        end
+        local b = best and Builder(T, nd, best[1], best[2], nil, 20)
+        if not b then return end
+        for _, L in ipairs({ T.L.slots or {}, T.L.nanos or {} }) do
+            for _, c in ipairs(L) do if c.state == "free" and math.abs(c.wx - best[1]) < 48 and math.abs(c.wz - best[2]) < 48 then c.state = "reserved" end end
+        end
+        local j = { name = nd.name, x = best[1], z = best[2], f = 0, tag = "t2dring", urgent = true, con = b, f0 = frame }
+        if T.LC.QueueJob(T.crew, b, j) then
+            g.jobs[#g.jobs + 1] = j
+            if not g.cons[b] then g.cons[b] = true; BPR.SetHigh(b, frame) end
         end
     end
     -- its own con at work: the frame at the site, the finished lab, or neither
@@ -679,6 +754,7 @@ function M.Install(X)
                 elseif not Spring.GetUnitIsBeingBuilt(at) then X.T2DirectJobDone(T, { name = def.name, t2d = st, unitID = at }, "done") end
             end
             if st.uid and st.con and not st.own then Ring(T, st, frame) end
+            if st.e.LINE_RING and st.state == "done" and Alive(st.uid) and not st.con then LineRing(T, st, frame) end
             local P, par = st.e.PAR, false
             if P and st.e.REPEAT and not st.next and st.state and st.state ~= "done" and (res and res.metal or 0) >= math.max(5000, (P.BANK_S or 12) * inc) then
                 local n = 0
@@ -723,7 +799,7 @@ function M.Install(X)
                         Log(frame, "the %s's place is kept at (%.0f, %.0f), the %s goes %.0f beside it", nd.name, big.x, big.z, def.name, math.sqrt((sp.x - big.x) ^ 2 + (sp.z - big.z) ^ 2))
                     end
                 elseif st.keep and Free(def, st.keep.x, st.keep.z, st.keep.f) then sp = st.keep
-                else sp = Spot(T, def, st.e.DOOR, st.e.REPEAT or st.rep, st.e.CLEAR) end
+                else sp = Spot(T, def, st.e.DOOR, st.e.REPEAT or st.rep, st.e.CLEAR, st.e.FWD) end
                 local con, way
                 if sp then con, way = Builder(T, def, sp.x, sp.z, st.bad, st.e.BUSY_S, st.e.PATHS) end
                 if sp then st.sx, st.sz = sp.x, sp.z end

@@ -26,6 +26,9 @@ M.CFG = {
     -- range of 800: they lined up on the contest's front, 8k of Brutes that gave way to 17k, while they were 23k themselves): from MIN units on the main group goes for the enemy building
     -- nearest to it and stands STAND x its range short of it, as far as the odds along the way allow; the target is kept until one is KEEP x as near.  nil = off
     PRESS = nil,
+    -- COM { K, S } (nil = off; 2026-12-24, #235; lk3 14:35: a Banisher killed their commander, he D-guns at 250, it shoots 800): with our ground army K x theirs the first group's target is their
+    -- commander where he was seen in the last S seconds, not the nearest building; the odds along the way still say how far
+    COM = nil,
     -- GROUPS { UNIT, N, MAX, APART } (user 2026-12-23: "~12 banishers ... You can have 2 groups of 6 and that works pretty well"): with PRESS, from 2 N UNITs in the main group on they go as
     -- MAX groups at most of N or more, each for its own building, APART from the other's; everything else (Shivas, Catapults) is a group of its own from PRESS.MIN on.  nil = off
     GROUPS = nil,
@@ -154,6 +157,17 @@ local function Plan(frame, ids)
             end
         end
     end
+    local comAt
+    if C.COM then
+        local mb = WG and WG.MetalBot
+        local est = 0
+        for i = 1, #foes do if foes[i].m then est = est + foes[i].v end end
+        est = math.max(1, est, mb and mb.enemyModel and mb.enemyModel.armyEst or 0)
+        if (mb and mb.armyGround or 0) >= (C.COM.K or 3) * est then
+            for _, rec in ipairs(EI.ArmedRecords()) do if rec.c.commander and rec.x and frame - (rec.frame or 0) <= (C.COM.S or 90) * 30 then comAt = { x = rec.x, z = rec.z } end end
+        end
+        if comAt and not G.comF or comAt and frame - G.comF >= 900 then G.comF = frame; Log(frame, "first group at their commander, %.0f,%.0f (army %.0f v %.0f)", comAt.x, comAt.z, mb.armyGround or 0, est) end
+    end
     -- PRESS: the building this group goes for; `key` keeps its choice, `taken` = the targets of the groups before it
     local function Press(ids, key, taken, apart)
         local P = C.PRESS
@@ -238,6 +252,7 @@ local function Plan(frame, ids)
             if best and not (old and bd > (P.KEEP or 0.6) * old) then T = { x = best.x, z = best.z }; G.press = T
             elseif not old then T = nil; G.press = nil end
             bd = nil
+            if comAt then T = comAt end
             if T then m.x, m.z, m.why, m.short = T.x, T.z, "building", (P.STAND or 0.85) * units[m.ids[1]].r end
         end
         if not m.x then
@@ -251,8 +266,8 @@ local function Plan(frame, ids)
         if not m.x then m.x, m.z, m.why = fx, fz, "base" end
         local parts = P and C.GROUPS and m.why == "building" and Split(m.ids)
         local taken = {}
-        for _, g in ipairs(parts or {}) do
-            local T = Press(g.ids, g.key, taken, C.GROUPS.APART or 1200) or { x = m.x, z = m.z }
+        for i, g in ipairs(parts or {}) do
+            local T = i == 1 and comAt or Press(g.ids, g.key, taken, C.GROUPS.APART or 1200) or { x = m.x, z = m.z }
             taken[#taken + 1] = T
             g.x, g.z, g.why, g.short = T.x, T.z, "building", (P.STAND or 0.85) * units[g.ids[1]].r
             squads[#squads + 1] = g

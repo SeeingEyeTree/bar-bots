@@ -52,6 +52,11 @@ M.DIVE = { MIN = 150, K = 3, OFF = 0.6, STAY = 0.4, PASS = 6, CELL = 500, DEF_R 
            -- HOLD (nil = off; 2026-12-24, ln4: 24.6k ground v 5.9k at 11:00; 53 units dived at 10 buildings 1,157 away, 20 s later at others 4,845 away behind the base, 14 s later at a third place; none
            -- reached, theirs 26k at 13:00): the place a dive goes to stays while HOLD of what stood there still does and it is not too strong.  FAR (nil = 1): the power the way counts with
            HOLD = nil, FAR = nil,
+           -- HUNT { R, N, LEAD_S } (nil = off; 2026-12-24, lk1w 18:37-20:08, #235: 34-82 units "dived" at the commander for 90 s and he kept every hp: they trailed 690-880 behind him, sent into rows of 14 at
+           -- where he had been, stopping for every Gator): with him the place of the dive, N or more units within R of him drive each straight at where he will be in LEAD_S and shoot at nothing else
+           -- COM_LEAD { K, MIN, S } (nil = off; #235, lk2w: 60-140k of army v 12-22k and never at him, the body itself was worth 150-230): with K x their army a body worth MIN is enough (not COM), and a
+           -- sighting S seconds old will do
+           HUNT = nil, COM_LEAD = nil,
            -- STAY: a dive under way goes on (K x this = 1.2 to one, what a fight starts at) while the body or the place it is going to is no worse; another place needs K x OFF.
            -- 45 dive ends in six games (2026-12-24): 29 of them at 1.5-1.8 to one, i.e. out of fights we were winning.
            COME_R = 3500, COME_S = 90 }      -- COME_R: their moving units this near the place count too, less the further off (they come to meet us); COME_S: seen this lately
@@ -211,8 +216,6 @@ function M.New(X, cfg)
         end
         local list = {}
         for _, q in pairs(cells) do q.x, q.z = q.x / q.n, q.z / q.n; list[#list + 1] = q end
-        if ours >= D.COM and com and frame - com.f <= D.COM_S * 30 then list[#list + 1] = { x = com.x, z = com.z, n = 1, v = D.COM_V, key = -1, com = com.uid } end
-        table.sort(list, function(p, q) return p.key < q.key end)
         local best, bs
         local movers = Movers(frame)
         local mb = WG and WG.MetalBot
@@ -220,8 +223,18 @@ function M.New(X, cfg)
         for _, m in ipairs(movers) do all = all + m.need * (C.MICRO.NEED_VALUE or 20) end
         local est = math.max(all, mb and mb.enemyModel and mb.enemyModel.armyEst or 0)
         local lead = (mb and mb.armyGround or 0) >= D.LEAD * est
+        local CL = D.COM_LEAD
+        local far = CL and (mb and mb.armyGround or 0) >= (CL.K or 3) * math.max(1, est)
+        if com and ours >= (far and (CL.MIN or 120) or D.COM) and frame - com.f <= (far and (CL.S or 90) or D.COM_S) * 30 then
+            list[#list + 1] = { x = com.x, z = com.z, n = 1, v = D.COM_V, key = -1, com = com.uid }
+        end
+        table.sort(list, function(p, q) return p.key < q.key end)
         P.leadNote = string.format("army %.0f v %.0f", mb and mb.armyGround or 0, est)
-        if D.HOLD and P.dive then
+        local him = false                                              -- (COM_LEAD: he can be had now, so the building the dive is at does not hold it)
+        if far and P.dive and not P.dive.com and list[1] and list[1].com and dfld.Cost(com.x, com.z) then
+            him = (Known(frame, com.x, com.z, D.DEF_R) + Come(movers, com.x, com.z)) * k <= ours
+        end
+        if D.HOLD and P.dive and not him then
             for _, q in ipairs(list) do
                 if q.key == P.dive.key then
                     local def = Known(frame, q.x, q.z, D.DEF_R) + Come(movers, q.x, q.z)
@@ -359,6 +372,39 @@ function M.New(X, cfg)
         for i = 1, n do x, z = x + l[i].u.x, z + l[i].u.z end
         return x / n, z / n
     end
+    -- DIVE.HUNT: who is near their commander goes for him; the others are given back
+    local huntF = -1e9
+    local function Hunt(frame, list)
+        local H = G.DIVE.HUNT
+        local x, _, z = Spring.GetUnitPosition(com.uid)
+        local cx, cz = x or com.x, z or com.z
+        local near, rest, inR = {}, {}, 0
+        for _, u in ipairs(list) do if Dist(u.x, u.z, cx, cz) <= (H.R or 1500) then near[#near + 1] = u else rest[#rest + 1] = u end end
+        if #near < (H.N or 8) then return list end
+        local vx, _, vz
+        if x then vx, _, vz = Spring.GetUnitVelocity(com.uid) end
+        local tx, tz = cx + (vx or 0) * 30 * (H.LEAD_S or 1.5), cz + (vz or 0) * 30 * (H.LEAD_S or 1.5)
+        for _, u in ipairs(near) do
+            local r = ((UnitDefs[u.d] or {}).maxWeaponRange or 230)
+            local d = math.max(1, Dist(u.x, u.z, tx, tz))
+            local k = math.max(0, d - 0.7 * r) / d                    -- (on its own bearing, 0.7 x its range from him)
+            X.Move(frame, u.uid, u.x + (tx - u.x) * k, u.z + (tz - u.z) * k, true)
+            X.SetTarget(u.uid, x and com.uid or nil)
+            if Dist(u.x, u.z, cx, cz) <= r then inR = inR + 1 end
+        end
+        -- (lk4w 15:48-16:13: up to 50 units on the place he had left: who stands there and does not see him forgets that sighting)
+        if not x then
+            local at = 0
+            for _, u in ipairs(near) do if Dist(u.x, u.z, cx, cz) <= 400 then at = at + 1 end end
+            if at >= 4 then P.comGone = com.f; X.Log(frame, "HUNT: he is not at %.0f,%.0f any more (seen %.0f s ago)", cx, cz, (frame - com.f) / 30) end
+        end
+        if frame - huntF >= 150 then
+            huntF = frame
+            local hp, mhp = Spring.GetUnitHealth(com.uid)
+            X.Log(frame, "HUNT: %d units on their commander at %.0f,%.0f, %d in range, hp %s", #near, cx, cz, inR, hp and mhp and string.format("%.0f%%", 100 * hp / mhp) or "not seen")
+        end
+        return rest
+    end
     -- away from (ex, ez): to the nearest other cluster that is not on the enemy's side, else toward home
     local function FallBack(frame, c, all, ex, ez, hx, hz)
         local ax, az = c.x - ex, c.z - ez
@@ -486,7 +532,8 @@ function M.New(X, cfg)
         local fx, fz = MM.Foe()
         local hx, hz = MM.Base()
         if not (hx and fx) then return end
-        for _, rec in ipairs(EI.ArmedRecords()) do if rec.c.commander then com = { x = rec.x, z = rec.z, f = rec.frame, uid = rec.uid } end end
+        if com and com.f <= (P.comGone or -1) then com = nil end
+        for _, rec in ipairs(EI.ArmedRecords()) do if rec.c.commander and rec.frame > (P.comGone or -1) then com = { x = rec.x, z = rec.z, f = rec.frame, uid = rec.uid } end end
         local all = Clusters(Units())
         if SO then soH.FallBack, soH.hx, soH.hz = FallBack, hx, hz end
         if #all == 0 then
@@ -523,8 +570,9 @@ function M.New(X, cfg)
                         ours, #c.list, Dist(c.x, c.z, P.dive.x, P.dive.z), P.leadNote or "")
                 elseif was and not P.dive then X.Log(frame, "body's dive is over: ours %.0f, %.0f known round it", ours, Known(frame, c.x, c.z, G.DIVE.DEF_R)) end
             end
+            if G.DIVE and G.DIVE.HUNT and P.dive and P.dive.com and com then c.list = Hunt(frame, c.list) end
             local dc = Dist(c.x, c.z, hx, hz)
-            local struck = WithStrike(frame, c, need, ours)
+            local struck = #c.list > 0 and WithStrike(frame, c, need, ours)
             if isBody then                                              -- who has run past is the reinforcements'
                 local keep = {}
                 need = 0
@@ -533,9 +581,10 @@ function M.New(X, cfg)
                 end
                 foes = keep
             end
-            local was = P.was and P.was[c.list[1].uid]
+            local was = P.was and c.list[1] and P.was[c.list[1].uid]
             local mode
-            if struck then mode = "strike"
+            if #c.list == 0 then mode = "dive"                              -- (HUNT: all of them are on their commander)
+            elseif struck then mode = "strike"
             elseif isBody and P.dive and need * G.DIVE.PASS <= ours then
                 local at = P.dive
                 mode = "dive"
