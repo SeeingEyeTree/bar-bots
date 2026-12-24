@@ -37,8 +37,12 @@ M.CFG = {
     -- over the raiders' group (early_pair GROUP).  Known enemy air-to-ground (seen in the last SEEN frames) worth v: ceil(v x K / a fighter) of them, MIN..MAX, first call on the free ones and an
     -- urgent lab request for the rest.  They go for the air-to-ground within REACH of the group, else fly over it; BACK behind it while the AA known there is over AA_MAX x theirs.
     -- { K = 1, MIN = 3, MAX = 12, SEEN = 1800, REACH = 1500, AA_MAX = 1.0, BACK = 900 }
+    -- TRUCKS (in BODY; nil = off; 2026-12-24, #240, game lk11: 59 of the 77 raiders lost 9:00-11:00 died stunned; over six games an AA truck killed 3.2 aircraft and hardly ever died, a fighter 0.66):
+    -- AA trucks (UNIT) drive BACK behind the group's middle: MIN from the first FROM metal of enemy air-to-ground known, one more for every PER, MAX at most; asked of the labs ahead of the queue
+    -- (they are slow, 52: the first must leave when the first Shurikens are seen)
     BODY = false,
 }
+M.TRUCKS = { UNIT = "cormist", MIN = 2, FROM = 100, PER = 350, MAX = 8, BACK = 120, SPREAD = 110 }
 local CFG = M.CFG
 
 local ARMY, UQ, MM, EI, GroupsFn, BodyFn
@@ -121,6 +125,39 @@ local function IsFighter(defID)
     return v
 end
 
+-- BODY TRUCKS: v = the enemy air-to-ground known; (bx, bz) the group's middle, nil without one
+local function Trucks(frame, T, v, bx, bz, LO)
+    if type(T) ~= "table" then T = {} end
+    local function O(k) if T[k] ~= nil then return T[k] end return M.TRUCKS[k] end
+    local ud = UnitDefNames and UnitDefNames[O("UNIT")]
+    if not ud then return end
+    local mine = UQ.snapshot(teamID).byDef[ud.id] or {}
+    local want = v >= O("FROM") and math.min(O("MAX"), math.max(O("MIN"), math.ceil(v / O("PER")))) or 0
+    if LO then
+        if #mine < want then LO.Request("bodytruck", { picks = { ud.name }, n = want - #mine, tier = "urgent", held_ok = true, over_cons = true, budget = false, require = false }) else LO.Drop("bodytruck") end
+    end
+    if not bx or #mine == 0 then return end
+    local ids = {}
+    for _, uid in ipairs(mine) do ids[#ids + 1] = uid end
+    table.sort(ids)
+    local hx, hz = MM.Home()
+    local d = math.max(1, math.sqrt((hx - bx) ^ 2 + (hz - bz) ^ 2))
+    local ux, uz = (hx - bx) / d, (hz - bz) / d
+    local n, far, near = math.min(#ids, math.max(want, O("MIN"))), 0, 0
+    for i = 1, n do
+        local side = (i - (n + 1) / 2) * O("SPREAD")
+        local x, z = bx + ux * O("BACK") - uz * side, bz + uz * O("BACK") + ux * side
+        ARMY.Claim(ARMY.PRIO.RAID, ids[i], { role = "BODY_AA", cmd = CMD.MOVE, x = x, z = z }, frame)
+        local px, _, pz = Spring.GetUnitPosition(ids[i])
+        if px and (px - bx) ^ 2 + (pz - bz) ^ 2 <= 700 ^ 2 then near = near + 1 else far = far + 1 end
+    end
+    if frame - (S.trkLogF or -1e9) >= 900 then
+        S.trkLogF = frame
+        Spring.Echo(string.format("[FS] %d:%02d TRUCKS: enemy air-to-ground %.0f known, %d AA trucks wanted with the group, %d alive, %d within 700 of it, %d on the way", math.floor(frame / 1800),
+            math.floor(frame / 30) % 60, v, want, #mine, near, far))
+    end
+end
+
 -- BODY: takes its fighters out of the front of `list` (claims them, marks them in `on`); returns the rest
 local function OverBody(frame, list, on, all)
     local B = CFG.BODY
@@ -145,6 +182,7 @@ local function OverBody(frame, list, on, all)
     if LO then
         if fd and #list < want and all < want + 8 then LO.Request("bodyaa", { picks = { fd.name }, n = want - #list, tier = "urgent", held_ok = true, over_cons = true, budget = false, require = false }) else LO.Drop("bodyaa") end
     end
+    if B.TRUCKS then Trucks(frame, B.TRUCKS, v, bx, bz, LO) end
     local k = math.min(want, #list)
     if frame - (S.bodyLogF or -1e9) >= 900 and want > 0 then
         S.bodyLogF = frame

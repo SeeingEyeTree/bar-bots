@@ -1624,3 +1624,31 @@ User: "The concave logic you are using to get flaking damge works really well in
   13 nanos were in reach of the lab and 4-9 of them helped it (a Banisher every ~20 s): `LINE_RING.HELP` = 12 of the nanos in reach guard it while it builds a fighting unit.  Corhllt killed 37.3k for 2.5k lost.
 - **lk10r (Rascal, + LINE_RING): an outright win at ~18:00**, 113k v 8.5k ground; 7 nanos put round the T2 lab by the line's cons; 23 Banishers at 15:00, 124k killed for 1k lost.
 - **Blitz so far (20 min):** lk1 W points, lk4 W points, lk6 draw, lk8 W commander, lk9 L.  Not solved: decided by who wins the fights at 8-10:00.
+- **lk12 (Blitz, the committed code 63c56bc): an outright win at ~17:30**, 40.7k v 10.0k ground at 13:00, 12 Banishers at 13:00 (expected 12+; 3 in lk6, 5 in lk8 / lk9), their non-army losses 24.1k 9-14:00.  Blitz's nanos ate 65 of our 228 dead: still open (#233).
+
+### #239 What decides the Blitz games before 10:00? (2026-12-24, status: queued, a guess from 6 games)
+- **Fact:** income at 10:00 us / them: wins by commander lk8 285 / 226, lk12 331 / 233; the others lk4 299 / 324, lk6 267 / 326, lk9 256 / 371, lk1 348 / 445.  Our own income does not separate them, THEIRS does.
+- **Their constructors we killed by 9:00:** lk8 15 (+ 4.9k of eco), lk12 3; lk4 3, lk6 4, lk9 4, lk1 0.  **Their Brutes made 7:00-10:00:** lk8 10, lk12 7; lk4 29, lk6 10, lk9 37, lk1 20.
+- **Guess, not shown:** a constructor killed early is worth far more than its metal (all it would have built); and the games where they go to Brutes early are the hard ones.  Six games, two wins: too few to call it.
+- **To try:** early raiders and scouts take a constructor in reach before a wind or mex.  First look at what they shoot now when one is in reach.
+
+### #240 Our big early lead stunned to death (2026-12-24, status: testing)
+- **Game lk11 (Blitz, code 63c56bc; a points win, 105.7k v 69.1k at 20:00):** 9.9k v 1.6-2.9k army at 9:00 and nothing finished; 15.1k v 16.9k at 12:00.
+- **State 9:00-11:00:** 24 of the 35 raiders lost in minute 9 and 34-35 of the 42 in minute 10 were STUNNED by their Shurikens (21-37 alive, 80 made 8-10:00) and then shot by a few Blitzes at point-blank.  In lk4 / lk6 / lk9
+  part of the losses go the same way (8:00 10 of 25, 10:00 12 of 15, 10:00 11 of 41); where they hardly make Shurikens (lk8, lk7n) almost none do.
+- **What the bot did:** fighters over the group (#202) are capped at 12, 4 free at 9:15 (12 alive), 12 at 9:45, 1 at 10:45; they die to enemy fighters as fast as they come.  No AA truck was with the raiders: the 3 made at 9:06 are the base's.
+- **What kills aircraft (six Blitz games, ours; their air killed per one made):** flak truck corsent 4.1, AA truck cormist 3.2, light AA tower corrl 2.3, fighter 0.66.  Metal of air killed per metal made: cormist 1.2, corsent 0.5,
+  fighter 0.5.  The trucks hardly ever die (10 of 37, all in one game).  Not a clean comparison: they stood at home, where the enemy comes to them, and fighters also buy vision and cover for our own Shurikens.
+- **Change:** `fighter_screen` BODY `TRUCKS`: 2 AA trucks drive with the group from the first 100 metal of enemy air-to-ground known, +1 per 350, up to 8.  **Expected:** 2 there by ~8:30, stunned share of the 9-11:00 losses well under 77%.
+  **Doubt:** speed 52 against the group's 72+: they may never catch up, or drive alone into their raiders.
+- **ln13 (Blitz, TRUCKS): points win, 135.8k v 9.5k ground at 20:00**, income 2,221 / 1,763; 2-4 trucks within 700 of the group from 8:46 on.  Stunned: 1 of the 67 lost 9:00-11:00, but they had only 5-8 Shurikens alive then;
+  18 of 79 at 12-14:00 (7-12 alive).  **ln13m (MASS): 7-8 of 8 trucks with the group late.**  Both games: cormist 28 made, 214 of their air killed (fighters 0.5 each).  They keep up; that they cut the stunning is not shown.
+
+### #241 Raided at 8:00, the economy never grows again (2026-12-24, status: testing)
+- **Game ln13m (MASS): LOST on points, 52.4k v 59.3k ground + 24k air.**  Our income 261 at 9:00 and 304 at 20:00; theirs 290 and 1,466.  Banishers traded 23 to 1 and kept us alive.  Their raid 8-10:00 killed 23 nanos, 17 mexes, 20 winds.
+- **After it:** mexes 92 -> 105 and winds 133 -> 202 from 9:00 to 14:00 (lk12 143 -> 323, 210 -> 453); 3-5k metal in the bank unspent, energy stalled 40-87% of the time from 11:00.
+- **Why:** 9 line builders at 10:00 (lk12: 27).  Air constructors alive 10 v 31.  Theirs shot 9 down 8-11:00, and new ones were refused: fighters-first (AIR_DENY) 70 s and 45 s, and for the rest CON_HOLD_VALUE: any ground raid worth
+  800 near the eco stops new air constructors for as long as it lasts.  Hold rows: 13-15 in ln13m / lk11 / lk9, 1-5 in lk12 / lk7n / lk3 / ln13.  (Being raided also causes the rows: the count alone proves nothing.)
+- **Principle (user, #219): cut eco for at most a minute.**  This hold had no end.  **Change:** `CON_HOLD_S` = 45: raids less than 60 s apart are one, its hold ends after 45 s.  **Expected:** 4+ air cons a minute 10-14:00 in a raided
+  game (3, 2, 0, 3 here).
+- **Seen, not studied:** "exploiter #5 .. #33" ordered 29 times in 10 s at one place (9:24-9:34); 15k metal went into T1 labs of the spine 10-12:00 while energy was short.
