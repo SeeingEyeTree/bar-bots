@@ -47,6 +47,10 @@ M.CFG = {
     FLOAT_MIN_INCOME = 500,     -- no float-Dragons below this income (eco_sim 2026-11-27: the opening's bank is "30 s of income" at 20 m/s; the old sink: 500)
     FLOAT_S       = 30,         -- dragons before the ladder's end: the bank holds more than this many seconds of income ...
     FLOAT_HOLD_S  = 30,         -- ... for this long (the labs cannot spend it)
+    MASS_FREE_TOP = nil,        -- (2026-12-21, user: "relatively smoothly adding in tigers instead of brutes"; studies/2026-12-21_tigers_in_mass.md) mass may
+                                -- always climb to this raider level (3 = Tigers) without the ladder; the ladder still decides the steps and Demons.
+                                -- The extra over filling the count with the LADDER's rows is still the classes' first; what they leave goes back to mass,
+                                -- whose mix (mass.lua) then upgrades to this level.  nil = the ladder's cap only (as before)
 }
 
 local S = { step = 0, bomb = { state = "build", tier = 1 }, floatF = nil, ladderLog = {} }
@@ -223,7 +227,9 @@ function M.Step(c)
     massFrac = massFrac + math.max(0, left)
 
     -- ── the plan ──
-    plan.mass = { frac = massFrac, rows = mrows, mix = MASS.Solve(mrows, math.max(1, Dm), massFrac * B, c.LabCost), met = massMet, cap = massCap }
+    local solveRows = mrows
+    if C.MASS_FREE_TOP and C.MASS_FREE_TOP > massCap then solveRows = Cut(c.byCat.raider, C.MASS_FREE_TOP) end
+    plan.mass = { frac = massFrac, rows = solveRows, mix = MASS.Solve(solveRows, math.max(1, Dm), massFrac * B, c.LabCost, c.labPay), met = massMet, cap = massCap }
     for _, k in ipairs(classes) do
         if k.key == "heavy" and k.got > 0 then
             plan.heavy = { frac = k.got, rows = k.rows, mix = MASS.Solve(k.rows, k.D, k.got * B, c.LabCost) }

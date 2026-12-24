@@ -97,6 +97,12 @@ M.CFG = {
     --   buildings      the "cluster" groups: value x W_BLD
     -- each over 1 + distance / DIST_SCALE, and only where the enemy ground threat (enemy_intel ThreatAt) is at most the squad's value / ODDS;
     -- the current one is kept unless another scores STICK x it.  Nothing passes: the nearest building group ("cluster"), so it never stands.
+    -- AVOID (2026-12-23, user: "once the banishers are clearly winning the ground just make a big group of tigers and attack where the banishers are not
+    -- attacking"; questions #128): with TARGET "cluster", a group of buildings within R of the Banishers' main front (mb.skirmishAtFront) counts as up to
+    -- 1 + K x further away, one covered by enemy guns as 1 + THREAT x (their worth / the squad's) further.  FLANK: until the squad is within LAT of its
+    -- target's lane (sideways to the way between the bases) it moves across on our side of the front, BACK behind it, and only then goes in.  nil = off.
+    AVOID       = nil,   -- { R = 3000, K = 1.5, THREAT = 1.0, FLANK = { LAT = 900, BACK = 700 } }
+    ROWS        = nil,   -- { ROW_N = 10, ROW_GAP = 110 }: ONE_GROUP's rows without its joining
     CONTEST     = nil,   -- { CELL = 800, ARMY_FRESH = 600, WRECK_MIN = 400, W_ARMY = 1.5, W_WRECK = 1.0, W_BLD = 0.5, ODDS = 1.0, STICK = 1.4 }
 }
 local AA_DEF = { UNIT = "cormist", PER = 3, BACK = 150, SPREAD = 90, TIER = "normal" }
@@ -328,6 +334,29 @@ local function ClusterScore(cl, cx, cz, kx, kz)
     return Dist(cx, cz, cl.x, cl.z) / b
 end
 
+local function FrontPos()
+    local f = WG and WG.MetalBot and WG.MetalBot.skirmishAtFront
+    if C.AVOID and f and f.x and Spring.GetGameFrame() - (f.frame or -1e9) < 900 then return f.x, f.z end
+end
+
+-- AVOID.FLANK: the point to move to first, nil once the squad is in its target's lane
+local function FlankPoint(cx, cz, t)
+    local F = C.AVOID and C.AVOID.FLANK
+    local ax, az = FrontPos()
+    if not (F and ax) then return nil end
+    local hx, hz = MM.Home()
+    local fx, fz = MM.Foe()
+    local L = math.max(1, Dist(hx, hz, fx, fz))
+    local ux, uz = (fx - hx) / L, (fz - hz) / L
+    local function Along(x, z) return (x - hx) * ux + (z - hz) * uz end
+    local function Side(x, z) return (z - hz) * ux - (x - hx) * uz end
+    local st, sf = Side(t.x, t.z), Side(ax, az)
+    local line = Along(ax, az) - (F.BACK or 700)
+    if math.abs(Side(cx, cz) - st) <= (F.LAT or 900) or math.abs(st - sf) <= (F.LAT or 900) or Along(cx, cz) > line + (F.BACK or 700) then return nil end
+    local a = math.max(600, math.min(line, Along(cx, cz) + 1200))
+    return MM.Clamp(hx + ux * a - uz * st, hz + uz * a + ux * st, 300)
+end
+
 -- the nearest building group not behind the squad (lab / build power biased); sticky (GONE_FRAC / SWITCH)
 local function PickCluster(sq, cx, cz)
     local K = C.CLUSTER
@@ -338,6 +367,13 @@ local function PickCluster(sq, cx, cz)
     local kx, kz, kuid
     if (K.CMD_BIAS or 0) > 0 then kx, kz, kuid = CmdPos() end
     local cands = Clusters()
+    local AV, ax, az, my = C.AVOID, nil, nil, 1
+    if AV then
+        ax, az = FrontPos()
+        my = 0
+        for uid in pairs(sq.members) do local ud = UnitDefs[Spring.GetUnitDefID(uid) or -1]; my = my + ((ud and ud.metalCost) or 0) end
+        my = math.max(1, my)
+    end
     if kx then        -- the commander itself is a candidate (a cluster of one, CMD_BIAS on top)
         local list = {}
         for i, cl in ipairs(cands) do list[i] = cl end
@@ -346,6 +382,10 @@ local function PickCluster(sq, cx, cz)
     end
     for _, cl in ipairs(cands) do
         local s = ClusterScore(cl, cx, cz, kx, kz)
+        if AV then
+            if ax then s = s * (1 + (AV.K or 1.5) * math.max(0, 1 - Dist(cl.x, cl.z, ax, az) / (AV.R or 3000))) end
+            s = s * (1 + (AV.THREAT or 1) * EI.ThreatAt(Spring.GetGameFrame(), cl.x, cl.z, "ground") / my)
+        end
         if t and t.key == cl.key then cur, cs = cl, s end
         if Dist(cl.x, cl.z, fx, fz) <= myD + C.AHEAD_SLACK and (not bs or s < bs) then best, bs = cl, s end
     end
@@ -1204,6 +1244,12 @@ function M.Update(frame)
                 end
                 local lx, lz = t.x, t.z
                 if d <= 300 and not t.key then lx, lz = MM.Foe() end      -- (at the target: on to the enemy base, still fighting on the way; a cluster: stay on it until it is cleared)
+                local wx, wz = FlankPoint(cx, cz, t)
+                if (wx ~= nil) ~= (sq.flank or false) then
+                    sq.flank = wx ~= nil
+                    Log(frame, "squad #%d %s", id, wx and string.format("goes round the front first, by (%d,%d)", wx, wz) or "is in its target's lane: in")
+                end
+                if wx then lx, lz = wx, wz end
                 if C.LEG and d > C.LEG then lx, lz = cx + (t.x - cx) / d * C.LEG, cz + (t.z - cz) / d * C.LEG end
                 lx, lz = MM.Clamp(lx, lz, 200)
                 local A = C.ARC
@@ -1230,7 +1276,8 @@ function M.Update(frame)
                         spacing = math.max(16, w) + (A.GAP or 16)
                     end
                     -- ONE_GROUP: rows past ROW_N wide (k-th unit in sideways order -> row (k-1) % rows, column (k-1) // rows), staggered
-                    local rows = (G and G.ROW_N) and math.max(1, math.ceil(m / G.ROW_N)) or 1
+                    local RW = G or C.ROWS
+                    local rows = (RW and RW.ROW_N) and math.max(1, math.ceil(m / RW.ROW_N)) or 1
                     local cols = math.ceil(m / rows)
                     local half = math.max(1, (cols - 1) / 2) * spacing
                     local ahead = math.min(A.AHEAD or 400, dd)
@@ -1257,7 +1304,7 @@ function M.Update(frame)
                     for k, e in ipairs(list) do
                         local r, c = (k - 1) % rows, math.floor((k - 1) / rows)
                         local l = (c - (cols - 1) / 2) * spacing + ((r % 2 == 1) and spacing / 2 or 0)
-                        local f = ahead + (A.BEND or 150) * (math.min(1, math.abs(l) / half)) ^ 2 - r * ((G and G.ROW_GAP) or spacing)
+                        local f = ahead + (A.BEND or 150) * (math.min(1, math.abs(l) / half)) ^ 2 - r * ((RW and RW.ROW_GAP) or spacing)
                         local sx, sz = MM.Clamp(cx + ux * f + px * l, cz + uz * f + pz * l, 150)
                         local fx2, fz2 = MM.Clamp(lx + px * l, lz + pz * l, 150)
                         local ex, _, ez = Spring.GetUnitPosition(e.uid)
@@ -1317,7 +1364,13 @@ function M.Update(frame)
         lastLog = frame
         local ns, nu = 0, 0
         for _, sq in pairs(squads) do if sq.state == "push" then ns = ns + 1; nu = nu + Count(sq) end end
-        Log(frame, "%d squads pushing with %d units; forming %d", ns, nu, form and Count(form) or 0)
+        local other = {}
+        for _, uid in ipairs(Spring.GetTeamUnitsByDefs(teamID, defList) or {}) do
+            if not of[uid] and not Spring.GetUnitIsBeingBuilt(uid) then local r = tostring(ARMY.RoleOf(uid)); other[r] = (other[r] or 0) + 1 end
+        end
+        local s = ""
+        for r, k in pairs(other) do s = s .. string.format(" %s %d", r, k) end
+        Log(frame, "%d squads pushing with %d units; forming %d%s", ns, nu, form and Count(form) or 0, s ~= "" and "; held by others:" .. s or "")
     end
 end
 

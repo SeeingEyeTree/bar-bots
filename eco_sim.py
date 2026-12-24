@@ -167,6 +167,7 @@ def simulate(cfg):
         "phys": cfg.get("phys") or {}, "set": cfg.get("set") or {}, "presets": cfg.get("presets") or {},
         "snap_every": cfg.get("snap_every", 1800), "sink": bool(cfg.get("sink")),
         "deterministic": bool(cfg.get("deterministic")),
+        "vac_frames": int(cfg["vac_s"] * 30) if cfg.get("vac_s") else None,
     }
     if cfg.get("trace"):
         args["trace"] = list(cfg["trace"])
@@ -239,7 +240,8 @@ def map_phys(name):
 def cfg_from_args(a):
     cfg = {"bot": a.bot, "minutes": a.minutes, "vacuum": not a.no_vacuum,
            "set": parse_kv(a.set, nested=True), "presets": parse_presets(a.preset), "phys": parse_kv(a.phys),
-           "patch": a.patch, "trace": a.trace, "sink": a.sink, "deterministic": a.deterministic}
+           "patch": a.patch, "trace": a.trace, "sink": a.sink, "deterministic": a.deterministic,
+           "vac_s": getattr(a, "vac_s", None)}
     if a.army_uncapped:
         cfg["phys"]["ARMY_UNCAPPED"] = True
     if getattr(a, "map", None):
@@ -928,6 +930,7 @@ def main():
     p.add_argument("--patch", help="Lua file run after the widgets load")
     p.add_argument("--trace", type=int, nargs="+", help="unit ids whose orders and command pops are logged ([TRACE])")
     p.add_argument("--no-vacuum", action="store_true"); p.add_argument("--no-unit-controller", action="store_true")
+    p.add_argument("--vac-s", type=float, help="vacuum run: an army unit self-destructs this long after it finishes (default 45 s)")
     p.add_argument("--sink", action="store_true", help="army spending sink: Dragon blocks absorb metal eco cannot spend (physics SINK)")
     p.add_argument("--army-uncapped", action="store_true",
                    help="armed mobile units take no unit-cap slot, so a --no-vacuum army cannot fill the cap (physics ARMY_UNCAPPED)")

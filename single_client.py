@@ -719,7 +719,7 @@ def render_team_script(game_type: str, map_name: str, save_replay: bool, host_po
             x, z, side = spawns[t]
             pos = f"        StartPosX={x:g};\n        StartPosZ={z:g};\n"
         teams += (f"    [TEAM{t}]\n    {{\n        teamleader=0;\n        allyteam={SIDES[t]};\n"
-                  f"        side={side};\n        rgbcolor={rgb};\n{pos}    }}\n")
+                  f"        side={side};\n        rgbcolor={rgb};\n{pos}{bt.SB.team_lines(SIDES[t])}    }}\n")
         if AI1 and SIDES[t] == 1:
             ais += (f"    [AI{t}]\n    {{\n        Name={AI1['short']}_t{t};\n        ShortName={AI1['short']};\n        Version=stable;\n"
                     f"        Team={t};\n        Host=0;\n        [OPTIONS]\n        {{\n            profile={AI1['profile']};\n        }}\n    }}\n")
@@ -928,9 +928,9 @@ def render_script(game_type: str, map_name: str, save_replay: bool, host_port: i
         "        allowuserscripts=1;\n    }\n\n"
         + bt.start_boxes() +
         "    [TEAM0]\n    {\n        teamleader=0;\n        allyteam=0;\n"
-        "        side=Cortex;\n        rgbcolor=0.2 0.4 0.9;\n" + sp[0] + "    }\n"
+        "        side=Cortex;\n        rgbcolor=0.2 0.4 0.9;\n" + sp[0] + bt.SB.team_lines(0) + "    }\n"
         "    [TEAM1]\n    {\n        teamleader=0;\n        allyteam=1;\n"
-        "        side=Cortex;\n        rgbcolor=0.9 0.2 0.2;\n" + sp[1] + "    }\n\n"
+        "        side=Cortex;\n        rgbcolor=0.9 0.2 0.2;\n" + sp[1] + bt.SB.team_lines(1) + "    }\n\n"
         "    [PLAYER0]\n    {\n        name=MatchHost;\n        team=0;\n        spectator=1;\n    }\n"
         f"    [AI0]\n    {{\n        Name={name0};\n        ShortName=NullAI;\n        Version=0.1;\n"
         "        Team=0;\n        Host=0;\n    }\n"
@@ -1073,13 +1073,15 @@ def run_match_single(bot0_dir, bot1_dir, duration: int, map_name: str, save_repl
     host_port = random.randint(9000, 19000)
     spring_data = str(bt.BAR_DATA_DIR)
     headless = bt.find_engine("spring-headless.exe")
-    game_type = bt.get_game_type()
+    game_type = bt.SB.game_type(bt.get_game_type(), bt.BAR_DATA_DIR)      # a mutator of it with a build power boost
     name0, name1 = bt.bot_player_name(bot0_dir, 0), bt.bot_player_name(bot1_dir, 1)
     if verbose:
         print(f"Write dir : {test_dir}  (single client)")
         print(f"Map       : {map_name}")
         print(f"Bot 0     : {Path(bot0_dir).name}  ({len(files[0])} files)")
         print(f"Bot 1     : {Path(bot1_dir).name}  ({len(files[1])} files)")
+        if bt.SB.active():
+            print(f"Boost     : {bt.SB.describe()}")
         print(f"Speed     : {min_speed:g}-{max_speed:g}x, holding the order round trip near {target_lag:g} frames")
         if PER_SIDE > 1:
             print(f"Teams     : {PER_SIDE} a side ({PER_SIDE} commanders per bot: the other teams give theirs to teams 0 / 1)"
@@ -1144,6 +1146,7 @@ def run_match_single(bot0_dir, bot1_dir, duration: int, map_name: str, save_repl
     p0_text, p1_text = split_log(text)
     result = bt._parse_logs(p0_text, p1_text, Path(bot0_dir).name, Path(bot1_dir).name, duration_secs,
                             host_text=text)
+    bt.note_boost(result, text, SIDES if PER_SIDE > 1 else None, verbose)
     m = LUA_FAILURE_RE.search(text)
     if m:
         result.lua_failure = {"what": m.group(2).strip()[:200], "frame": int(m.group(1))}

@@ -160,6 +160,67 @@ function M.Defend(nanoID, target, keep, mode)
     return true
 end
 
+-- EAT (2026-12-23, user: "nanos auto repaire damged things so one con was trying to reclaime the lab then the nanos would repaire it. Have all the nano in
+-- range just eat the lab"): EVERY finished nano of ours in reach reclaims `target` -- line, band and spine nanos alike, above every other claim but a lift
+-- (EAT -0.6: just above ARMY, what is being eaten makes nothing).  Call it again about once a second until the target is gone: new nanos join, and a nano whose
+-- order was replaced by something outside the broker (the stock auto-assist) gets it again.  Returns nanos on it, nanos in reach.
+M.PRIO.EAT = -0.6
+local nanoReach = {}
+local function Reach(d)
+    if nanoReach[d] == nil then
+        local u = UnitDefs[d]
+        nanoReach[d] = u and (u.buildSpeed or 0) > 0 and (u.speed or 0) == 0 and not u.isFactory and (u.buildDistance or 0) or false
+    end
+    return nanoReach[d]
+end
+-- PROJECT (2026-12-23, user: "make a nuke fast and on time"; games n55-n60: a silo frame took 44-305 s, with 2-17 nanos on it where 12-20 were in reach): up to `maxN` finished nanos whose
+-- reach touches the target's EDGE build it, above ARMY and DEFEND, below EAT.  Called again every second or two: returns nanos on it, nanos in reach.
+M.PRIO.PROJECT = -0.55
+function M.BuildAll(target, maxN, each)
+    local x, _, z = Spring.GetUnitPosition(target)
+    if not x then return 0, 0 end
+    local td = UnitDefs[Spring.GetUnitDefID(target) or -1]
+    local half = td and 4 * math.min(td.xsize or 4, td.zsize or 4) or 16
+    local n, near = 0, 0
+    for _, nid in ipairs(Spring.GetUnitsInCylinder(x, z, 600, Spring.GetMyTeamID()) or {}) do
+        local R = nid ~= target and Reach(Spring.GetUnitDefID(nid))
+        if R and not Spring.GetUnitIsBeingBuilt(nid) then
+            local nx, _, nz = Spring.GetUnitPosition(nid)
+            if (nx - x) ^ 2 + (nz - z) ^ 2 <= (R + half - 8) ^ 2 then
+                near = near + 1
+                if n < (maxN or 1e9) and M.Assist(M.PRIO.PROJECT, nid, target) then n = n + 1; if each then each(nid) end end
+            end
+        end
+    end
+    return n, near
+end
+function M.EatAll(target)
+    local x, _, z = Spring.GetUnitPosition(target)
+    if not x then return 0, 0 end
+    local td = UnitDefs[Spring.GetUnitDefID(target) or -1]
+    local half = td and 4 * math.max(td.xsize or 4, td.zsize or 4) or 16
+    local n, near, f = 0, 0, Spring.GetGameFrame()
+    for _, nid in ipairs(Spring.GetUnitsInCylinder(x, z, 600, Spring.GetMyTeamID()) or {}) do
+        local R = nid ~= target and Reach(Spring.GetUnitDefID(nid))
+        if R and not Spring.GetUnitIsBeingBuilt(nid) then
+            local nx, _, nz = Spring.GetUnitPosition(nid)
+            if (nx - x) ^ 2 + (nz - z) ^ 2 <= (R + half) ^ 2 then
+                near = near + 1
+                if Claim(nid, M.PRIO.EAT, CMD_RECLAIM, target, "reclaim") then
+                    n = n + 1
+                    local a = assign[nid]
+                    if not a.eatF then a.eatF = f
+                    elseif f - a.eatF >= 60 and Spring.GetUnitCurrentCommand and Spring.GetUnitCurrentCommand(nid) ~= CMD_RECLAIM then
+                        a.eatF = f
+                        Spring.GiveOrderToUnit(nid, CMD_RECLAIM, { target }, {})
+                    end
+                end
+            end
+        end
+    end
+    return n, near
+end
+
 function M.Assist(prio, nanoID, target)
     return Claim(nanoID, prio, CMD_REPAIR, target, "assist")
 end

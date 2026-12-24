@@ -173,6 +173,31 @@ The user's points go here first, one entry each, in their words; then they are s
 55. **Bands: concentrate the working bands** (user 2026-12-21: "You need to cover a large area to scale quickly but that is harder to defend you want
    bands working with max bp ~4 nanos so that they can easily defend themselves").  -- `queued` (asked what "max bp ~4 nanos" means).
 
+## Queued (user, scouting and the enemy model, 2026-12-21)
+
+The list of what scouting finds out, and how: `knowledge/learning/scouting_information.md`.
+56. **The first wave of scouts dies instead of turning into shadows** (user: "When the first wave of scouts goes to find the enemy base when
+   they find an enemy group they first get a rough size of it and then follow it, the first wave of scouts seem to just die insted of turning
+   into shadows ... It is most of the way there just a tiny bit off").  From the code only: `EI.Groups` leaves out commanders and buildings and
+   `shadow_net` needs armed value >= `MIN_V` 100, and the FIND sweep has no danger check.  Studied: `studies/2026-12-21_scouting.md` -- the first wave are the Grunts; Rascals become shadows at once and die as shadows (danger has no memory, standoff from one group only, far-away assignments).  -- `studying`.
+57. **Does a shadow keep its group?** (user: "I think the shadows do a okish job of following an enemy group I just want to make sure it works").
+   Measure: share of time each seen enemy group has a shadow on it, and shadow deaths.  First numbers in `studies/2026-12-21_scouting.md` (17 of 20 shadows died in two games).  -- `studying`.
+58. **Rush distance as a number** (user: "close and far rush distances need to be played diffrently").  How does a strong player play each
+   differently?  -- `queued`.
+59. **The enemy model** (user: "If you know where every enemy group is it is easier to match them and know how many units to defend with and how
+   many to attack with").  Every group located, sized and matched with one of ours; eco / labs / tech / radar range from walking round their base.
+   -- `queued`.
+60. **Air scouts fly into enemy fighters** (2026-12-21 games: 12 and 15 Finches lost to `corveng`, no reaction).  -- `queued`.
+61. **Grunts look at one target** (2026-12-21 far games: the early pair lived to ~7:00 but raided the same mex again and again; no enemy lab
+   known until 9:00).  Should they walk the base first (labs, eco), then raid?  -- `queued`.
+62. **A measure for the army that left home** (2026-12-21: `army10` ~0.4 is mostly their home army; what matters for defend / attack numbers
+   is the part that leaves, seen in time).  -- `queued`.
+63. **Reading the whole game by feel** (user 2026-12-21: "When a person is playing the game you have a vauge idea of what is possible, how much
+   damge you got done how many units you have seen how much recimae was gotten the transtion the enemy has made ect.  Just everything that has
+   happend in the game to vibes your way to if your are winning or not.  I think that can only really be done with ML and I can't do that since I
+   don't have enough data and it would way over fit on bots").  -- `parked` (no data for ML; for now: shadows tracking enemy groups that move out,
+   enemy attack paths and ours).
+
 ## Queued (user, the spine at T2 / T3, 2026-12-21)
 
 64. **The spine cannot spend once T2 eco ramps** (user, CORE_v5_BANDS: "it builds many t1 labs with enough 'dedicated' bp, but it does not
@@ -185,3 +210,1194 @@ The user's points go here first, one entry each, in their words; then they are s
 66. **The metal float from ~10 min** (user: "Clearly the main thing that needs to be fixed is the metal float").  Both mirror sides hit
    storage cap by 12:00; 12-15 labs at 1/3 output, ~10k of ~60k BP at labs; the spine opens a block every 6 s and starts a plant at once,
    built by one con (80-100 s each), 29 lab jobs at 14:00.  Study: `studies/2026-12-21_spine_float.md`.  -- `studying`.
+
+## Queued (user, past T1 units and the unit cap, 2026-12-21)
+
+67. **Tigers into mass: when do the lab and BP pay** (user: "You only really start adding tigers in once you cannot realistically keep spending
+   on brutes ... finding the game state where the lab and bp are not to costly, and they would actually be helpful").  Study:
+   `studies/2026-12-21_tigers_in_mass.md`; test bot `candidates/CORE_v5_BANDS_MASS`.  -- `studying`.
+68. **The army's share of the cap as slots** (user: "to much of the unit cap is going into eco ... 150 head room and then a unit living for
+   ~200 seconds").  First rule in the same study (cap_mode / needs `ARMY_SLOTS`).  -- `studying` (with #65).
+69. **Higher tech as utility on the same combat width** (user: "Tech is the only way to add extra combat power to the same combat width").  Where
+   in a contest line do longer-range units stand (Tigers in the back rows fire over the Brutes)?  -- `queued`.
+70. **Fewer units, more fronts** (user: "if you are getting attacked in 4 different spots it is harder to split and defend").  What count does
+   the army need to cover its fronts before quality pays?  -- `queued`.
+71. **Payback time of a tech unit** (user: "slower than t1 units so it takes longer to get to the front ... less dps per cost so you need to keep
+   it firing for longer before it pays off").  Measure: time to the front + time firing before its cost is traded.  -- `queued`.
+
+## Queued (user, unit roles and Gator raids, 2026-12-21)
+
+72. **Gators raid, always moving** (user: "always keep moving away from what ever units are chaseing ... they can never catch up with ground
+   units only air"; the 9:00 raid in game 20261221_231125).  Study `studies/2026-12-21_gator_raids.md`; `bar_framework/gator_pack.lua`, test bot
+   `candidates/CORE_v5_BANDS_GATOR`.  -- `studying`.
+73. **The contest takes too many units; the bots fight in one spot** (user).  -- `queued`.
+74. **What each unit is good at, and the tools system** (user: "What really needs to be found out is what units are good at and using them in the
+   right situation.  The tools system that I set up but never filled out or used"; `bots/fmp/tools/`).  -- `queued`.
+
+## Queued (user, early aggression, 2026-12-22)
+
+76. **Open with a vehicle lab, air lab second, Rascals instead of Grunts** (user: "4 rascles and then the cons then a nother 4 rascles ... lets the
+   second lab ... be an air lab").  Test bot `candidates/CORE_v5_BANDS_VECH` (BANDS_UPG + config).  eco_sim, 4 seeds, income at 8:00 / 10:00 / 14:00:
+   UPG 412 / 618 / 2,074; VECH 349 / 611 / 1,932; VECH without the Rascals 424 / 602 / 1,986 -- the lab swap is free, the 8 Rascals are the cost;
+   with a vehicle lab second instead of air 315 / 513 / 2,070.  Three games vs UPG (close spawns), all lost on phi; the last (final config) 183
+   vs 263 m/s at 8:00.  The early Rascals killed at most one mex by 5:00: a Grunt or the commander near the target sends a squad away.
+   Open: where should early Rascals go to get value (a con walking alone, the far side, ROAM as in NEEDS)?  -- `studying`.
+
+    **#76, round 2** (user 2026-12-22: "it should be cons first ... does not need to build gators to defend at the very start ... gread more by building
+    less labs ... if the next building that a con would place is out side of range of a nano it places a nano on the side ... Raise the nano budget some"):
+    3 cons, 4 Rascals, cons, 4 Rascals; `DEMAND_GRUNTS` / `EARLY_GRUNTS` off; no second line vehicle lab; LINE_BANDS `COVER_MIN` 1 and `NANO_SHARE` 0.05.
+    - Band cells started with no nano in reach by 10:00: VECH 0 of 465-673 in 4 real games, UPG 36-92 of 396-546.  Bands did run away; the
+      status row now counts it.
+    - `NANO_SHARE` 0.10 left 39 of 60 nanos idle at 8:00 in a real game (0.05: 17-29 of 53-79); eco_sim could not tell 0, 0.05 and 0.10 apart.
+    - Income at 10:00 VECH / UPG, final settings or near: 877 / 455, 912 / 436, 471 / 399.  UPG still won all on phi: army 9.6k / 17.0k, 0.4k / 12.3k (tracking_log #26), 6.6k / 17.0k.
+    - Build power alone does not stop the first Grunts: 20 eco units (808 metal) lost by 6:00 in the last game; Grunts made 19 of all 21 attributed kills.
+    - Open: do the nanos reach the raiders at all (home_defence rows), or are the losses at the line's far end, outside NANO_R?  Is the thin army at
+      8:00-10:00 the price of the greed, or labs that start too late for the income?
+    **#76, round 3** (user 2026-12-22: "50% behind at 3:40 ... What matters most is building placment ... the first nano does not help the lab but
+    makes eco and other nanos ... only really need 3 cons for a bit ... The air lab is also too early"): tracking_log #27, #28.
+    - At ~1k invested a nano (230 m, 3,200 E) is almost five mexes that pay back in ~21 s each.  The first one goes where it reaches the most free
+      cells, off the lab; the next waits for 35 m/s.  Con #4 waits for 35 m/s, the air lab for 120 m/s or 1.5k banked.
+    - eco_sim income 3:40 / 5:00 / 8:00 (4 seeds): 54 / 122 / 499, UPG 53 / 104 / 439.  Real game 20261222_160431: 3:30 39 / 41, 6:00 142 / 131,
+      8:00 591 / 282, 10:00 1,171 / 343; no eco lost by 6:00 (guard nano, lab repair).
+    - UPG still won on phi, 37.1k / 22.9k: army at 10:00 13.6k / 3.4k, labs 19 / 5.
+    - Open: how early can the spine open before it costs the eco (eco_sim: opening at 70 or 90 m/s cost 8:00 income 406 / 461 against 499), and why does
+      the second spine vehicle lab stand only at 8:12 with 591 m/s coming in?
+    **#76, round 4** (user 2026-12-22, with a drawing: "hard for it to get bp in the next band ... area for nanos only two nanos wide and having a frount
+    nano so that it can chain faster"): LINE_BANDS `STRIP` 96 and `FRONT_NANO` = { N = 2, ROWS = 2, WALK = 200, INC = 35 }.
+    - Why it works: a nano reaches 400 + the target's half footprint (24).  Strips 3 wide repeat every 464, 2 wide every 416, so a nano now helps build
+      the nano in the same place one strip over.
+    - eco_sim, 8 seeds, start of a new band to its first 15 finished cells, before -> after: band 3 74 -> 68 s, -3 82 -> 57, 4 120 -> 82, -4 89 -> 77.
+      Two wide without front nanos was worse than before (4 seeds).  Holding the next band until the cons have nanos (`OPEN_NANOS` 1 / 2) cost
+      income: 440 / 394 at 8:00 against 463 without.
+    - Price in eco_sim: income at 8:00 517 -> 481 (sd 33-50), with army spend at 7:00 2.3k -> 3.6k.
+    - Real game 20261222_161931: first win over UPG on phi, 54.4k / 23.8k; army at 10:00 12.7k / 9.0k, income 755 / 414, eco lost by 8:00 246 (2,713 in
+      the game before).  One game.
+    - Open: 3.6k eco and most of 28 cons lost 8:00-10:00 (enemy air from 7:30); army still only 0.1k at 6:00 against 2.1k.
+    - T2 check of the 2-wide strips (user: "might be a tiny bit slower but it should be fine"): eco_sim, 4 seeds to 16:00, 3 wide / 2 wide: metal made 797k /
+      737k, mohos 244 / 222, fusions 32 / 30.  Per area no slower (median 176 / 157 s, 11 own nanos at the start, 18 at the end).  Income flat from 14:00
+      in both: the unit cap (~2,600 units), cap mode reclaims the T1 mexes.
+    - Real game 20261222_164652 (18 min): 6,904 m/s at 18:00, 52 fusions + 232 mohos, UPG down to 20 units; second win in a row.
+    - Open: 171k metal banked at 18:00.  The T2 pass started 5:40 but the first area finished at 11:49, and 8-26 T2 cons worked for 21-40 areas wanted: one
+      T2 air lab (`MAX_LABS` 1, the user's choice) makes them all.
+
+77. **Mass air as the early defence: how many Shurikens stun a raid?** (user 2026-12-22: "gread as much as possible in t1, and fighting with mass air
+   ... how many shuriken does it take to stun X group of units without losing too many").  Answered in the arena
+   (`studies/2026-12-22_shuriken_stun.md`): 0.9 per tank, 0.6 per Grunt / Pawn, 2 per mobile AA is the least that works; x 1.25 is safe; at 0.75 most die.
+   Not in the bot yet.  -- `studied`.
+   - Next (user): how much air wins a fight through AA, and with what micro?  -- `queued`.
+   - Next: how early must a raid be seen to build the number (30 = 39k energy), and what kills it while it is stunned?  -- `queued`.
+
+78. **The air force that lets us build as few units as possible** (user 2026-12-22: "we can bring anything very quickly to a fight and win it ... What
+   needs to happen for it to work is the map gets locked down").  Three parts, in the user's words:
+   - *Air to ground*: Shurikens, Wasps, Dragons, then bombers "if a bombing run looks possible".
+     - Shurikens as one force: "they can never go in 1 at a time".  `defence/stun_wing.lua` (area_defence `AIR.WING`, on in CORE_v5_BANDS_VECH).  -- `studied`
+   - *Fighters*: T1 then T2, go with the Shurikens to protect them.  -- T1 `studied` (#79), T2 `queued`: 77 of 80 Shurikens lost in game 20261222_182221 died to Valiants.
+   - *Transports*: a Pounder (or several) dropped in front of a stunned raid's heading to kill it; flak trucks (Fury) to protect the air, not Lashers
+     ("just make more figs"); Mammoths / Pounders to keep the flak alive; T2 bot cons / Twitchers as build power to lock a position down.  -- `queued`
+   - *Locking down the map*: what does that take, and how is it measured?  -- `queued`
+
+### #79 Fighters with the air-to-ground (user 2026-12-22) -- `studied`, on in CORE_v5_BANDS_VECH
+"Bring one air scout with the shuriken and make and bring fighters ... as soon as you see fighters comming towards the shuriken they should run away
+... towards the closest ground aa we have, and have the figs ... fight command towards the enemy figs ... a floor of 1 fig per 4 shuriken ... a little
+bit of aa in the base ... just Thistles".
+- **Why there were no fighters** (game 20261222_182221): the target was there (339 value from 3:20, ~4,200 at 8:10) but the air labs got ~90 urgent
+  Shuriken orders and 1 fighter order.  Two systems asked for Shurikens at the urgent tier (`defence:stun`, `need:eco:*`), above the fighter floor.
+  77 of the 80 Shurikens lost were shot by Valiants, 30 of them at home.
+- **Mechanic:** a Valiant shoots 680 and does 298/s; a Shuriken does 270 and has 83 hp.  Running away from ~1700 it takes ~38 s to be caught, so the
+  running works if the fighters are seen early and there is AA to run to; at 700 it is too late.
+- **Expected before the first game:** fighters >= 1 per 4 Shurikens at every minute from 7:00 (was 0); Shurikens lost to Valiants at least halved
+  (was 77); most packs that run get over half home; 3-6 Thistles by 8:00 (~400 m).  Winning is not expected from this alone: UPG has 2-4x the labs.
+- **Measured** (5 games vs UPG, 11 min, the version changing between them; won the last, lost four): Shurikens lost in a pack 5 / 0 / 0 / 4 / 8 a game
+  (before: ~50 in packs and 30 at home).  At home still 0 / 0 / 30 / 25 / 0: the two bad ones are the games where the fighters ran out (0 at 10:00-11:00).
+  Fighters per Shuriken 1:4 or better to 9:30 in four of five.  4-6 Thistles, 320-480 m.
+- **What it taught.** (1) Fighters over a raid decide whether the Shurikens can work at all: the enemy answered with 17-83 fighters by 10:00 and
+  45-60 Shurikens sat at home.  Past the ~24 that stun the biggest raid studied, another fighter is worth more than another Shuriken.  (2) An escort that
+  chases far out against more fighters dies one by one (48-62 a game); outnumbered, it should fight over our AA.  (3) Air needs labs: 2-3 air labs
+  could not make both.
+- **Open.** Should a pack run from ONE fighter when it has 4-6 of its own with it (nearly every run was from the first one seen)?  Nothing kills what is
+  stunned yet (the Pounder drop, #78).  61-66 escorts still lost in the game it won.  Metal floats at 9:00-10:00 with energy pull = income.
+
+### #80 A few ground units with the air (user 2026-12-22) -- `studied`, on in CORE_v5_BANDS_VECH
+"making 1 gator that just defends the edge of the bp where it is going up would help ... air is the focuse but it still needs to make ground units, the
+first lab should be makeing gators once the eco is going" / "just get rid of the commander d guning for right now" / "You might not need air labs".
+- **Before** (game 20261222_185351): our first Gator was ordered at ~7:27; from 7:00 to 8:00 enemy Gators killed 32 of our things, nearly all eco.
+  Nanos hold what is in their reach; the frames and cons just past it had nothing.  The commander D-gunned a lone raider four times at 6:15 inside our base.
+- **Change.** `edge_guard.lua` + macro `STARTER_ARMY`: 1 Gator from 55 m/s (~4:00), 4 by 230 m/s, at the outermost nano on each side; from 150 m/s the first
+  lab makes Gators at 8% of the income.  Commander D-gun off (VECH only).
+- **Expected:** first Gator by 4:45, under 10 eco losses to Gators by 8:00, income within 5%.
+- **Measured** (2 games vs UPG, one each at 15% and 8%): first guard 4:33 / 4:02; eco metal lost to enemies by 10:00 2,959 -> 0 / 0; cons lost 7 -> 0 / 0; phi
+  60.8k / 55.9k (a draw), then 80.0k / 41.1k (won).  Game income at 10:00 757 -> 771 / 823.  eco_sim (no enemy, 2 seeds) says the cost is more than
+  expected: 10:00 income 757 -> 656 at 8% (608 at 15%), 12:00 1322 -> 1298 (1165).
+- **What it taught.** Build power defends only where it already reaches; the first one or two units belong just past it, and they pay for themselves.
+- **Corrected by #81 (8 seeds):** the 4 guards cost ~3% of all metal by 10:00, not 14%; two seeds were too few.
+- **Open.** A safe D-gun would need a check for our own buildings on its line.
+
+### #81 What does early army cost the eco? (user 2026-12-22) -- `studied`; the user picks the floor
+"How much does it cost to make units ... I can better decide what to put the floor at or how much to spend on army".
+- **Method.** eco_sim, CORE_v5_BANDS_VECH, 8 seeds, to 10:00, no enemy: a Gator's metal + energy taken from the bank (`ecosim/army_price.py`); no build power.
+- **A share of income 4:00-7:00** (army incl. the bot's own at 7:00 / 8:00 / 10:00; metal produced by 10:00): 0% 3.2k / 10.0k / 37.0k; 10% 5.9k / 10.7k /
+  36.6k, -6%; 20% 7.8k / 11.8k / 32.5k, -16%; 30% 9.3k / 13.0k / 29.7k, -27%; 50% 11.8k / 13.8k / 26.3k, -40% (standard error 1-2%).
+- **A batch:** 4 Gators at 4:00 -4% (2), at 5:00 -2% (2), at 6:00 or later ~0; 10 Gators at 5:00 -4% (2), at 6:00 or later ~0.
+- **What it taught.** Early army is a loan from later army: past ~10% it buys less total army by 10:00.  The price falls fast between 4:00 and 6:00.
+- **Where the bot is thin** (2 games): army at 6:00 464-684 against 1,130-1,564; level at 7:00, ahead at 8:00.
+
+### #82 A small early timing: 16 Rascals, 4 Gators, 2 bombers (user 2026-12-22) -- `studied`, on in CORE_v5_BANDS_VECH
+"You want to make 6 rascles then the 4 gators then the next ten scouts ... Then drop the air lab and make 2 bombers ... as fast as you can without cutting
+more than 25% eco"; "Make sure 3 cons are made before units".
+- **What it is.** macro `OPENING_PACK` (units in order from the starter lab once con #3 is out, one con per `PER_CON` units, then the air lab, then its
+  bombers with the lab held for them); early_pair `PLAN` (6 finders; 4 Gators with 10 Rascals just ahead of them); click_army `BOMBER_MIN` 2.
+- **Expected** (eco_sim, 6 seeds): 16 Rascals 4:17, bombers 5:25, metal by 10:00 -13% at `PER_CON` 7.
+- **Measured** (real games vs CORE_v5_BANDS_UPG; income against the mean of two games without the plan):
+  | game | PER_CON | 6 Rascals | 4 Gators | all 20 | air lab | 2nd bomber | income 5:00 / 6:00 / 7:00 / 8:00 / 10:00 |
+  |---|---|---|---|---|---|---|---|
+  | 202756 | 7 | 3:02 | 4:13 | 4:48 | 5:41 | ~8:40 | -37 / -21 / -19 / -12 / -32% (before the fixes below) |
+  | 203445 | 7 | 3:05 | 4:20 | 4:58 | 5:21 | 5:47 | -37 / -27 / -33 / -45 / -67% (lost) |
+  | 203556 | 5 | 3:00 | 4:16 | 5:07 | 5:53 | 6:12 | -15 / -6 / -2 / +0 / -11% (ahead at the end) |
+  | 204132 | 5 | 2:58 | 4:10 | 4:48 | 5:01 | 5:29 | -17 / -19 / -12 / -17 / -36% (behind at the end; also the nearest-con fix) |
+- **Chosen: PER_CON 5.**  The sim was too kind to 7: real games had 4 cons at 5:00 and stayed short.  Single games; the income after 8:00 also depends on fights.
+- **Damage done:** little.  No eco kills before 5:00 in 202756 and 204132; 120 and 43 metal of eco by 4:00 in 203445 and 203556.  The bombers killed 3 and 4
+  things by 7:00 in 204132 and 203445.  The first Rascals now reach their base at 3:10-3:20 with 4-5 of 6 alive (before: 5 of 6 died on the way or at once).
+- **What it taught.** A scout that stops to weigh a fight is not scouting: until the base is seen it should only run past.  The four Gators are the slow
+  step (~70 s from one lab with no nano on it), not metal: the bank was 100-500 throughout.
+- **Open.** A nano on the lab for the Gators would bring everything forward (the user asked that the first nano builds eco).  What should 16 Rascals do once
+  their base is found: they still fight the Grunts they meet there two or three at a time.
+
+### #83 Using the first Rascals well: dodge, trim, flank (user 2026-12-22) -- `studied`, on in CORE_v5_BANDS_VECH
+"The only time they should ever die to grunts or gatos is if they get cut off, or if they are trying to kill them ... attack the weakest spots and limit
+expation".  `studies/2026-12-22_rascal_micro.md` 1-2; early_pair `DODGE`, `MICRO` (START 1.5, MEM, PASS_HOME), `ROAM`.
+- **Open.** The flank bonus of the arena (and of the user's fight) is not there in real games yet.
+
+### #84 The bot floats metal in real games (user 2026-12-22) -- `queued`, half diagnosed
+- **Seen** (5 games, bank at 9:00 / 10:00 / 11:00): from 1.6k / 0.8k / 1.3k up to 2.8k / 8.0k / 12.1k and 2.1k / 3.4k / 20k; eco_sim ~1-1.5k / 2-2.3k / 1.5-4.3k.
+- **Not the float rule:** in 211459 it switched on at 9:58, one nano moved to a lab, and the bank went on from 8.0k to 12.1k.
+- **Likely:** the needs plan asks for ~470 Gators from 9-24 vehicle labs and has 0-1 (`[NEED] labs corvp 1/12`); 4 of 5 labs idle at 9:00, 7 of 9 at 11:00.
+- **To decide with the user:** the plan is greed + mass air -- should that metal go to vehicle labs at all, or to more eco / air labs?
+
+### #85 A lone Grunt on our half draws a crowd (user 2026-12-22) -- `studied` (part), on in CORE_v5_BANDS_VECH
+"you send 1 gator if it dies great if not you only need to keep chasing it if there is expsoed things".
+- **Seen** (212023): 2 edge Gators on one Grunt from 3:40, 4 Rascals on the same one at 4:35-4:55 on their way out.  (212612 showed 4 Gators + 7 Rascals at
+  5:00, but early_pair had crashed there: the pack stood without orders.)
+- **Done:** the pack passes enemies on our half (`PASS_HOME`); edge_guard `ONE_EACH` (as many guards as the enemy is worth) and `CHASE_R` 650.
+- **Open:** after ~6:30 the army's own Gators still go in twos to fours; which planner sends them is not traced.
+
+### #86 Bombers in twos, buildings only, stop micro (user 2026-12-22) -- `studied`, on in CORE_v5_BANDS_VECH
+`studies/2026-12-22_rascal_micro.md` 3; `bar_framework/bomb_micro.lua` + `bomb_pair.lua` (unit_runtime `BOMB_PAIR`).
+
+### #87 Shurikens used a little offensively (user 2026-12-22) -- `studied`, on in CORE_v5_BANDS_VECH
+"stun one enemy group and that gives the ground units enough of an advantage to kill them easily"; "you don't want them to go too far past the ground units".
+`studies/2026-12-22_shuriken_strike.md`; stun_wing `STRIKE`; 2 Shurikens right after the 2 bombers (`OPENING_PACK.AIR.THEN`).
+- **Open:** no strike has won a real fight yet (3 games); following later armies than the opening pack; whether the same metal in Gators does as well.
+
+### #88 Bombers: next target and way out planned, an air scout ahead, the stop micro in real games (user 2026-12-22) -- `studied`, still open: they die after 1-3 passes
+"should always be looking for the next target and the path after they drop their bombs, after the 2 bombers make 1 air scout that goes just ahead of them to
+find good bombing targets ... 2 bombers were needed to kill one area of mexs, with the micro each bomber could have killed ~ 6 mexs maybe".
+
+### #89 The first ground units keep moving round the enemy base (user 2026-12-22) -- `studied`, on in CORE_v5_BANDS_VECH (`TOUR`)
+"trim / prevent expansion ... keep enemy units busy.  The best way to do that is to keep moving and see as many different parts of the enemy base as it can ...
+units just kind of hang out in front of the enemy base when they should be going to the back of it and sides ... move to the exposed parts, not linger".
+(The user on the measure: damage efficiency, 157% v 57% in that game, "is not the most important stat and can be misleading".)
+
+### #90 Tech very quickly: T2 air first (user 2026-12-22, answers #84) -- `studied` (`studies/2026-12-22_fast_tech.md`), eco cost after 10:00 open
+"it should go t2 air faster that lets it make wasps that can kill ground units and t2 figs that are better in every way.  After t2 air it is t2 bots for
+mammoths ... We can tech as long as we keep speed on the map.  I want to try teching very quickly."
+
+### #91 Mammoths moved by the T2 transport (user 2026-12-22) -- built (`holders.lua`), little seen in games yet
+"very good at holding an area but are very slow that can be mitgated by moving them with skyhoke the t2 transport".  Rules: more than 600 to go -> transport; it
+must not be shot down: never over enemy units, drop early when enemy fighters approach; the Mammoth keeps walking toward its goal (it can be picked up moving).
+
+
+### #92 A light contain: one Trapper goes forward with cameras and T1 walls (user 2026-12-22) -- built (`contain.lua`), see the study
+> "I want to try adding a little bit of a contain, don't commit to and and don't let it stop units from pushing but having one con that just goes forward and
+> makes walls, and radar can help I think.  Just make 1 con once the location of the enemy base is know that goes forward making radar along the way and tries
+> to build t1 walls along one direction of the enemy base."
+
+> "if units want to attack along a path that goes through the walls self d a gap in the walls" ... "I think you can put a 48 elmo gap between the walls and it
+> still prevent pathing for enemy units" (tested: 48 stops nobody, 16 does) ... "Use a minelayer not a con to make the walls.  The trapper"
+
+A Trapper cannot build a radar tower, so it leaves cameras (`coreyes`, sight only).  Open: should something else bring radar?
+
+### #93 Gators only until the Shurikens cover, then Brutes (user 2026-12-22) -- done (`CONTEST.SHURI`)
+> "Once shuriken are up in good number the bot can swap to brutes insted of gators.  It was staying on gators for too long, you just need them until shuriken
+> can cover things."
+
+### #94 Which units are AFK from 4:00 to 7:00 in CORE_v5_BANDS_VECH? -- queued (from the WEAKNESS FLAGS, 2026-12-22)
+Tracker `afk_frac` is 0.36-0.52 between 5:00 and 7:30 in game 20261222_234601 (0.08-0.15 after 9:00).  The tracker does not say which units; bombers with no pass worth
+its AA and the first Shurikens both wait at that time, but this is not checked.
+
+### #95 Bombers must never bomb units: hold fire always (user 2026-12-23) -- done (`bomb_micro.lua` Hold)
+> "A bomber was trying to bomb grunts it should not ever try and do that.  I think the problem is it is on fire at will for some reason always have it on hold fire."
+
+### #96 Radar outside the base; the Trapper only walls, a con follows with radar (user 2026-12-23) -- done (`radar_ring.lua` FORWARD)
+> "don't have the traper place camras, just have a con follow up and place radar some point later" ... "It does need better radar covrage, it is 7:50 and there is
+> not a radar out side the base and we know where none of the enemy units are really."
+
+### #97 Bombers too hesitant: least AA, not no AA (user 2026-12-23) -- done (`bomb_pair.lua` Routes)
+> "They can go through aa you just want to take the path with the least of it, if they die and kill ~6 wind/mex that is worth and better than doing nothing 2 bombers
+> are not worth anything later on in the game they might as well drop their bombs and get some damge rather than live and get nothing."
+
+### #98 Offensive Shurikens: opportunistic target selection (user 2026-12-23) -- first version (`stun_wing.lua` STRIKE)
+> "The offesive shuriken could use better target selection they need to be very opertunistic."
+
+### #99 Wasps only once T2 fighters and Shurikens can stop a raid quickly (user 2026-12-23) -- done (`needs.lua` STUN_FLOOR, WASPS.SHURI)
+> "wasps have less 'stoping power' it takes them longer to stop a raid group so they can just be unedr run if there are not enough you need enough figs and shuriken to
+> be able to quickly stop enemy groups before you can start making wasps.  16 shurken can deal 9600 'damge' in the first volly 4 wasps deal 488.  You can only start
+> making wasps when there is more time to respond to units and when you can make tons of them."
+
+### #100 Do fighters protect Wasps? (user 2026-12-23) -- answered: no
+> "Do fighters try to protect wasp"
+
+No.  Fighters fly with the Shurikens (`stun_wing.lua` Escort, role STUN_ESC) or stand in the screen (`fighter_screen.lua`).  A Wasp is handed to a threat by
+`defence/air.lua` and flies there alone, straight, with no look at enemy fighters.  Offered to the user: the Shurikens' escort rule for Wasps too.
+
+### #101 T2 bots before T2 air; eat the T1 labs beside them (user 2026-12-23) -- built (`t2_direct.lua` EAT)
+> "It does not make sense to go t2 air first if we are not going to make wasps.  Go t2 bots first and you can use t1 heavy trans to move them faster and just go t2 air
+> when it is needed for the t2 pass on the bands and we have more eco to make wasps ... make sure you eat the t1 vech lab the bot lab blocks the exit and we would rather
+> have bp on the t2 labs not the t1 vech lab there so just get rid of it.  The placement is good just get rid of the t1 labs so the bp can all be used for t2 units"
+
+- T1 bot lab at 110 m/s -> its bot con -> T2 bot lab at 130 m/s -> T2 air lab at 350 m/s (220 / 350 / 600 give the same income in eco_sim).
+- Once the T2 bot lab stands: the T1 bot lab, the first vehicle lab and the first T1 air lab beside it are eaten, the last two once another of their kind stands.
+- The T1 heavy transport (190 metal) lifts a Mammoth: 1,200 elmos in 17.4 s, the Skyhook 12.0 s, on foot ~52 s (`tests/engine/transport_test.py`).
+
+### #102 The T1 bot lab gets its own spot (user 2026-12-23) -- built (`t2_direct.lua` FOR / Beside)
+> "You can have a dedicated spot for the t1 bot lab, it got placed in the nanos area and the unit got stuck one time.  Just give it its own location."
+
+The spot was scored by nanos in reach only, so the nano strip between two bands won; mexes and winds wall that strip in.
+
+### #103 The wall in one direction, a second Trapper for the other (user 2026-12-23) -- built (`contain.lua` Next / SECOND)
+> "Have the traper make walls in one direction so it does not walk back and forth.  You would just add on a second traper latter to build walls in the other direction."
+
+The teeth were ordered from the middle out, one left, one right: the walk grew with every tooth.  Now each Trapper has one arm and always takes the next place beyond
+the furthest tooth.  The first goes toward the straight way between the bases; the second is ordered once 8 teeth stand, or that arm does.
+
+- Army-less real game (20261223, 10 min): 5 teeth in a row from the middle outward, no walking back.  The second Trapper has not been seen: the first never got to 8.
+- Real game 20261223_004728: chased off 16 times, 3 teeth, dead at 16:08.  2,000-3,900 from their base is still too far forward for a lone Trapper.
+
+### #104 Every nano in range eats a lab that is being reclaimed (user 2026-12-23) -- built (`nano_broker.lua` EatAll, spine `CLEAR_ALL`)
+> "nanos auto repaire damged things so one con was trying to reclaime the lab then the nanos would repaire it.  Have all the nano in range just eat the lab when
+> reclaimeing it does not take very long."
+
+Reclaim and auto-repair work on the same health.  The spine asked only its own nanos, once; band and line nanos in reach kept repairing.
+
+### #105 Never stop scaling for more than a minute (user 2026-12-23) -- built (`macro_runtime.lua` ECO_CUT)
+> "you almost never want to stop scaling since you likely don't have enough bp to fully use eco on army, it is better to lose some ground or take a little damge rather
+> then stop scaling ... you need to deal with it while scaling.  I would say you can cut eco for a most a minute."
+
+- Our bot had it too.  Game 20261223_002731 (lost): `attack` (80%) from 8:51 to 16:00 without a break.  Income 506 -> 623 -> 650 at 10 / 12 / 14 min; the enemy's 461 -> 716 -> 940.
+- The metal was not even used: 8,020 in the bank at 11:00.
+- The node leaves only when the defence covers the threat or nobody is near.  Under steady pressure neither happens.
+- eco_sim with 80% wanted all game, 4 seeds, income at 12 / 14 / 16 min: 664 / 983 / 1250 without the limit, 734 / 1226 / 1720 with it.
+- Real game 20261223_004728 with the limit: LOST outright near 19:00.  Income kept up (650 v 839 at 14:00, 1,076 v 957 at 16:00), but the enemy, at 80% army, built about twice
+  our army a minute from 13:00 (41-59k v 11-24k) and had 89k v 33k at 16:00.  One game.  Open: how large may the enemy's army lead get before the limit gives way?
+- The limit does not apply while the metal bank is over half full (added after that game).
+
+### #106 Behind on army: static defence to slow the game (user 2026-12-23) -- queued ("Not really what I want to focus on right now")
+> "The solution when behind is to slow the game down and make static defence or what ever will be most effective ... To do that right it would be working on the defence
+> intrupt of the spine, it can be very hard to push into static defence and the way to do it right is slow, you would just by time and try and trade effectivly."
+
+- This answers #105's open question: ECO_CUT stays as it is; the answer to a bigger army is the spine's defence interrupt.
+
+### #107 A set number of bands from the unit cap (user 2026-12-23) -- built (`line_crew.lua` LINE_BANDS `CAP_FRAC`)
+> "Have the bot decide how many bands it will make at the start of the game based on unit cap ... It would be better to have fewer bands so the base is smaller and
+> easier to defend."
+
+- Real games before it: 14 bands opened, the middle 4-5 had 80-147 buildings, the outer nine or ten 5-60.
+- A full band is about 200 units (160 mex / wind + 40 nanos).  `CAP_FRAC` 0.4 of 3000 = 6 bands.
+- eco_sim, all of #107-#110 on, 3 seeds, income at 12 / 14 / 16 / 18 min: 6 bands 952 / 1429 / 2119 / 2380; 8 bands 1053 / 1723 / 2223 / 2560; no limit 1236 / 2093 / 2013 / 2717.
+- Without a limit the unit cap binds at 13:20 and income stands still for two minutes; with 6 it binds at ~17:00.  The price of 6 is the income at 12-14 min.
+
+### #108 Walls along the sides of the bands, a Trapper each (user 2026-12-23) -- built (`contain.lua` SIDES)
+> "have the traper make walls along the side of the bands so it is harder for raids to get in ... The walls will take up a lot of unit cap but that does not matter till it
+> binds.  Just have walls be the first thing that goes.  Make a traper for each side, the wall is just a cheap way to slow the enemy down and give us more time to react."
+
+- Replaces the forward wall (#92, #103).  350 outside the planned bands, from 100 in front of them back to the map edge, front end first: 63 teeth a side in eco_sim, complete at ~12:00.
+- At 75% of the cap no new tooth, at 80% they self-destruct, the back ones first.  That is only 126 units: it buys about 35 s.
+
+### #109 The spine grows along the front of the bands, two deep, then toward the enemy (user 2026-12-23) -- built (`slot_spine.lua` GRID `FRONT`)
+> "have the spine grow in front of the bands insted of towards the enemy.  It only grows towards the enemy once it is two deep in front of the bands."
+
+- eco_sim: 16 blocks fill columns -3 to 4 in two rows, the middle first; the 17th is the first in row 3.
+- The rows follow the bands' direction, not the enemy's: with the corner spawns the old axis ran along the bands and the option did nothing.
+
+### #110 More T1 fronts: two chained nanos, then a new front further down the same band (user 2026-12-23) -- built (`line_crew.lua` LINE_BANDS `FRONTS`)
+> "You can have an air con build two nanos and then start its own band in the same line to get more bp surface area."
+
+- eco_sim, 4 seeds, no band limit: 1759 -> 2008 at 14:00 (the 1759 has none of #107-#110).  With 6 bands on / off is within the noise (1380 / 1350); 1 or 3 lead nanos and
+  a shorter gap also are.
+
+**Real games with #107-#110 on** (v CORE_v5_BANDS_UPG).  012616: lost on phi, 448 m/s at 16:00, three band cons stuck and lanes without cons (tracking_log #47, #48).
+013741, both fixed: won outright, 1079 v 473 m/s and 66k v 26k army at 16:00; five of the six bands had 100+ buildings at 16:00, the outermost on one side 20.  The walls stood (68 teeth a
+side by 16:00-19:00 in 012616) and blew gaps for our own units.  NOT measured: whether they slow a raid.
+
+## Overnight list (user 2026-12-23, going to bed: "keep running overnight"): reactive, and scouting well
+
+> "How you win a game is by seeing where your enemy is putting their metal and preventing that from dealing damage to you and then seeing what openings they have to try
+> and kill them ... It is about making the right unit for the job, knowing when you can get away with teaching and finding the weakest spot to attack the enemy while
+> defending ... Adaptation and counter adaptation.  About getting the right tool for the job in the right spot."
+
+### #111 Constant scout waves: a line of scouts flown across the map; track what the enemy spends on and where its metal is -- built
+`scout_wave.lua` + `enemy_model.lua` ([WAVE], [EM] rows).  Why none flew at first: lab orders of tier "normal" for air scouts were never served in 13 minutes (the T1 air labs always had
+something above them), which also means the scout wing had been getting no scouts.  Now tier "urgent", the only air scouting (picket and wing off), three abreast each minute.
+Every wave dies (3 of 3) and still pays: one pass took what we know from 374 to 688 enemy units, base seen 12% -> 63%.
+### #112 A scouted way into the enemy base with little AA -> bomb it ("I have seen plenty of times where the bot flies a scout very close to the enemy base and think it should try and bomb") -- built, does not pay after the first minutes
+`needs.lua` BOMB_OPEN.  Game n3 (v CORE_T1G): 21 T1 bombers, 3,150 metal, killed ~1,500; 18 shot down between 12:35 and 14:10 by fighters the last scout pass had not shown.
+Threshold cut from 900 to 300 of AA + fighters.  Open: bombers with an escort, or T2 bombers on one target.
+### #113 A full scout of the enemy base shows no anti-nuke -> build a nuke -- built, the best trade measured so far
+`macro_runtime` NUKE.  Game n3: allowed 6:16 (72% seen, no anti-nuke), silo ordered 11:00 at 600 m/s, up 11:36, fired 16:45 and 19:45.  Two missiles: 176k of buildings for 15.4k of
+silos (missiles not counted).  We were behind on income (1,017 v 1,775 at 16:00); theirs fell 2,164 -> 1,293.  Our test bots never build an anti-nuke in time, a person will: this number is about
+opponents who do not scout.  Now from 400 m/s.
+**At the commander (2026-12-23).**  Read from the engine: a missile does 15,000 to a building and **3,000 to a commander** (3,700 hp), nothing left at 960 elmos.  Two on him win the
+game, and he stands still for minutes (positions in n16, n18-n20 change by under 20 elmos for 6-8 min).  unit_runtime `NUKE_COM`: aim at his last sighting (90 s) when a quarter of the best
+cluster's value stands there, always for the second one.  Being measured.
+### #114 An endless stream of Brutes -> Demon / Mammoth ("it does not make a demon or mammoth to trade very effectively into them") -- answered by #115: Banishers first, Demons later
+Mammoths lose to Brutes at equal metal in the arena, with or without Brutes in front.
+### #115 What ground units beat medium tanks; Demons with rez bots behind them at the edge of range, "but you can't pay ~10k metal for the lab and 6k metal for the unit until there is the space for it" -- studied and built
+`studies/2026-12-23_medium_tanks.md`, `skirmish.lua`, `needs.lua` SKIRMISH.  Real games: 11 Banishers killed 45.6k for 11k built (n2, v CORE_v5_BANDS_UPG); 18 killed 13.2k for 18k
+(n3, v CORE_T1G, mostly Gators).  The enemy killed none in either game (one was hit by another Banisher).  Demons + rez bots only in the arena so far.
+### #116 How to use air and transports well -- queued
+### #117 When is it safe to tech -- queued
+### #118 5 Mammoths with Brutes in front, "but they need to be pushing and getting value" -- queued
+### #119 A Calamity eventually (denies a range of 6100); T2 radar at some point -- queued
+### #120 How can the enemy circumvent us, and we them -- queued
+### #121 Test v a few different bots (overfit less); once winning decisively, mirrors with small tweaks -- running
+20-minute games of the night of 2026-12-23, one each, so a result says "not broken" and not "x % better".  Army value at the end, ours v theirs.
+| game | opponent | result | what it showed |
+|---|---|---|---|
+| n6 | CORE_v5_NEEDS | lost 17:20 | raids starved the constructors (tracking_log #52) |
+| n8 | CORE_v5_NEEDS | won outright before 18:00 | 18 band builders at 9:00 after that fix |
+| n9 | CORE_v5_WASP | won on score, 179k v 55k | Banishers in one blob chased the nearest group: 0.25 net per metal |
+| n10 | CORE_v5_WASP | won on score, 245k v 0.5k | in squads: 1.33 net, none lost; the commander still lived |
+| n11 | mirror, Tzars v none | Tzar side, 144k v 88k | Banishers 1.82 v 0.88 net, 11k v 73k lost; both nukes hit nothing (hidden anti-nukes) |
+| n12 | CORE_v5_BANDS_GATOR | won outright ~18:00 | |
+| n13 | CORE_v5_WASP | won on score, 214k v 60k | 51k of our 137k army losses were our own splash |
+| n14 | frozen NEEDS_1215 | won on score, 146k v 41k | income 1,158 v 2,414: ahead in army and falling behind in eco (#122) |
+| n15 | mirror, SAFE_FIRE v none | the side without it, 148k v 18k | an unseen silo and its nuke decided it (tracking_log #54) |
+| n16 | frozen NEEDS_1215 | won on score, 133k v 15k | income 1,732 with a T2 floor (#122) |
+| n17 | CORE_T1G | **lost** on score, 59k v 73k | the T2 air lab's job vanished: no T2 eco all game (#56 of the log); scouts now reach the base (8 of 8) |
+| n18 | CORE_v5_WASP | won on score, 97k v 37k | 55-100% of their base in view all game, but out-grown 1,089 v 2,958 (#57 of the log) |
+| n19 | CORE_v5_WASP | **won outright ~16:05** | army 105k v 10k at 16:00, income 1,214 v 815; a nuke ~100 from the commander left him at half |
+| n20 | CORE_T1G | won on score, 130k v 26k | the lost T2 job was given again at 8:38; two nukes killed 243k of buildings; 88k of our own units died to our own splash |
+| n21 | mirror, ECO_CUT.AHEAD off v on | "on", 205k v 0 | **says nothing about the rule: it never fired.**  Two equal bots, and one lost everything: a single mirror decides nothing; from here a mirror question gets 4 games, both slots |
+| n22 | mirror, current v BAN20 (`BASE_INC` 20, `PER_INC` 12, `MAX` 100: twice the Banishers) | BAN20, 106k v 93k | |
+| n23 | the same, BAN20 in slot 0 | BAN20, 154k v 109k army, income 1,130 v 2,036 | 92 v 54 Banishers |
+| n24 | the same, BAN20 in slot 1 | BAN20 | 73 Banishers kill 1.25 per metal, the other side's 22 kill 1.29: more of them, no worse each |
+| n25 | the same, BAN20 in slot 0 | **current**, outright at ~16:00 | the loser had 6 Banishers: its spine never got its second T2 vehicle lab (tracking_log #60), nothing to do with the dial.  **BAN20 3-1 over both slots: adopted** |
+| n26 | mirror, tracking_log #60's extra T2 vehicle lab on v off | on | it came at 18:14 |
+| n27 | the same, on in slot 1 | off | came at 16:09; the first missile aimed at a commander: 10% health left (#61) |
+| n28 | the same, on in slot 1 | off | came at 17:36 |
+| n29 | the same, on in slot 0 | off | wanted at 11:54, stood at 15:23.  **On: 1-3 -- no sign that it helps** |
+| n30 | CORE_T1G_BLITZ | won, 121k v 81k army, but income 944 v 2,330 | 41 air cons lost to a handful of fighters (tracking_log #62); one nuke 118k |
+| n31 | CORE_v5_NEEDS (it in slot 0) | won, 148k v 53k army, income 1,434 v 1,388 | Banishers 2.7 per metal, one nuke 79k |
+| n32 | CORE_T1G_CLOAK | won, 130k v 36k, income 1,032 v 3,647 | theirs outgrew us 3.5x while we killed the army |
+| n33 | CORE_T1G_BLITZ | won, 126k v 24k, income 1,541 v 1,127 | a nuke on a 231k cluster |
+| n34 | CORE_T1G_CLOAK | won, 77k v 65k, income 1,992 v 2,599; killed 216k for 29k | 73 air cons lost, bank full from 15:00 (tracking_log #63) |
+| n35 | CORE_T1G_CLOAK | **lost**, 63k v 90k, income 3,489 v 3,783; killed 213k for 33k | 217k banked, too few labs (tracking_log #64) |
+| n36 | CORE_T1G_BLITZ | won, 124k v 75k, income 1,216 v 1,478 | a nuke on a 260k cluster; the front stood at the middle of the map 14:00-18:00 (#125) |
+| n37 | CORE_T1G_CLOAK | won, 115k v 67k, income 1,279 v 1,214 | two silos (15k) destroyed 234k |
+| n38 | mirror, slot 0 with SK_STATE | slot 0 won, 142k v 47k |
+| n39 | mirror, slot 1 with SK_STATE | slot 0 won, 134k v 75k army; income at 20:00 457 v 1,147 after the nukes |
+| n40 | mirror, slot 0 with SK_STATE | slot 0 won by commander kill ~17:30 |
+| n41 | mirror, slot 1 with SK_STATE | slot 0 won, 142k v 70k; income 1,769 v 641 |
+| n42 | CORE_T1G_CLOAK (us in slot 0) | won, 92k v 19k; line air lab off |
+| n43 | CORE_T1G_CLOAK (us in slot 1) | won by commander kill ~19:50, 171k v 0; killed 295k for 40k lost; first game with ~60 Tigers |
+| n44 | CORE_T1G_BLITZ (us in slot 1) | won, 118k v 39k; behind in income from 14:00 (900 v 2,000), the nuke turned it.  (A first run was cut off by the PC sleeping.) |
+| n45 | mirror, slot 0 with SK_TAKE (Banishers for Brutes) | slot 1 won, 117k v 37k: its nuke landed, the other was shot down.  SK_TAKE not adopted |
+| n46 | CORE_T1G_BLITZ (us in slot 1), BAND_T2.FULL | won, 93k v 41k, but income 575 v 2,650 at 20:00: energy empty from 12:00 to 18:00 |
+| n47 | CORE_T1G_CLOAK (us in slot 0), BAND_T2.FULL | won (wall clock ended it before 20:00), 94k v 37k at 18:00; income 1,807 at 18:00 against 634 in n42; first nuke 16:25; behind in army until 16:00, 52k metal banked at 18:00 (energy 6-9% full) |
+| n48 | CORE_T1G_BLITZ (us in slot 1), + ENERGY_FIRST | won on points, 132k v 60k; income 2,278 at 20:00 against 575 in n46; energy still 5-10% full from 15:00 |
+| n49 | CORE_T1G_CLOAK (us in slot 0), + E_DRY, WON / Tigers | LOST on points: army 90k v 64k at 20:00 but income 1,163 v 3,077.  First T2 area 14:03; one T2 vehicle lab blocked from 12:15 on; see #131 |
+| n50 | CORE_T1G_CLOAK (us in slot 0, as n49), + SHARE, LATE, door fix | won on points 226k v 6k; income 4,129 v 490; but 256k banked, 15 of 20 labs idle, 60 Tigers did nothing (see #132) |
+| n51 | CORE_T1G_BLITZ (us in slot 1), same | won on points 164k v 3k; income 2,732; Tigers in six groups from 13:31 killed 106k; Banishers 4.85 per metal; 3 silos killed 160k |
+| n52 | CORE_T1G_CLOAK (us in slot 1), + VANISH, RICH | won on points 164k v 13k, income 2,265 v 1,156; known enemy army 13.5k v 13.2k real at 20:00, but our own counted as 40k of 164k, so "WON" came at 20:01 (tracking_log 72) |
+| n53 | CORE_v5_NEEDS (us in slot 0), code as n52 | cut at 18:09 by the wall clock; won on phi, army 94k v 39k, but income 880 v 1,943: two cons lost at 5:02, the only T2 air lab killed by Gators at 11:55 and the next T2 con at 17:10, 0 T2 areas done against about 95 mohos of theirs (tracking_log 73) |
+| n54 | CORE_T1G_CLOAK (us in slot 1), Tiger raids, reclaim rule; own army still undercounted | level: army 89k v 79k, income 934 v 1,080; 40 air cons shot down, band crew 20 -> 10 at 10:00, no Tiger group left, 18k of fusions into a full energy bank (tracking_log 74-76) |
+| n55 | CORE_v5_NEEDS (us in slot 0), + own army counted right | won on points 203k v 84k, income 2,075 v 886 (n53, same matchup: 880 v 1,943); WON at 13:15; first lasting Tiger group 16:32, then at their commander from 16:45; Tigers only 0.49 per metal (141 built), Banishers 3.89 with 32.6k of our own shot (tracking_log 77) |
+| n56 | CORE_T1G_CLOAK (us in slot 1), + REDO, fighters for their fighters, Tigers kept from the defence, REORDER | narrow win on points 138k v 124k: army 84k v 46k, income 904 v 1,306; ahead 3x on phi at 16:00 and not closed; 14 minutes of Tigers after single mexes (0.72 per metal), energy short with 5-21k metal banked 11:00-16:00 (tracking_log 76, 78); the one nuke did 81k, most of the damage to their eco; own Banishers 17k of ours |
+| n57 | CORE_T1G_BLITZ (us in slot 0), + OWN only (old energy switch, old Tiger targets) | narrow win on points 163k v 153k: income 614 v 1,438 at 16:00, 920 v 2,260 at 18:00, then one nuke did 190k (24.7 per metal) and halved it.  688 Brutes from them 16:00-20:00; Banishers 2.0, Tzars 2.3, our Brutes 0.7.  One T2 area and 1-2 T2 cons from 9:00 to 16:00 (tracking_log 79) |
+| n58 | CORE_T1G_CLOAK (us in slot 1, as n56), + BIG.CLUMP, energy switch fixed, OWN, 0.85 of the raiders' share to Tigers once WON | WON outright: a Tiger killed their commander at 16:51.  One group of 8-23 Tigers left at 13:39, straight at the base (7.6k in 100 s), eating buildings from 15:21 (their eco losses 4k -> 44k between 14:00 and 16:00), 4 Tigers lost to the enemy, 0.70 per metal (mostly eco).  Banishers 4.3, own units shot 5.9k (17k in n56, in 20 minutes with more Banishers) |
+| n59 | CORE_v5_NEEDS (us in slot 1), code as n58 | LOST 15:23, commander killed by our own Banisher while 40 enemies stood round it; behind long before: income 245 at 10:00, 312 v 876 at 14:00.  176 enemy fighters built 9:00-13:00 against our 20, 25 T1 air cons shot down 9:00-12:00, 7 Thistles in the base (tracking_log 80, 81) |
+| n60 | CORE_T1G_CLOAK (us in slot 0), code as n58 | about level: 142k v 164k on army + income, ours on phi; army 87k v 64k, income 912 v 1,662.  First Tiger group (peak 40) killed 42k of buildings and lost 36k down the middle; the silo took 304 s to build with 2 nanos on it, first missile 19:50 (tracking_log 82) |
+| n61 | CORE_T1G_BLITZ (us in slot 0, as n57), + BIG.CLUMP, energy switch, FLOOR 250 / 125 | clear win on points 240k v 106k (n57: 163k v 153k): army 104k v 40k, income 2,268 v 1,112.  T2 cons 5 at 13:05 and 8 at 15:05 (n57: 1 and 3), income 1,083 v 621 at 15:00.  Theirs was still ahead until the nuke of 17:05 (2,425 v 1,322).  Tigers 1.07 per metal (0.73), 78k killed for 80k lost; 37k banked at 19:00 |
+| n62 | CORE_v5_NEEDS (us in slot 1, as n59), + AA.LOSS, FLOOR, never on our commander | clear win on points 281k v 79k (n59: lost 15:23): army 85k v 18k, income 3,265 v 1,011; 14 Thistles, 7 air cons lost from 9:00 on (35 in n59; they also made fewer fighters early, 10 at 9:00 against 24); commander not killed, the big group massed for more at 19:00 with the enemy army at a quarter of ours (BIG.CLUMP.FINISH) |
+| n63 | CORE_T1G_CLOAK (us in slot 0, as n60), + PROJECT silo, WAY | win on points 160k v 65k (n60: level): silo 52 s after its frame (n60: 304 s), missiles 16:25 and 19:25, the second hit 249k of buildings; before it 1,125 v 2,149 income.  Tigers 0.90; 23k of Brutes at 14:00-18:00 from seven eco needs that never counted the ones alive (tracking_log 83); 3 of the first 5 T2 cons shot down |
+| n64 | CORE_T1G_BLITZ (us in slot 1), + FINISH; before ECO_ALIVE | clear win on points 227k v 93k: three silos 281k for 23k, army 100k v 51k, income 2,118 v 693 (1,151 v 1,896 before the first missile of 16:20).  WON called at 13:23 with 15k known and 25k real against our 32k; the Tiger group turned back in mid-map three times (0.85); 72k of Brutes at 0.68 |
+| n65 | CORE_v5_NEEDS (us in slot 0, as n55), + FINISH, ECO_ALIVE; before UNSEEN | small win on points 167k v 149k (n55: 203k v 84k): army 98k v 57k, income 1,148 v 1,540.  Banishers 218k killed for 47k (4.64), Tigers 0.45 on 63k; WON at 13:15 with 13.8k known; T2 cons 4 from 11:51 to 17:09; silo up in 52 s but its missile, ready ~17:18, waited 110 s for a second one (tracking_log 85) |
+| n66 | CORE_T1G_CLOAK (us in slot 1, as n58), + UNSEEN | clear win on points 278k v 28k: missiles 15:45 (100k of buildings in all; the first held ~50 s for a second) and 18:15; income 1,258 v 427 at 17:00 (597 v 565 at 13:00).  WON at 16:09 with 18.7k known / 26k about (13:15-13:23 in n64 / n65); Tigers 0.69, Banishers 2.89, Brutes 0.55 |
+| n67 | CORE_v5_NEEDS (us in slot 0, as n65), + BORROW KEEP 0, more fronts, no missile wait | WON 18:58, commander killed by a Tiger.  Income 815 / 1,389 / 2,153 at 11 / 13 / 15:00 (n65: 315 / 400 / 578), theirs 306 / 490 / 743.  55k metal banked at 14:00, 199k at 19:00; one missile (34k) 180 s after its silo; Tigers 0.45 on 190k |
+| n68 | CORE_T1G_BLITZ (us in slot 1, as n64), same bot as n67 | clear win on points 564k v 80k (n64: 227k v 93k).  Income 843 / 1,406 / 1,682 at 11 / 13 / 15:00 (n64: 556 / 575 / 856), theirs 508 / 728 / 1,196.  55k banked at 14:00, 98k at 17:00; one missile 187k; Tigers 0.43 on 206k; 299 Tigers did not end it |
+| n70 | mirror: the n68 version in slot 0, us (+ T2_EARLY, GROUND) in slot 1 | win on points 349k v 128k, but not by the changes: no float and no air denial before 17:06, so neither ran.  Level to 16:20 (1,246 v 1,352), when both missiles flew in the same minute; theirs was stopped, ours cost them 188 of 357 mexes.  Brutes 0.08 on 75k and 0.04 on 69k; Banishers 1.38 / 1.60 against each other |
+| n69 | CORE_T1G_CLOAK (us in slot 0, as n63), + T2_EARLY, GROUND | LOST on points 250k v 404k: income 400 / 774 / 829 v 570 / 877 / 1,416 at 11 / 13 / 15:00, 200 mexes v 470 at 15:00.  12 cons from 7:00 to 9:00 (n67: 19-39), first air con 9:25 (n67: 5:53), 4-10k banked from 7:00 to 11:00 (tracking_log 89).  Banishers 3.49, Tigers 0.66, Brutes 0.33; WON called at 10:57, taken back at 13:05; silo only at 16:56.  GROUND worked: 9 vehicle cons joined the T2 pass, 9 ground cons got stuck in areas and were reclaimed |
+| n72 | CORE_T1G_CLOAK (us in slot 0), lending fix + TRADE | LOST at 13:34, a Gator killed our commander.  Income 1,337 v 580 and 28-41k metal banked, but our army was 9-13k v 23-27k: 4-6 labs all game against 9-21 (tracking_log 90).  First air con 6:08 |
+| n71 | mirror: us (n69 changes, before the lending fix) in slot 0, the n68 version in slot 1 | LOST on points 65k v 356k.  Behind from 8:00 on (income 212 v 333, 16:00 1,743 v 861): the T2 air lab came 40 s early on a false income (tracking_log 91).  Both missiles flew at 15:25; we took more damage, having no anti-nuke at all (tracking_log 92) |
+| n74 | mirror: us (n72 changes + INC_HOLD_S, PAR / BEHIND) in slot 0, the n68 version in slot 1 | clear win on points 315k v 74k; ahead on income from 6:00 and 1.6x at 13:00, before our missile hit at 14:30.  84 Tigers (58k) never fired: ordered from 16:50, out at 18:05, still ~1,300 short of the target at 20:00 (#136) |
+| n73 | CORE_T1G_CLOAK (us in slot 0), same version | close: phi says us, the end score says them (126k v 147k).  Army 70k v 40k, income 939 v 1,776.  One T2 con at work from 11:17 to 17:17 (tracking_log 93); ground called won at 15:35, Tigers 0.85 on 40k, not enough to end it |
+| n76 | CORE_T1G_BLITZ (us in slot 0), + ANTINUKE.PART, FIRST_KEEP | our clearest win so far, 479k v 2k.  Income 4,322 at 20:00; won ground called at 14:21, Tiger groups out at 15:17 / 16:27 / 18:38, their mexes 484 at 18:00 -> 6 at 20:00.  Tigers 1.05 on 129k, Banishers 2.98.  Our silo came only at 18:32 (tracking_log 94) |
+| n75 | CORE_T1G_CLOAK (us in slot 0), same version | win on points 291k v 145k, decided by one missile at 18:40 (257k).  Before it they led on income (1,690 v 2,827 at 18:00) with twice our mexes; Banishers 2.69 on 62k held the ground.  Silo 14:56, six minutes after its con was ready |
+| n78 | CORE_v5_NEEDS (us in slot 1), + CB.Reserve | WON at about 18:45 by killing the commander.  Income 2,604 v 615 at 18:00; ground called won at 11:23.  Banishers 4.44, Tigers 0.53 on 109k.  Silo ordered six times, never started (tracking_log 94) |
+| n77 | CORE_T1G_CLOAK (us in slot 1), same version | WON at about 19:33 by killing the commander, the first CLOAK game we ended outright.  Income level (1,684 v 1,784 at 18:00), army 89k v 14k; Banishers 3.95, Tigers 0.75 on 101k.  Same silo fault; one Lua error in contest.lua at 19:23 (a missing position in `Dist`), it went on running |
+| n80 | mirror: + WON.ECO, OWN_CON (slot 1) v the n78 version (slot 0) | LOST on points 251k v 323k.  WON.ECO never applied.  140k metal banked at the end with an empty energy bank (tracking_log 95); 31 Tzars (62k) killed 0.19 per metal |
+| n82 | mirror: + GROW, WON.ECO, OWN_CON (slot 1) v the n78 version (slot 0) | clear win on points 332k v 177k.  Won called at 12:47 by income (914 v 283 known), the first use of WON.ECO; first Tiger group out at 14:02.  Banishers 0.95, Tigers 0.47 |
+| n84 | mirror: + Tzar cap of 6 (slot 1) v the n82 version | LOST, 22k v 445k, commander dead at 19:55.  Behind on income from 6:00 (103 v 115; 239 v 366 at 9:00); their nuke at 14:39 hit 52k with our first two anti-nukes standing but not loaded: income 790 -> 564 by 16:00.  Tzars 0.37 (17 built: the cap is on how many stand, lost ones are replaced) |
+| n86 | mirror: + STRAT_UNARMED (slot 1) v the n82 version | loss on points, 214k v 296k.  0 silo holds for us, 5 for them.  Their 50 Tigers (34.5k) lost 0 and killed 690: most of them waited at home and counted as army in the score.  Ours: 21 built, 0.06, in groups of 8-12 |
+| n87 | mirror: + Tiger routing (slot 0) v the n86 version | narrow loss on points, 288k v 305k.  Routing not tested: our only Tiger group left at 19:44.  22 Tzars (44k) at 0.40; the winner had 2 Tzars and 70 Banishers at 1.85 |
+| n88 | mirror: + Tiger routing (slot 1) v the n86 version | clear win, 398k v 168k; income 3,621 v 1,800.  Behind on income until our nuke at 14:30 on a 77k cluster (theirs 1,482 -> 793).  Tigers 0.81 on 70k (101 built, 18 lost in play), 56k killed, mostly buildings.  25 Tzars of theirs at 0.38 |
+| n89 | mirror: + no Tzars (slot 0) v the n87 version | win 275k v 195k; income 3,041 v 1,730, even until 13:00.  Our Banishers 1.47, theirs 1.03 beside 17 Tzars at 0.51.  Tigers 0.80 on 66k (95 built).  The front held without Tzars.  40k banked at 20:00 |
+| n90 | mirror: + no Tzars (slot 1) v the n87 version | narrow win on points, 319k v 299k; income 2,823 v 2,774.  118 Banishers at 0.70 (theirs 78 at 0.84), their 21 Tzars 0.23.  Tigers 0.12 on 57k: all routed, group #16 left at 17:44 and was still 2,500 from its target at 20:05 |
+| n91 | mirror: + 20 s Tiger hold limit (slot 0) v the n90 version | clear win on points, 267k v 126k; income 2,529 v 975, ahead from 7:00 (227 v 142), before Tigers matter.  Longest Tiger hold 21 s (limit used at 13:48 and 18:34).  Tigers 0.46 v 0.43, 38 of 51 lost in play to Banishers; Banishers 0.77 v 1.43 |
+| n92 | mirror: + 20 s Tiger hold limit (slot 1) v the n90 version | win on points, 329k v 272k; behind until 7:00 (149 v 205), income 3,620 v 2,772 at 20:00; our nuke at 14:30 on a 73k cluster.  Banishers 0.95 v 0.98.  Tigers 0.36, 37 of 43 lost in play to Banishers.  "Won" called at 15:41 on 23k estimated, about 46-59k real (#140) |
+| n93b | mirror: + HOLD_ONCE (slot 0) v the n92 version (rerun of n93) | clear win on points, 300k v 52k; ahead on income from 7:00, their income 609 -> 377 between 15:00 and 16:00 after our nuke at 14:50.  Tigers 0.63 (32 built), 11 of 15 lost in play to Banishers.  Tzar-free on both sides |
+| n94b | mirror: + HOLD_ONCE (slot 1) v the n92 version | LOST on points, 124k v 275k; income level to 9:00, then 656 v 373 at 11:00 and 2,277 v 977 at 20:00.  Too few Tigers of ours to judge the change (27 built, 0.03; theirs 89, 0.11).  The winner had no kill on our half for 330 s between 5:00 and 15:00, we 30 s: kills forward alone do not win, our eco stalled |
+| n97 | mirror: + BUSY_S, labs from free constructors (slot 0) v the n96 version | loss on points, 195k v 237k; income within 20% most of the game.  No lab job was lost on either side, so the change is not shown to do anything; our third T2 vehicle lab still took 103 s (12:30 to 14:13) with 5-10k banked |
+| p1 | CORE_T1G_CLOAK (us in slot 0), + PLAYS (no strategic BP) | WON at 19:01, a Tiger killed the commander.  Income 356 v 261 / 974 v 635 / 2,638 v 936 at 9 / 14 / 19:00, army 45k v 18k at 14:00.  121 Tigers 0.84 kills per metal, 17 Banishers 5.26, one nuke 75k.  Longest quiet spell 5:00-15:00: 30 s (theirs 90).  The plays themselves were small and late (715-940 metal, 61 s); plays 1 and 5 dropped |
+| s1 | CORE_T1G_BLITZ (us in slot 0), + STRAT_BP, old play timing | win on points 321k v 123k, decided by one missile (238k).  Before it they were ahead: income 1,962 v 3,156 at 18:00.  Pad behind the base: 63 Tigers in plays 1-3.  200 Tigers 0.55 kills per metal, 87 of them lost to Brutes (they made 170k of Brutes); 36 Banishers 2.66.  Plays 1-5 dropped, longest quiet 5:00-15:00 180 s |
+| s2 | CORE_T1G_CLOAK (us in slot 1), + STRAT_BP, new play timing | win on points 283k v 73k.  Pad put beside the base outside the walls: 14+ nanos and the lab lost at 11:04 after 2 Tigers, not back until 19:12.  165 Tigers 0.33, 36 Banishers 3.76, 3 missiles 111k.  Plays 2 and 3 left on time (23 and 28 raiders); 4 and 5 only 2-4 raiders.  Longest quiet 60 s (theirs 120) |
+| s3 | CORE_T1G_CLOAK (us in slot 1, as s2), pad behind the base, still Tigers only | win on points 279k v 121k.  The pad was never attacked: 64 Tigers in plays 1-3, 27 in play 4.  232 Tigers 0.68, 36 Banishers 3.57, 3 missiles 123k.  Behind on income 14:00-17:00 (1,336 v 2,202 at 17:00; mexes 296 v 510 at 16-17:00), as in s1.  Plays small (470-960 metal until 17:06); longest quiet 120 s both |
+| s4 | CORE_T1G_BLITZ (us in slot 0, as s1), pad with Banishers first, new play timing | win on points 256k v 135k.  Banishers and Tigers together killed 1.53 per metal (s1 0.99): 81 Banishers 2.07, 104 Tigers 0.92.  Army 74k v 37k at 15:00.  Economy weaker than s1's: 816 v 1,339 at 15:00, 950 v 1,859 at 16:00 (s1: 1,261 v 1,281 and 1,259 v 1,525); mexes 302 v 623.  One missile took 133k at 15:55.  Longest quiet 60 s (s1 180) |
+| n95 | mirror: + "won" must last 60 s (slot 0) v the n94 version (n93 / n94 void: the PC slept 15:20-17:36) | win on points, 395k v 319k; income 3,609 v 3,121.  Won called at 17:11 (them: 13:55).  Our 168 Tigers left at 17:3x and later and killed 4.7k (0.04); their 58 killed 69k of buildings (1.72).  Banishers 1.22 v 0.75.  157k banked at 19:00 |
+| n96 | mirror: + "won" must last 60 s (slot 1) v the n94 version | loss on points, 161k v 319k; behind on income from 6:00 (163 v 243 at 7:00).  Won called at 18:35 with a real lead of 0.84.  Banishers 1.06 v 1.67, Tigers 0.20 v 0.48 |
+| n85 | mirror: the same, us in slot 0 | win 253k v 182k.  0 silo holds; longest finished Tiger hold 36 s; 44 Tigers 0.25, 30 of the 43 lost in play to Banishers |
+| n83 | mirror: the same, us in slot 0 | win on phi only (score 189k v 198k; income 1,275 v 2,020).  40 Tigers built (27.6k), 0 killed, 0 lost before the end: they stood outside our base from 14:50 to 20:06, tracking_log #96.  Tzars 0.61 (7 built) |
+| n81 | mirror: the same, us in slot 0 | WON at about 19:30 by killing the commander.  Income 3,984 v 890 at 19:00; Banishers 2.86, Tigers 0.25 on 110k.  In both games we led on income by 7:00 (210 v 114, 222 v 164), before GROW can act, so part of the margin is luck |
+| n79 | mirror: the same, us in slot 0 | win on points 334k v 293k, also without WON.ECO.  89k banked.  Both n79 and n80 went to slot 0: no difference shown |
+### #122 Ahead in army and out-grown (n14) -- a T2 floor and a spending rate for the skirmishers built, being measured
+12:00-16:00, metal finished: we ~61% army, 16% eco (3 fusions, 5 mohos), 17% nanos; they ~45% fusions and mohos.  From 13:00 to 15:00 4-7k metal lay in the bank while ONE T2 area was at
+work: the areas were counted from the metal nobody was spending, and the urgent orders spent it.  So the eco lacked orders, not only metal.
+- **n16, same opponent, with both** (`BAND_T2.FLOOR` one area per 250 m/s from 400; `SKIRMISH.RATE` 0.2 of the income, 0.5 when their known army is worth more): won on score 133k v 15k army,
+  income at 20:00 1,158 -> 1,732 (theirs 2,414 -> 1,286), 16 mohos by 16:00 (expected 25, had 8).  One game.
+- **Wrong idea, dropped:** seven areas were open at 16:00, six short of nanos, none finished for 4 minutes, so "finish before you open the next" looked right.  eco_sim, 3 seeds, income at
+  18:00: no limit 2,472; at most 3 / 2 / 1 short areas 1,795 / 1,862 / 996.  An under-staffed area still beats a closed one; the nanos come from elsewhere only when it is open.
+
+### #123 What decides a mirror?  More mexes at 12:00; not the early raid losses (2026-12-23)
+Ten VECH mirrors (n15, n21-n29), every tracker field, winner against loser.  With ~200 fields and 10 games many reach 8 of 10 by luck, so three were named first and then tried on 8 mirrors
+outside that set (5 BANDS_UPG, 3 VECH):
+
+| the winner had | in the ten | in the other eight |
+|---|---|---|
+| fewer eco buildings lost by 5:00 | 8 of 10 | 3 of 5 (3 equal) |
+| fewer eco buildings lost to the enemy by 8:00 | 9 of 10 | 2 of 7 (1 equal) |
+| more mexes at 12:00 | 9 of 10 | 6 of 8 |
+
+So "raids before 8:00 decide it" was a pattern found by looking at enough fields; it is gone in new games.  The mexes at 12:00 hold up, but they may be the sign of a side already winning, not
+the cause.  Open: what makes the count differ (205 v 259 on average) between two equal bots from 8:00 to 12:00.
+- **First look at the cause:** from 8:00 to 12:00 five of nine losers finished no T2 mex at all (the winners there 7-15).  In n24, n26 and n28 the loser's T2 air lab was due 1-2 minutes later
+  (it waits for 350 m/s); in n28 its first area then stood for four minutes with nothing in the bank.  The trigger itself does not matter: eco_sim, 6 seeds, income at 16:00 for
+  220 / 280 / 350 / 430 m/s: 2,064 / 2,024 / 2,028 / 1,809.  So the loser is short of metal by then; what costs it that metal between 6:00 and 9:00 is still open.
+
+### #124 Energy under 15% of storage for a third of the game: does it cost anything? (2026-12-23)
+- **Seen:** from 10:00 on VECH has energy under 15% of storage in 20-80% of its 30-s rows, most other bots about 5%, often with metal piling up.
+- **Tried (eco_sim, 4 seeds, which shows the same shortage, 37-55%):** 25% more energy margin in the T2 areas cut the stalled time by a third; metal spent by 18:00 stayed 3.29M v 3.27M, income the same.
+  So in the simulator the shortage is not what limits us.  The simulator has no fights and no lost cons.  Not changed.
+- **Answer (n46):** it does.  In the real game the shortage holds itself up: every builder is throttled, the power plants too (tracking_log #68).
+- **Open:** n34 had full energy *and* a full bank; its limit was builders (tracking_log #63).
+- **Why we need more energy than they do** (unit data, n36): energy per metal is 23 for a Banisher, 17 Tzar, 14.5 Tiger, 10 Brute, 9 Gator, 35-38 fighters.  Our whole economy ran at 16-20 energy
+  per metal from 14:00, theirs (Brutes) at 11-14.  From 12:00 to 16:00 we built 14 fusions (50k) and 8 mohos (5k), they 5 and 70: their income went 702 -> 1,950, ours 585 -> 770.
+
+### #125 The front stands still with three times their army beside it (2026-12-23, n36)
+- **Seen:** 14:00-18:00 front 1 went press / engage / give at the middle of the map.  It weighed its own 10-17k of Brutes against 7-17k near it.  46 Banishers and Tzars (50k) stood with it; they
+  count when it picks a target or goes for the commander, not in press or give, and they walk where the front walks.
+- **Trial:** contest `FRONTS.SK_STATE` = 0.6 (that share of their worth counts).  Mirror n38 is the first game; one mirror proves nothing, four over both slots do.
+- **Risk to watch:** Brutes pressed further than the Banishers' cover reaches; Brute losses per metal killed.
+- **So far (n38-n40):** slot 0 won all three, twice with the rule and once without: no evidence for the rule yet.  n41 (slot 1 with the rule): slot 0 won again, 142k v 70k.  Four of four to the slot, two of four to the rule: SK_STATE stays off.  Banishers killed 1.2-1.4 per metal in n39, Brutes 0.07-0.10.
+
+### #126 Slot 0 (west) wins every VECH mirror (n38-n41; n45 broke the run): why? (2026-12-23, n38-n41)
+- **Seen:** four of four.  At 8:00 slot 0 has 18-31% more income (224-267 v 173-217 m/s) and slot 1 24-72% more army in three of four.  From 6:00 to 8:00 slot 0 finishes 55-62 mexes and 65-95 wind, slot 1 31-38 and 27-53.
+  **All opponent games n33-n37 were played from slot 0, so those wins are partly the slot's.**
+- **Ruled out:** placement (the opening orders are exact mirror images to 1:40, the layouts match apart from wind and nanos sitting 16 elmos over); cons walking (about equal); units and buildings lost before 8:00 (about equal).
+- **Simulator, no enemy, 12 seeds a side:** level at 6:00, 315 +- 10 v 299 +- 6 at 8:00, 942 +- 16 v 851 +- 23 at 12:00.  So the code has a small bias of its own, too late for what the games show at 8:00.  The east's first T2 area
+  gets 6.6 nanos of its own against 10.6 (and mostly starts one area further back), and has 1.5 mohos at 12:00 against 4.7.  Four seeds had said the same with far less certainty: use 12 for a 10% question.
+- **Open:** what slot 1 does with its metal and builders between 6:00 and 8:00.  Until it is known, every comparison is played from both slots.
+- **Against CORE_T1G_CLOAK the slot did not decide:** n43 from slot 1 was the clearest win of the night (income 323 v 176 at 8:00).  The advantage shows between equals only, on five games.
+
+### #127 A nuke against Saviors (2026-12-23, n41): shot down although we knew they had four or five
+- **Seen:** 17:30, aimed outside every known circle; a Savior had stood 490 from the spot since before 17:22.  The count was known, the place was not: they walk, and our sighting stays where it was made.
+- **Engine:** coverage 1,750 for a Savior, 2,000 for a fixed one; all are interceptor type 1: they fire at missiles AIMED inside the circle, not at ones flying over it.
+- **Timing:** the other side's first Savior stood at 12:44.  Our silo stands at 14:30-15:30 and the missile takes 3 more minutes, so against an opponent who answers with Saviors the nuke is late by five minutes; against the
+  CORE_T1G family (none built) it decides games.
+- **Idea, not built:** bombers on a known Savior first, the missile straight after.
+
+## 128. Banishers win the ground but cannot win the game (user 2026-12-23, after watching a game) -- status: in progress
+
+The user's points:
+- With a large army lead the bot did not push the enemy base with only Banishers.  Not pushing was the right CONTROL choice (they would have died); the PRODUCTION was wrong.
+- Banishers hold the ground and trade well, so they need less reinforcing: that frees metal.  The freed metal has to go into something that ends the game.
+- Assault units are Tigers, Demons, Brutes.  Tzars are not assault units.
+- Once the Banishers clearly win the ground: one big group of Tigers, attacking where the Banishers are NOT.
+- Trading well also gives the space to tech, and to spend on the best way to get damage done.
+- Banishers need something in front of them, or a critical mass.
+- Banishers and Tzars only work against GROUPED units.  Forcing the enemy to split is good for us, but it is a risk: the user killed Banishers with medium tanks and Blitzes.  The bots do not know how to do that; a person does.
+
+**What the games say.**  Of the recent wins only n43 ended in a commander kill, and it is the one with ~60 Tigers.  n44, n46, n47 and n48 had 40-100 Banishers, killed 169-202k of army by 18:00-20:00 and were won on points or time.
+
+**What the bot did.**  needs.lua SKIRMISH wants Banishers by enemy army and income, up to 100, and never fewer because the ground is won.  No rule asked for an assault unit.
+
+**Try 1 (first game n49).**  needs `SKIRMISH.WON`: army 2x the enemy ground army known (we know about half of it) with 12+ Banishers for 20 s -> Banishers capped at what holding takes, no new Tzars, Tigers by income (14-80).
+heavy_push takes the Tigers in groups of 12+ to a cluster of buildings away from the Banisher front (`AVOID`), round the front (`FLANK`).  Expected: a first Tiger group out by ~15:00, more enemy eco destroyed 15:00-20:00 than in n47, our front holds.
+**Result of try 1 (n49).**  The ground was called won at 16:01.  Tiger group of 11 left at 16:35, gone 18:27; group of 24 left at 19:02 and was still attacking with 21 at 20:00, when the game ended.
+7 of the first 11 Tigers were killed by Tzars.  (The Tigers' 0.53 killed per metal in the unit table counts the 33 that self-destructed at the end, so it says little.)
+11 is not the "big group" the user asked for, and it left too late to decide the game.  Next (from n52): the first group leaves at 20, or at 16 after a minute.
+
+
+**Not covered yet.**  Something in front of the Banishers; grouped against split enemies; tech from the space won (Demons).
+
+## 129. An urgent lab job waits behind the constructor's other jobs, or its constructor has a second owner (2026-12-23, n47) -- status: queued, causes found
+
+- line_crew `QueueJob` puts an `urgent` job at the END of the list and does not break off a running job (eco_sim s2: the lab waited behind three nanos).
+- An air con can be in the line's crew and in the spine's pool at once (eco_sim s1, con 1473): the spine overwrites its orders.
+- n47: the extra T2 vehicle lab was lost four times between 16:26 and 19:48 (which of the two causes it was there is not known; the `[T2D] ... lost` row now says).
+
+## 130. Banishers waste shots on a target that is already dead (user 2026-12-23, their replay of killing Banishers) -- status: fix built, first real games n50 / n51
+
+The user: "they all locked on to the same target and over killed it ... You need to think about over kill with banishers so the shots don't get wasted."
+
+**What the replay shows** (every Banisher missile followed to its target).
+- Against Brutes, 6:04-6:44: all four Banishers fired at the same Brute in every volley.  10 of 18 missiles went at a Brute that the missiles already in the air would kill.
+- Against Blitzes, 3:24-3:51: 10 missiles at 9 different targets, one wasted.  There the Banishers lost by distance: half the shots were fired under 354 range (they reach 800), and all three died.
+  Fast tanks that close the distance and come from several sides beat a few Banishers even without wasted shots.
+
+**The mechanic.**  A missile does 1,000 damage every 7.5 s and flies about a second.  Each unit picks its own target (the engine takes the nearest / best one), so units side by side pick the same one, and a Blitz (~730 hp) or a Brute (2,000 hp) dies to one or two.
+
+**The fix.**  `bar_framework/shot_share.lua`: every loaded Banisher gets its own target, counting the missiles in the air and those just given.  Arena, share of the Banishers' value left, sharing against the engine's choice:
+
+| enemy, in one group (2 runs) | 12k | 25k | 50k |
+|---|---|---|---|
+| Brutes | 0.33 -> 0.83 | 0.42 -> 1.00 | 0.42 -> 1.00 |
+| Blitz | 0.17 -> 0.67 | 0.25 -> 0.58 | 0.42 -> 0.54 |
+| Gators | 0.50 -> 1.00 | 0.67 -> 0.83 | 0.13 -> 0.58 |
+| Tigers | 0.83 -> 1.00 | 0.50 -> 1.00 | 0.75 -> 0.96 |
+
+**Not solved.**  Spread out, Blitzes still beat Banishers at 12k and 25k, and Gators at 12k and 50k (1 run).  Sharing removes the waste, not the need for something in front or enough of them.
+
+## 131. Why n49's economy stood still (2026-12-23) -- status: fixes in, n50 / n51 running
+
+- The T2 air lab was due by income only (350 m/s), which came at 10:44 (6:44-7:52 in the won games); its first constructor took 135 s because nothing helped it.  First T2 area 14:03 against 12:22.
+- The T2 air lab was then placed 192 in front of the T2 vehicle lab's door: that lab could not let a unit out from ~12:15 to the end.  The place finder never looked at other labs' ways out.
+- Five Saviors (6k metal) from a lab rule that still ran beside the need, which said 0.
+- Fixes: due from 7:30 at 220 m/s (`LATE`); the first `coraca` gets the nanos in reach at high priority (`FIRST`); no lab in another lab's way out; the old Savior rule stands down.  eco_sim, 3 seeds: first T2 constructor 8:18-8:38.
+
+## 132. A won game that is not finished (2026-12-23, n50) -- status: fixes in, n52 / n53 running
+
+- At 18:00 the bot counted 41k of enemy army; they had 22k.  At 20:00 29k against 6k.  So "the ground is won" came at 19:51.
+  The widget is told of an enemy's death only in its sight; Banishers kill at 800 range, often on radar only, and a dead tank stayed in memory for 5 minutes.
+- From 18:00 the bank grew 44k -> 256k with 15 of 20 labs idle: the Banisher want was full, and the mass asked for Brutes only.
+- What a person does: a radar dot that vanishes in the middle of your coverage is dead; a full bank with idle labs is an attack you have not started.
+- Fixes: enemy_model `VANISH` (gone for 3 s from ground still covered 250 on every side = dead); needs WON `RICH` (metal piling up while not behind = assault units, up to 150); the first Tiger group is 20, or 16 after a minute.
+- Expect: "WON" minutes earlier, known army near the true one, bank under ~30k, the enemy base destroyed or the commander dead before 20:00.
+
+## 133. Tigers raid, they do not push (user 2026-12-23) -- status: built, first real games n54 / n55
+
+The user: "Don't fight command the tigers don't have them use heavy push have them use raid logic. Make sure there is aa with them or figher covrage."
+
+- What the logs showed (n50, n51): heavy_push and click_army both claimed the Tigers.  click_army launched groups of 1-3 that were "spent" a second later, because heavy_push had taken the units back.
+- Now: heavy_push is off.  click_army `BIG`: Tigers raid in groups of their own (12, or 8 after 45 s; joiners on a safe way up to 40; up to 3 groups), with the raid logic's targets, turning away and commits.
+- No FIGHT for them from anyone: army_broker `NO_FIGHT` turns it into MOVE (they shoot while they move).
+- AA: 5 flak trucks per Tiger group (army_groups kind "big") and 6 fighters over it (fighter_screen `COVER`), unless known enemy AA there is over 600 metal.
+- eco_sim (no enemy): first group of 12 out at 11:24, 6 fighters over it, first flak truck with it 21 s later.
+- Look at: Tigers' kills per metal, `[CK] BIG` / `[SUP] big` / `[FS] COVER` rows, Tigers lost to air.
+
+## 134. Reclaim wrecks unless metal floats (user 2026-12-23) -- status: built, first real games n54 / n55
+
+The user: "have rez bots reclaim insted of rez if metal is not floatin ... It would be better to reclaim a t1 unit and make a t2 one. It can also help the eco run at max speed since there is more metal to spend."
+
+- Why: a raised T1 tank is worth its T1 cost at the front; its metal back is part of a T2 unit or an extractor that pays for the rest of the game.  Raising is free metal only when metal is not what limits us.
+- Now: rez_broker `FLOAT`: raise from a bank of 10 s of income (at least 1500) until under 4 s, else reclaim; the contest's rez bots ask the same rule.  Before: always raised past half way and with any bank.
+- Found on the way: n50 had no rez bot all game with 7.8k of wrecks lying there.  The spine wanted a T1 bot lab from 8:18 and kept putting it behind other jobs.  Now T2_DIRECT places one from 400 m/s if none stands.
+- Look at: `[RB] metal floats / is short` rows, wreck metal left on the ground, metal reclaimed, income at 12:00.
+
+## 135. A big bombing run as a way to end the game (user 2026-12-23) -- status: queued, not urgent (the ground army comes first)
+
+The user's points:
+- Add logic that sees WHY a bombing run may be possible now; it is another good way to end a game.
+- **One strategic thing at a time, as fast as we can.**  Only as many as we can afford: a nuke fast and on time is better than a nuke and a bombing run that are both late.
+- Carpet bomb as much as they can.
+- Come in from the side with the least AA, over the least build power (nanos).
+- Target energy, and spread the bombers out.
+- Scout how many fighters the enemy has, make more than that, and THEN make the bombers.
+- The bombers come in as a rectangle, with just enough bombers tasked to each target.
+- "There is some bombing logic in the repo but it is not great."
+
+**What is there to build on.**
+- `bomb_run.lua` (T1 run: clusters of eco, ~4 bombers a target area, fighters ahead), `bomb_pair.lua` + `bomb_micro.lua` (pairs, hold fire, stop micro, least-AA routes), `air_wing.lua`, `endgame.lua` (bombers at the commander).
+- needs `BOMB_OPEN`: asks for bombers when little AA is known.  It does not look at fighters separately, does not plan a run, and runs beside the nuke, which breaks "one at a time".
+- Known failure, game n3: 21 T1 bombers (3,150 metal) killed ~1,500; 18 were shot down, by fighters.  That is the user's "count their fighters, make more, then the bombers".
+- `scout_wave` + `enemy_model` give the AA, fighters and energy buildings seen; the T2 bomber is `corhurc` (574, 1,520 hp).
+
+**Order to study it in.**
+1. One strategic project at a time: a single owner that picks nuke / bombing run / Tiger raid mass / Calamity by cost, time to finish and what the scouts saw, and holds the others back until it is done or ruled out.
+2. The case for a run, as a log row first (no orders): their fighters, AA along the best way in, energy in reach, bombers needed, cost and time.
+3. Fighters first: ours over theirs known by a margin, then the bombers.
+4. The run: a rectangle from the side with the least AA and nanos, enough bombers for each energy target (its hp against the bombs of one pass) and no more, all dropping in one pass.
+5. Arena: bombers needed per fusion / wind block, with and without AA; then a real game.
+
+## 136. When is a game won enough to go for the kill? (2026-12-23, n74) -- status: queued
+
+In n74 our army was 1.3x theirs at 15:00 and 1.9x at 17:00, so "the ground is WON" (2x) at 17:19 was right by its own rule, and the enemy estimate behind it was good (28-38k against a real 37-42k).
+But our income was 3.6x theirs from 16:00 and they could not recover.  The Tigers need about 3 minutes from the first order to the enemy base, so a game decided at 15-16:00 was not finished by 20:00.
+Idea: count an income lead (say 2x) with a smaller army lead (say 1.2x) as won too.  Risk: early on we see only about half of their income (n71 at 10:00: about 245 known, 552 real).
+**#136, try 1.**  `WON.ECO = { K = 2.2, ARMY = 1.2, KEEP = 1.1 }`: an income 2.2x theirs known makes 1.2x their army enough.
+How good the known income is (8 games, minutes 8-18): mostly 0.6-0.9 of the real one, at worst 0.46, at most 1.3 (n74 from 16:00, just after our missile).  Read back over those games, the rule changes only n74 (won about 16:00 instead of 17:19).
+Test: mirrors n79 / n80 against the n78 version.  Expected: no difference where nobody gets 2.2x ahead; an earlier Tiger group where one side does.
+**Result of try 1 (n79, n80).**  Untested: in a mirror nobody got 2.2x ahead in income.  It needs a game against a weaker economy.
+**Try 1, first use (n82).**  Won by income at 12:47 with 1.5x their estimated army; the call was never taken back.  No sign of harm; one game.
+
+## 137. How many Tzars are worth having? (2026-12-23) -- status: try 1 running (n83 / n84)
+
+The user: "Tzars also only work vs grouped units."  Built and killed per metal, over the 14 sides of n73-n82 that made any:
+
+| Tzars built | sides | killed per metal |
+|---|---|---|
+| 1-4 | 6 | 0.00, 1.44, 2.28, 2.69, 2.77, 5.24 |
+| 8-10 | 2 | 0.31, 1.11 |
+| 11-31 | 6 | 0.17, 0.23, 0.45, 0.45, 0.49, 0.71 |
+
+The first few find a clump to hit; more of them do not find more clumps.  Not proven by this table: the bot orders more Tzars when the enemy has more Banishers, and those are harder games.
+Range may add to it: a Banisher reaches 800, a Tzar 650.  The arena (tzar.jsonl) liked a 60 / 40 mix, but there both armies meet as clumps.
+Try 1: `FRONT.MAX = 6` (was 20), alone, in mirrors from both sides against the n82 version.  Expected: Tzars above 1.0, and the freed metal in Banishers and Tigers; no harm to the front.
+**Result of try 1 (n83, n84).**  Tzars 0.61 and 0.37, not above 1.0; one win on phi, one clear loss that has other causes.  Nothing shows the cap helps: taken out again.
+MAX limits the number standing, not the number bought.  A better question for later: send the few Tzars only when a clump is in view.
+**Pooled over n74-n87** (`unit_trades.py`, killed per metal built, 24 sides).  Sides with 8 or more Tzars (14): Tzars 0.43 on 484k metal, the Banishers beside them 1.28, better in all 14.  Sides with fewer (10): Tzars 1.28 on 64k, Banishers 1.79.
+The same army in the same fight, so a harder game does not explain it.  The arena's 60 / 40 mix does not carry over: there both armies walk into each other; here a slow 650-range tank walks at an 800-range line.
+Try 2 (n89 / n90): `FRONT = false`, no Tzars at all, against the n87 version.  Expected: 30-45k more for Banishers, their trade not lower; watch that the front does not break without something in front of them.
+**Result of try 2 (n89, n90).**  Two wins, 275k v 195k and 319k v 299k; the front held both times.  The other side's Tzars: 0.51 and 0.23 again.  Banishers got 70k and 118k (theirs 64k and 78k), but their trade was only better in one of the two games
+(1.47 v 1.03; 0.70 v 0.84), so "their trade not lower" did not hold in n90.  Kept: no Tzars.
+
+## 138. The first anti-nuke is loaded about half a minute after the first nuke lands (2026-12-23) -- status: queued
+
+n84: income 500 (ANTINUKE.PART's start) came late because we were behind; first Savior wanted 11:31, standing by 13:32, still not loaded when the nuke landed at 14:39 (first loaded missile 16:52).
+In the six mirrors n79-n84 the first loaded anti-nuke came between 12:52 and 16:52, the first launch between 14:15 and 16:15.
+The side that is behind is the one that gets its anti-nuke last, and a nuke on it decides the game.  Idea to study: tie the first Savior to the clock and to what THEY can afford, not to our income.
+
+
+## 139. The Tigers walk up to the Banishers and turn round (2026-12-23) -- status: try 1 running (n87 / n88)
+
+n85, Tiger group #15: from 15:42 to 18:06 it stood 830-1,380 in front of 10-29k of enemy army, turned away, picked another target behind the same army, came back.  Banishers did most of the killing (n81, n82, n85: 99 of the
+145 Tigers lost in play) at a range of 800 against the Tiger's 410.  The enemy's Banishers held a strip from z 5,600 to 6,900 at 14:00-17:00; both sides of it were open.
+Why: CLUMP sends the group straight at the cluster; LegPoint bends one leg of about 1k, and AVOID_ARMY only reacts to an army within 1,600.  `safe_route.lua` plans a whole trip round remembered armies, but this branch never asked it.
+Principle: a short-ranged assault unit should meet a long-ranged line from the side or not at all; the way round has to be chosen at home, not at the edge of their range.
+Try 1: `SAFE_ROUTE = { BIG_ONLY = true }`: only Tiger groups are routed, raiders are not (the user wants those to go in).  Expected: "goes round by" rows, fewer "steers AWAY" rows per group, a smaller share lost to Banishers, Tigers above 0.5.
+Risk: a longer walk (+20-40%), and reinforcements still walk alone.
+**Result of try 1 (n87, n88).**  n87 no test (one group, 19:44).  n88: three Tiger groups, all "goes round by" z 4,400-5,200 or 7,100-7,900; 7 of the 18 Tigers lost fell to Banishers (n85: 30 of 43); 0.81 against 0.06-0.48 in the other mirrors of today (n81-n87) that sent
+Tigers out.  Kept.  Not proof: one game, and the nuke had already halved their economy two minutes before the first group left (16:50).  Turn-backs ("steers AWAY") of the Tiger groups: 29 in n85 (one group, straight), 0 in n88 (three groups, routed); the 67 rows of the whole side in n88 are the raiders'.
+**n89 (routed, both sides had the option):** Tigers 0.80 again, 52k killed, but 33 of the 63 lost in play fell to Banishers, and groups #10 and #20 still held 75 s and 66 s for 27-84k of "defence in time".
+That number counts every enemy unit that could walk there in time, also the ones our Banishers keep busy.
+Try 2 (n91 / n92): `CLUMP.HOLD_S = 20, BOLD_S = 60`: after 20 s of holding a Tiger group goes and asks no odds for 60 s (it still steers away from an army it sees).  This is the user's 20 s rule.  Expected: no Tiger hold over ~23 s except for the
+air gate; risk: a group walks into the whole army and dies, Tigers below 0.8.
+**n90:** routed, and still 0.12.  Turn-backs: groups #14 and #15 10 and 16, #16 and #20 none (n88 0, n89 3 in all).  Group #16 took 2:20 for about 4.7k as the crow flies (a Tiger walks 69/s: 1:08), picked three targets, and
+waited for its flak trucks at least from 18:00 to 18:20 (`AA_PACE`; 1-3 trucks 500-770 behind).  Going round works when the group gets there early (n88: 16:50, n89: 14:21); next to study: why the way takes so long
+(the wait for the flak trucks is a waiting step too; target changes; joiners pulling the group's centre back; the detour itself).
+Try 3 (n93 / n94, against the n92 version): `CLUMP.HOLD_ONCE`: a Tiger group that has set out takes no new hold.  Seen in n91, group #38, 15:15: at about x 8,000 it took a hold point at (5156,5973), walked back and set out again at 15:21.
+Expected: no "MASSES" row of a Tiger group after its first "goes round / straight" row; groups reach their cluster sooner.  Risk: it stays near an army it cannot beat (AVOID_ARMY still steers it away).
+Score note: army that never fights still counts in the end score, so a side that keeps its Tigers home can win on points.
+
+
+## 140. "The ground is WON" is called when it is not (2026-12-23) -- status: try 1 queued (n95 / n96)
+
+The call sends the metal from Banishers to Tigers and the Tigers out.  It asks for 2x the enemy army (1.2x with 2.2x the income).  26 calls in n74-n92 against the enemy's own tracker: the real lead was 1.25x at the median, under 1.2x in 10, under 1.0x in 5.
+The estimate at those moments was 0.77 of the real army at the median, under 0.7 in 11.
+Why: over all minutes the estimate is fair (known / 0.6: median 1.01, spread x1.4), but the call comes at the first moment it dips low enough: the first crossing of a noisy number picks out its worst errors.
+What does not help: weighting by how much of their base we saw in the last 3 min, or mixing in our own army as a guess of theirs: first calls right in 7-10 of 15-21 sides either way.
+What does: the lead must last.  Minute rows, lead 2.0, first call per side: one row: 16 sides called, 8 truly 1.5x ahead, 3 under 1.2x, at 13.8 min on average; two rows in a row: 10 called, 8 truly ahead, 1 under 1.2x, at 15.4 min.  (Chosen on the same
+games it was measured on, so expect less.)
+Principle: a decision taken the first time a noisy estimate passes a line is mostly taken on noise; ask that it stays past the line, not that the line is further off.
+Try 1: `WON.HOLD_S` 20 -> 60, taking it back stays at 20 s (`LOSE_S`).  Expected: median real lead at the call 1.5x or more, fewer Tigers before 15:00, more Banishers.
+**n95 (one side of try 1), against the expectation.**  Our call at 17:11 came on 42k estimated, 68k real: a real lead of 1.08, so a minute's wait did not stop a wrong call here.  The other side called at 13:55 with a real lead of 1.55 and its
+Tigers were the best trade in the game.  Being right matters, and so does being early: Tigers that leave at 14:00-16:50 traded 0.25-1.72, those that left after 17:30 0.04-0.12 (n90, n95).
+**Result of try 1: failed, taken out.**  One win, one loss; real lead at our two calls 1.08 and 0.84, not the 1.5x expected.  The fit on the 19 old games did not carry over.  Open: whether the call should wait for a lead at all, or send an early
+group of Tigers round the army whenever the way round is open; the early groups were the ones that paid.
+
+## 141. 157k metal in the bank at 19:00, energy full (2026-12-23, n95) -- status: queued
+
+Income 2,400-3,400, spending 1,900-2,250 from 17:00 to 20:00, energy bank 38-97%: too few labs.  One T2 vehicle lab was ordered at 17:10 and stood at 19:18: two T1 vehicle cons in a row did not get there (the first stood still 493 from the spot for
+40 s, the second had gone to another job).  The spine's own lab upgrades started at 18:35.  n96's other side shows the same: 52k at 19:00, 128k at 20:00.
+
+
+## From the user, 2026-12-23 evening
+
+- **#142 (studying) Constant pressure.** User: "After the first wave of rascles and gators the bot does almost nothing to pressure the enemy ... you don't want to let them spend 5.5k metal on tech for free ... something to try and annoy or get damage done every min 30 seconds ... Every 2:30 they should be forced to respond with something ... Work on having a new attack every 2:30."
+  - *Found* (n93b, n96): the opening's harassment is over by 7:00-7:40; at 10:00 the west side's army is worth 9-13k with fwd_frac 0.00 and it stands about 1,000 elmos from base; click_army had 7 launches and 0 kills by 9:30.  `HOLD_COVER = "near"` holds every raid while one threat near the eco is uncovered: 16-40 of the 40 possible [COVER] rows between 5:00 and 15:00 over 7 games.  In a mirror both sides are held by the same rule, so mirrors hide it.
+  - *Change*: early_pair `PLAYS` (on in VECH): from 5:00 every 2:30 a squad worth 10% of the metal made since the last one, out of raiders already at home, over alternating flanks, not held by the gate.
+  - *Expected*: longest quiet spell between 5:00 and 15:00 under 150 s from both slots (before: up to 360 s), more eco killed before 12:00.  Risk: our own eco loses its cover.  Measure: kills on the enemy's half per 30 s (tracker `kills_fwd_mv`).  Games: b1, p1.
+  - *Open*: plays of other kinds (bombers, transports, Shurikens) so that each one asks for a different answer; the 30 s nuisance.
+- **#143 (testing) What an advantage is for.** User: one side gets 25% more eco, how fast can it win?  "Max out t1 eco since it pays back so fast and then match whatever the enemy is doing and then with the extra 25% you do something they can't match ... If they have 50k army and you have 62.5k army you can fight with 50k and have 12.5k that goes to a different spot and can't be answered."  Combat width: past a point more units in one place add nothing.  Tool: `bot_testing.py --eco1 1.25` (side_boost.py).  First game b1: the same bot on both sides.  *Expected*: the boosted side wins on points but not early, because nothing in the bot splits off a surplus.
+  - **Result b1 (same bot both sides, west +25% income, 2:30 plays on).**  West killed the commander at 19:26 (a Banisher).  Expected: a win on points, not an early one.  One game.
+    - Income west / east: 126 / 79 at 5:00, 478 / 280 at 9:00, **476 / 463 at 11:00, 765 / 747 at 14:00**, 1,419 / 588 at 17:00, 2,757 / 445 at 19:00.
+    - The lead at 9:00 was larger than the boost itself and was gone at 11:00.  In that time it went into army: 31k v 16k at 11:00, 53k v 31k at 14:00.
+    - "The ground is WON" was called at 8:45 (army 19.5k v about 5k).  The kill came more than ten minutes later.
+    - So the extra 25% became more of the same army on the same front (forward share 0.36-0.52, once 0.09), not something the other side could not answer.  42k metal was in the bank at 19:00.
+    - Open: did the eco lead go because army share rose, or because the other side was left alone to catch up?  Not checked.
+- **#144 (queued) The tools system.** User on the silo bug (tracking_log 96): the bot judges fights by value, "not the actual unit type and how a fight might go ... it is fine but I want to work on the tools system eventually."
+- **#145 (rule) Fewer mirrors.** User: "you are overfitting with mirror matches too much."  A change is tested against a different bot first (CLOAK, BLITZ, NEEDS); a mirror only for what needs equal sides, such as the boost test.
+- **#146 (testing) Strategic build power.** User: "a bunch of nanos that are near each other so they can all reach and work on the same kind of thing ... some open space and a con of every type to make any lab": drop a T2 vehicle lab and print Tigers for 2.5 min, eat it, drop T2 air labs for a bombing run, eat them, drop a T3 lab for Demons.
+  - **What it can do** (20 nanos, 4,600 metal): T2 lab 7 s, Tiger 3.5 s, Hailstorm 7.8 s, gantry 17 s, Demon 28 s.  Printing Tigers pulls ~200 metal/s and ~2,900 energy/s, so metal and energy limit a play, not build power.
+  - **Built:** `line_transition/strat_bp.lua` (`STRAT_BP`, on in VECH): a pad with room for a gantry, 20 nanos on three sides, own constructors, the loop eat -> lab -> print.  Two plays so far: Tigers, and Demons from 1,500 metal/s.
+  - **eco_sim (4 seeds, no fights):** pad at ~8:00, first lab stands 9:27-10:05, 15-20 Tigers in play 1, 27-30 in play 2 (106-117 s).  Swapping labs: old one eaten in 6-9 s, new one up 14-19 s after that.
+  - **Cost:** income 518 v 574 at 10:00, 735 v 796 at 12:00, **1,110 v 1,451 at 14:00**.  That is the price of the Tigers as well as of the pad.
+  - **Expected in the first real game (s1, v BLITZ):** the pad's lab stands by ~10:00-10:30, 40+ Tigers made there by ~14:30, income at 14:00 about a quarter lower than without it.
+  - **s1 / s2, against the expectation.**  Lab at 10:45 and 10:40 (expected 10:00-10:30).  s1: 44 Tigers from the pad by 15:08 (expected 40+), income at 14:00 980.  s2: the pad died.
+    - **Where it stands decides it.**  s1's was behind the base and never lost; s2's was beside it, outside the walls (z 4160, walls at z 4336) on the Gators' lane.  Now ground to the side costs double, nothing is rebuilt with an enemy within 1,100, and a lost pad moves.  eco_sim from both real starts (3 seeds each): always behind the base.
+    - **It made the wrong unit.**  Tigers from 10:20 on, though the ground was called won only at 14:45 (s1) and 15:51 (s2); the user's rule is Banishers first, Tigers once they have won.  Now `FIRST`: Banishers (up to 40) until the ground is won, then Tigers.
+    - **s1's call of 14:45 was wrong as well:** "by income 1164 v 478 known" when theirs was about 1,200.  Our Tigers count as army worth, so making them helps to call it won.  Belongs to #140.
+    - Next: s3 (pad moved, v CLOAK slot 1), s4 (+ Banishers first, v BLITZ slot 0).  Expect in s4: fewer than 40 Tigers lost to Brutes by 18:00, army kills per metal above s1's.
+  - Open: a bomber play, choosing the play from what the scouts saw, what the nanos do between plays, a T2 constructor arriving later.
+
+## 147. Three cons 3k outside their base instead of two bombers (user 2026-12-23) -- status: built, first real game f1
+
+The user: "The bombers can get some damage done but ... they are a decent size investment and then can just be ignored, 3 cons can start to establish map control and buy time ... place radar so that they are never more than 1600 elmos from the edge of radar ... 3 cons can make an llt in ~16 seconds and blitz move ~100 elmos/s so if they have radar that far out they can always make an llt in time ... drop lab frames around themselves to block a few shots and prevent units from moving closer ... If they get to 3k they just start making twin guards and walls on the shortest rush distance ... you don't want to invest too much into it."
+
+- **The bombers.**  300 metal, out at 5:38-5:54.  s1: 429 metal killed in the whole game; p1 and s2: no kills listed.
+- **The arithmetic.**  Radar sees 2,100, so 1,600 ahead means a radar at most 500 behind them.  A Blitz (101/s) takes 16 s for 1,600.  An LLT (2,500 build time) takes three vehicle cons (95 each) 9 s, three air cons (55 each) 15 s.  Three corcv cost 435 metal, a radar 60, an LLT 90.
+- **The user's demo** (replay 2026-12-24_02-28-38, one player on both sides, energy for free): radars at x 4704, 5296, 5824 (every ~550); an LLT ordered at 281 s, lab frames from 291 s, four Blitzes on them at ~299 s; at x 6200-6400 Twin Guards, rows of teeth across the way, nanos behind.  Playback of how the fights went: not looked at yet.
+- **Principle (to check).**  Seeing an attack early enough is worth as much as units: the defence is built only where and when it is needed.  A frame costs next to nothing and works at once.
+- **Built:** `line_transition/forward_crew.lua` (`FORWARD_CREW`, on in VECH), the two bombers taken out of the opening.  Wall gaps for our own units as in contain.lua.
+- **eco_sim (no enemies):** ordered 4:51-4:57, at the post 6:17-6:35, 4 Twin Guards and 25-29 of 33 teeth at ~10:15.
+- **Expected in f1 (v BLITZ, slot 0):** at the post by ~7:30; every group seen 1,000+ away and the LLT finished before the first shot; groups of up to 4 beaten; a large group of Brutes kills them.  Failure looks like: LLTs started late, cons dead under 3 minutes, or an alarm that never ends so nothing is built.
+- Open: ordering them earlier in the opening pack (groups are smallest then), whether to replace them, nanos at the post, a cap on what they may spend.
+
+
+**#147, addition (2026-12-23): the user's demo and the first game (f1, v BLITZ, still running when this was written)**
+- Demo replay (3 construction vehicles v 4 Blitzes, four fights): an LLT stands 8-9 s after it is ordered. Won with the LLT done 6 s before the first shot, and with 2 LLTs + lab frames dropped again
+  as fast as they died (~14 frames, mostly air labs); lost the LLT once, with one LLT and small storage frames. No con was ever killed. Radars every ~550-650, post with 3 Twin Guards, teeth and nanos.
+- f1: the crew never got out. Stopped from 6:15 on for every contact in 1,700 (lone Rascals, groups 50 s away), 14 LLTs and 76 frames, dead at 13:32 still 5,390 from their base, 2 radars.
+- Changed after it: only what arrives within 18 s stops them, a known scout does not; one LLT per 220 metal that comes; air lab frames first; the lab makes nothing else until all three are out.
+- Expectation for the next game: at the 3,000 post before 9:00 or dead trying; under 6 LLTs on the way; at least 4 radars.
+
+## 148. More plays to choose from (user 2026-12-23) -- status: built, first real game pl1
+"Lets add a few more options for 'plays' I think shiva and demons are good t3 units to make, bombers can also work. Just adding more things to chose from than just making tigers."
+- Built: `strat_bp.lua` scores every play each 2:30. Ground units: what the arena says they leave over against the enemy's scouted mix, plus a bonus for units that can enter a base once the ground is won.
+  Bombers: 1 - 2 x known AA and fighters / worth of the wave; needs 2,500 of energy buildings known. Minus the lab's price if it does not stand, minus 0.35 for the same play twice.
+- `bomb_wave.lua`: Hailstorms (5 bombs x 333; ~900 on a fusion, so 6 for a fusion, 13 for an advanced one with 20% spare) form a line 2,400 out on the side with the least AA, then one pass, energy first;
+  our fighters fly ahead. Fighters are made first, 1.3 x those scouted.
+- Tzars left out (user: they do not work as assault units). Mammoths left out: arena -0.60 against Brutes at equal metal.
+- Economy sim (3 seeds, no enemy to score): Tigers -> Shivas ~13:40-14:30 -> Demons ~15:20-17:00, taking turns; the pad's lab makes its own T2 con before (without it the first T3 play waited until 19:29).
+- Expectation, first real game (v CLOAK): 4+ plays of 2+ kinds by 18:00; Shivas trade over 1.5 kills per metal against Brutes; if bombers are picked, the first wave kills at least one fusion or its worth in energy.
+
+
+**f1, final (v BLITZ, slot 0):** ahead at 20:00 by phi. Strategic plays: 22 Banishers (2.28 kills per metal over all 91), 28 Tigers (176 in all, 0.40), then no Demons: the con holding the gantry order went
+on with another job and the play was given up at 19:00. From 18:00 on spending fell behind income (1,388 of 3,612 metal a second) and the bank reached 184k. Fix: the order is sent again whenever the con does
+anything else. The bank itself is #141.
+
+
+## 149. Economy as a play (user 2026-12-23) -- status: studying
+"Let making eco be a play, it can just transport the bp to upgrade t2 faster, making more eco can be a valid choice"
+
+- What limits the upgrades, game f1: 14:03 7 areas at work with ~10 of 20 nanos each while 47 band nanos stood idle elsewhere; 15:03 10 areas, 143 nanos, 39 idle; 10 areas wanted and 6 cons at 14:03.
+  From 17:03 no area left to start: there an economy play has nothing to do.
+- Built: a play "eco" in `strat_bp.lua` (T2 air cons the areas miss, up to 8, from a T2 air lab at the pad) + `eco_ferry.lua` (4 T2 transports carry idle band nanos to the area that lacks the most; with metal
+  banked and no idle one, the pad's own nanos). Score: cons missing / 6 + nanos to carry / 60, + 0.2 if they out-earn us, + 0.2 with metal banked, - 0.6 when the army is well behind.
+- Sim, 3 seeds, eco chosen as often as possible v army plays only: giving the pad back after the cons were made: 18:00 2,692 v 2,865 (nothing gained). Holding the pad's army production for the whole 2:30:
+  20:00 4,737 [4,693-4,822] v 4,313 [3,981-4,597]. So the gain is the metal not spent on the army at least as much as the nanos: only 18-21 were carried by 19:30, the sim has hardly any idle ones.
+- Expectation, first real game (e1, v NEEDS): eco picked once or twice between 10:00 and 16:00, 20+ nanos carried, nanos per area at 15:00 above 16, income at 16:00 not under theirs.
+- pl1 (bomber play, v CLOAK): 46 T2 fighters and 1 bomber in the first bomber play. "Fighters first" counted living ones and they died as fast as they came. Now counted once per play, 12 at most, and no
+  bomber play if the fighters needed cost over 40% of it.
+- User, same evening: "You might need more than 4 transports. Make enough to move the amount of nanos needed in 2 waves. So just nanos that need to be move devide 2". Built: transports = nanos to move / 2
+  (nanos to move = what the areas lack, at most the idle ones + the pad's own when metal is banked). T1 transports (74 metal, against 370 for the T2 one; both lift a nano) from a T1 air lab dropped first.
+
+**#147, addition 2 (user 2026-12-23):** "The cons can build llts forward. Either creep slightly forward building llts in range of existing ones or just stop trying to move forward and just make twin guards
+and walls where they are at, sometimes you can't push further forward and just take the position you have."
+- Evidence: pl1 reached 3,330 by 7:05, dead at 7:38; e1 (v NEEDS) stood at ~3,850 from 7:32 on, dead at 9:08; 8 and 11 LLTs, no Twin Guard and no wall in either.
+- Built: CREEP (after the first alarm no step goes further than 280 past the foremost LLT, range 435, and the next one is built there) and HOLD (45 s without 250 of ground, 3 alarms, or a con lost: Twin
+  Guards and teeth where they stand).
+- Expectation (c1): a post by 8:00 wherever they are, 2+ Twin Guards by 9:30, at least one con alive at 10:00.
+
+**#149, first real game (e1, v NEEDS, slot 0, before the T1 transports):** won on phi. 35 Banishers 5.31 kills per metal, 70 Tigers 0.40, one silo 6.45. Eco was never offered as a play. Income 515 -> 545 -> 711
+at 12 / 14 / 16:00, theirs 660 -> 822 -> 1,112.
+- Why: the number of T2 areas is held to income / 125, so 4 were wanted while 17-18 stood ready and no con counted as missing; and those 4 got so little metal that none was finished by 19:11.
+- What it teaches: a shortage measured against a target that is itself cut down by the shortage never shows. The play has to be scored on what could be started, not on what is asked for.
+- Changed: offered from 3 areas at work or ready on; for its 2:30 two more areas are opened and the areas' nanos get metal before the army labs. Sim (3 seeds, army plays only -> this): 16:00 1,734 -> 1,986,
+  18:00 2,865 -> 3,405, 20:00 4,313 -> 4,899.
+- Expectation (e3, same opponent and side): eco picked at least once by 14:00, a finished area by 14:00, income at 16:00 above 900 (e1: 711), and not lost for it: Banisher trades still above 2.
+
+**#149, second real game (e2, v BLITZ, slot 0, transports = nanos / 2):** WON before 20:00 (game over ~18:23). Plays: bombers 9:52 (4 made, never flew: the wave wanted 6; now 4), eco 12:22, Shivas 14:52, Demons 17:22.
+Eco: 11 nanos to move, 6 transports out 38 s in, 6 cons out 86 s in, 25 nanos carried by 18:22, 0 failed. Areas at work 4 -> 13 within 90 s. Income 1,192 at 12:00, 1,151 at 14:00, 1,407 at 16:00, 2,143 at 18:00
+(BLITZ 587, 890, 1,511, 1,265). Silo 17.1 kills per metal, Banishers 2.25, 179 Tigers 0.75.
+
+## 150. Slow T3 units arrive two minutes after they are made (2026-12-23, e2) -- status: queued
+8 Shivas (15,200 metal) killed 470. First out 15:45 at the pad behind the base (x ~900), front at x ~6,200: 5,300 at 45 a second = 118 s; at 18:00 one was past x = 5,000. They were on their way, not stuck.
+Flying them is not possible: `cantBeTransported` is set for the Shiva and the Demon (unit defs). A Tiger (mass 750) fits a T1 transport, a Banisher (1,000) a T2 one.
+So a T3 play has to be chosen two minutes before it is needed, or its pad has to stand nearer the front. Cheap first step: the chooser takes the walk (distance to the front / speed) off a slow play's
+worth when the ground is being lost now.
+
+### #151 The army share is not what the war costs (2026-12-23, games c1, e1, pl1 against f1, e2) -- `testing`
+- **Seen:** c1 (v CLOAK, won on phi only): income 342 -> 457 m/s from 12:00 to 16:00, theirs 521 -> 1,194. No upgrade area done before 19:00.
+- **Why:** the share machine asked for 25-45% (ECO_CUT works), but only the labs' stance picks and support orders are paid out of it. The play (20% of
+  income), the silo (7,700) and static guns (54 Twin Guards = 10,500 from 10:00 to 16:00) come on top: about 80% of the metal went to war.
+- **Across games**, metal into finished eco 8:00-14:00: f1 192k, e2 157k (both v BLITZ), pl1 68k, c1 23k (v CLOAK), e1 39k (v NEEDS). Income at 16:00 follows it.
+- **Change:** `WAR_BUDGET` (lab_rules, on in VECH): from 8:00 armed buildings, silos and the pad's units are charged to the same bucket, 40 s of debt at most.
+  Needs' defence orders still pass it. Sim (no fights): no change, 4,763 v 4,899 at 20:00.
+- **Expected in c2 (v CLOAK, same slot as c1):** finished eco 8:00-14:00 over 40k (c1 23k), income at 16:00 over 700 (c1 457), still no base loss. If the
+  army breaks before 14:00 the charge is too strong.
+- `$TEMP/spend.py <log> <slot>` prints the metal by class per 2 min.
+
+### #149 addition (game e3, v NEEDS): eco play works, the game itself does not count
+- Eco play at 11:10: 3 T2 cons in 67 s, areas at work 2 -> 8 by 13:56, income 691 -> 1,235 from 14:00 to 16:00 (expected over 900: met).
+- **Void as a test of strength:** NEEDS' line_transition crashed at 7:15 (con_lab.lua called `ReleaseHelpers` above its `local function`: a nil global, there
+  since the module was committed, only reached when a helper's job runs out). Fixed; e4 is the rematch.
+### #147 addition 3 (game c1, v CLOAK): the crew lost two of three cons by 6:20, the last one held a post 3,796 out from 7:24 to 11:50 with 28 LLTs and no Twin Guard
+- At the post the next gun is now a Twin Guard once one gun stands, under attack too. Expected: 2 or more Twin Guards at the post by 10:00 with a con alive.
+
+### #152 What the enemy could have, not what was seen (2026-12-23, game e4: LOST to NEEDS, commander dead at 12:24) -- `testing`
+- **State at 12:00:** income 820 v 576, army 9.9k v 26.8k, 13,156 metal banked, one T2 vehicle lab, no T1 ground lab left (eaten), 0% of their base seen.
+- **What the bot believed:** 7.9k of enemy ground army. It chose eco at 10:24 (0.53 v 0.51 for Banishers) with about 7k of army against 13k, and asked for a second
+  lab at 11:38; its army budget had been full and unspent since 10:54.
+- **Why:** (1) known units go stale; known x 2 is right on average and 3-4 x too low when the base is out of view. (2) `groundLead` is 1 unless the ground is won, so
+  the eco play's "not while behind" never applied. (3) the BEHIND rule for one more lab reads the same estimate, so it was quiet too.
+- **Measured (110 games, 1,622 samples, 5-fold):** ln(real) = 3.54 + 0.73 ln(known) - 0.68 view. Error 0.29 against 0.38 for a constant factor. For e4 at 12:00: 24k (real 26.8k).
+  Our own income or army as a guess for theirs added nothing; adding up their income and taking off our kills was worse (1.4 to 1.9 x too high, drifting).
+- **Principle:** the less you see, the more you should assume. A strong player who has not scouted for two minutes plays as if an attack is on the way.
+- **Changed:** `UNSEEN.FIT` in enemy_model (VECH), the eco play loses up to 0.75 as our army falls from 0.9 to 0.4 of theirs. `[EM]` rows show "army about".
+- **Expected in e5 (same opponent and side):** `army about` within x1.5 of the real one at 10:00 and 12:00, a second coravp by 11:15 if we are behind, no eco play while
+  under 0.7 of their army, alive at 14:00.
+
+### #151 result (game c2, v CLOAK, slot 1): won on phi, both expectations met, cause not shown
+- Finished eco 8:00-14:00 110k (c1 23k, expected over 40k); income at 16:00 898 (c1 457, expected over 700); 2,521 at 20:00 v 2,623. Army at 20:00 79k v 31k.
+- The army bucket was nearly always full, so WAR_BUDGET held little back. The eco play at 10:20 is the likelier reason. One game each: not a measurement.
+- Still open: 36,700 metal banked at 20:00; the crew died at 7:50, 3,430 from their base, all three within 4 s, with 6 LLTs and no Twin Guard.
+- Bombers: 13 lost for nothing (tracking #104). Chosen at 12:50, over the target after 15:15: enemy air went from about 5k to 9k in between. **What it teaches:** a
+  strike chosen on scouting is only as good as the scouting is young when it lands; the go check has to look again.
+
+### #152 result (game e5, v NEEDS, slot 0): WON 19:14, a Tiger killed the commander; no module crashed on either side
+- `army about` v real: 10:00 12.1 / 13.2, 12:00 15.4 / 19.0, 13:00 19.5 / 30.3, 14:00 39.1 / 46.7, 16:00 54.5 / 38.2, 18:00 28.9 / 23.5, 19:00 13.0 / 13.7 (k). Within x1.55 throughout.
+- The extra lab was asked for at 11:14 because of it ("our army 9,680, theirs about 15,775"; e4: 11:38), but stood only at 13:38. Alive at 14:00: yes.
+- Eco was taken at 12:24 at army x0.84. It made 0 of 8 cons in 140 s with 19k banked: not studied yet.
+- Banishers 3.07, silo 10.15, Tigers 0.16 (158 made; they ended the game), 3 Demons came too late to fight.
+### #153 Labs late because the con drives round our own base (game e5) -- `testing`
+- **Seen:** 12-50k metal banked from 12:00 to 19:00; T2 vehicle labs stood 50-156 s after they were due.
+- **Why:** the builder was the nearest in a straight line. Our bands and walls are in between: 1,436 away when asked, 1,806 after 40 s at full speed. Others stand still with the
+  right order (boxed in, not checked). Jobs lost to "its con is elsewhere": f1 13, pl1 7, c2 2, e2 1.
+- **Changed:** `PATHS = 6` on VECH's T2 lab entries: the six nearest are compared by the engine's path length, no way there = 120 s more.
+- **Expected (e6, v NEEDS slot 1):** rows say "N to drive"; at most 2 lost jobs; the median lab stands within 40 s of being due.
+- **Teaches:** a dense base is slower to build in. The same bands that shorten the nanos' reach lengthen every ground con's way; the user's corridors matter for cons as much as for tanks.
+### #154 The eco play made 0 of 8 T2 cons in 140 s with 19k banked (game e5, 12:24) -- `queued`
+- The pad's T2 air lab stood 120 s. Two of the cons it made (13:25, 13:59) were kept by the pad for its later T3 plays, and one of those had to be replaced, so none counted for the play.
+- One con took ~33 s; 8 nanos + the lab should need ~12 s (22,000 build time, 1,900 build power). Not explained: energy, or the nanos working on something else.
+- First look: what the pad's nanos were doing from 12:44 to 14:44, and energy per second there.
+
+### #155 The game is set by the number of line builders at 8:00 (2026-12-23, game e6: LOST to NEEDS from slot 1, commander dead 15:28) -- `testing`
+- **Ten games side by side** (same bot, small changes between them): line builders at 8:00 / mexes built by 8:00 / income at 10:00:
+  e2 22 / 125 / 629, f1 21 / 132 / 476, c2 16 / 127 / 394, t1 20 / 126 / 393, e5 19 / 104 / 360, e1 16 / 111 / 342, e4 18 / 119 / 330, c1 10 / 98 / 315, pl1 15 / 108 / 285, e6 8 / 90 / 268.
+  T2 labs came at about the same time in all of them. An air con costs 115 metal.
+- **Why few in e6 and c1:** the air lab waits for the opening pack (stood 5:30 in e2, 6:16 in e6, 6:27 in c1); in a raid Shurikens go ahead of the cons in it (no con from 6:51 to 7:38);
+  then it was eaten for T2 at 7:38 with 5 air cons out, the next con 8:09.
+- **Changed:** `EAT_CONS = { N = 14, MAX_S = 120 }`: the air lab stays until 14 air cons live or 2 minutes after the T2 lab. Sim neutral (no raids there): 4,932 v 4,763 at 20:00.
+- **Expected (e7, same opponent and side):** 14+ line builders at 8:00, income at 10:00 over 330.
+- **Not changed:** Shurikens ahead of cons in a raid; the pack before the lab (both the user's order). **To ask the user:** start the air lab while the last raiders of the pack are building?
+- **Principle:** early on, builders are the economy. Losing 90 seconds of 115-metal cons at 7:00 costs more than any later play brings back.
+- `$TEMP/early2.py` prints this table.
+### #152, second look (e6): the estimate said 75k at 14:00, real 72k; our army 29k. Knowing it did not help: the metal was not there.
+### #149, an idea that failed: fewer upgrade areas at once
+- t1 had 16 areas at work, 207 nanos short, 4 done from 15:00 to 17:00; fewer at once looked better. Sim, 3 seeds, income at 20:00: as now 4,763, half as many 4,480, six at most 2,566. Left as it is.
+### #151 / #146 result (game t1, v BLITZ slot 1): won on phi, 128k v 5k of army at 20:00, not finished
+- Ground called won 15:55, first Tiger group out 17:06, ring round their commander 19:49. Eco from 795 (14:00) to 2,386 (20:00), theirs 3,829 with 184k banked.
+- The crew held a post from 11:38 to 20:15 with 3 cons and 4 Twin Guards: the first time it lasted. #147: 0 to 2 teeth, so the wall does not get built.
+
+## Review of game e2 by the user (2026-12-23; replay 2026-12-24_03-47-01, CORE_v5_BANDS_VECH slot 0 v slot 1; 3 pictures) -- taken in this order
+### #156 Walls and Trappers come before units -- `queued`
+- User: "trappers are made before units ... nothing to protect them if the enemy made units and if they did not there is no point in building a wall. Move the timing back and do it with a con so later
+  other things can be added to the wall ... at 5:45 there is 500 metal in the wall and trappers that could have been 4 gators ... Don't make it when you could have 30% more army value without it."
+- Log: both Trappers ordered 2:08, out 2:11 / 2:40, first Rascal 3:04; 24 teeth by 5:50.
+### #157 One job per place for the early cons -- `queued`
+- User: "There are two different jobs that go out to make radar: one con gets made to make radar and one con goes forward to do the llt and twin guards. Only have 1 job." The side radar cons come after the
+  3 creep cons, and only with enough Gators for what is seen. One con per direction, along the side of the base, nearest first (picture 2: a zigzag path up and one down, on towards their side).
+### #158 Early Gators and scouts meet what comes at us -- `queued`
+- User: "The first 4 gators, if we see enemy units coming to attack our base we should try and fight them instead of raiding, just use a few scouts to keep some stuff ... at 5:30 we see 2 brutes and 1 gator
+  moving to our base but we just let them run past ... prevent enemy units from reaching our half." If they have 20 Blitz: Gators, not cons.
+### #159 The creep crew's LLT work -- `queued`
+- Skip the LLT when the enemy is gone (6:25: full radar cover, nobody there, still building). Drop it inside the reach of all three cons, nobody moves ("2.5 s of 15 is ~15%").
+- Lab frames are only PLACED, never built (8:00); nothing there when it is placed (a unit stood on one); the LLT comes first (left at 70%, and unfinished ones take extra damage).
+- A frame that is not in their way is left to decay (the metal comes back by itself). Ignore contacts our own units near can stop (9:35: start Twin Guards and walls).
+### #160 Banishers turn their hull before they kite -- `queued`
+- User: "once they are in range give them a move order to the side / back ... the chassis will rotate and they can kite back faster ... slow turn radius ... you move a tiny bit parallel to the enemy."
+### #161 9:50, nothing threatens us: a full T1 eco play -- `queued`
+- User: "cons for every t1 block and 4 nanos if we can ... 4 banishers, you can full cut unit production for a beat ... Take the play nanos and transport them to act as chains to do the parallel t1 building."
+### #162 Siege as a play -- `queued`
+- User (10:20, their labs and nanos close to a position we hold): ground cons there add a few nanos, a T2 ground con is flown to them; Scorpions (pop-up sabot battery) first so it is hard to overrun, then
+  Arbiters / Negotiators at their buildings; at most ~2 Catalysts (2,250 range, a shot every 75 s). "Static is not free so you need to be holding a position that matters to the enemy." At 10:40 siege and eco are the only plays.
+### #163 Flood the field -- `queued`
+- User: "~2x the number of scouts out at 3:30." "I don't think it is flooding the field with units enough. Have the cons that make the walls slowly add vech labs and 1 nano per lab that just make scouts to give
+  vision of the whole map and find any angles ... Just have a cheap unit attacking everywhere always" (picture 3: 3 labs along each side wall, each with its own ring path round the outside into their base). "Slowly add it on ... mindful of the cost."
+### #164 Nanos are added while the bank is empty (game e7, LOST to NEEDS from slot 1) -- `queued`
+- 8:00 to 13:00: bank ~50, ~110 nanos added (25k metal) by three owners that each count only their own (bands ~50, spine ~28, strategic pad up to 20); 71 nanos for 355 m/s at 10:00. Mohos built by 12:00: 2 (wins: 13 to 48).
+- #155 result: 16 line builders at 8:00 (goal met), income 290 at 10:00 (goal 330 missed). Idea: one shared "metal short" signal that stops new nanos past a working minimum.
+### Work on the review, 2026-12-23 evening (the reviewed game was v CORE_T1G_BLITZ, slot 0)
+- **#156 `testing`** Trappers gone. CONTAIN `UNIT = "corcv"`, `ROUTE`, `WALL_AT = { S = 480, INC = 250 }`: one con per side, ordered after the creep crew and only while our ground army is worth the enemy's seen.
+  Radars first, then the wall, then scout labs. Measured (r1 v e2): first Rascal 2:16 v 3:04, first Gator 3:36 v 4:29.
+- **#157 `testing`** RADAR_RING off. Jobs left: the crew forward, one con per side (5 radars, 1,500 apart, zigzag of 700, toward their base; one place that made it flee twice ends the path).
+- **#158 `testing`** Cause: early_pair `MICRO.PASS_HOME` made the pack ignore every enemy on our half ("the edge guards' job"; there was one guard). New `GUARD`: the nearest raiders, up to 2x what comes, meet it
+  together; 4 fast ones stay in their base; too weak = they stay in front of it and fall back toward the base.
+- **#159 `testing`** Cause of the built labs: a con that had placed a frame and had nothing to repair got no new order, so it built the lab on. Now it is stopped in UnitCreated. LLT inside the reach of all three;
+  frames only on empty ground, at most two before the LLT stands; frames beside the way decay; an LLT under 50% is left when nobody comes; contacts our army near can stop are ignored; creep LLTs only within 10 s of a contact.
+- **#160 `testing`** skirmish `TURN`: a Banisher in range with its hull toward the enemy moves 60 sideways. Expected: fewer lost per kill; not measured on its own yet (arena).
+- **#163 `testing`** CONTAIN `FLOOD`: from 450 m/s, +120 for each that stands, one a minute, up to 3 labs a side with a nano; at most 5 Rascals alive a lab, 1.5% of the income each; lane = out past the wall, along the edge, into the tour.
+- Game r1 (v NEEDS, slot 0) began before FLOOD and before this fix: the crew was held to 7:08 and died at 9:24, because `mb.armyValue` leaves the raiders out ("our army 0" at 4:54). ArmyMatches now counts the units.
+- Next: #161 (T1 eco play), #162 (siege), #164 (nanos while the bank is empty).
+
+### Results after the review changes (2026-12-23, games c3 / r1 / r2)
+- c3 v CLOAK (before the changes): won on phi. r1 v NEEDS slot 0: won on phi at 20:00. r2 v BLITZ slot 0 (the reviewed pairing): their commander killed by a Tiger at 17:59. One game each: no change is shown to be the cause.
+- #163: r2's first two scout labs (10:21, 12:53) were left as frames and rotted (13:42, 13:50, 0 scouts): the con's REPAIR order did not count as busy, so its radar round took it away.
+  A lab begun is now finished first (contain.lua Work). First scouts in r2 came at 16:47. Not yet seen in a real game after the fix.
+- #164 nano brake: built (`NANO_BRAKE`, band_t2.lua; mb.nanoHold), **left off**. r2 had a nano per ~4 m/s at 12:00 and 25-30% of the metal from 8:00 to 12:00 in nanos, but five settings in eco_sim
+  (3 seeds) changed the income at 12:00 and 20:00 by less than the noise. Expected +10% at 12:00: wrong.
+- #161 full T1 eco: `ECO_CUT.BEAT` (60 s of 5% army share inside the eco window, army >= 1.5 x theirs, 40% of their base seen; mb.ecoBeat holds the need orders the budget never refuses). On in VECH.
+  In real games the army is already only 12-20% of the metal at 8-12 min, and units queued before the beat still finish, so a beat moves little. eco_sim 12:00: no difference; 14:00 higher, but two runs
+  of the same bot differ by ~10% there. Also no difference in eco_sim at 12:00: denser fronts (28 -> 32 band fronts), T2 areas from 600 m/s instead of 250.
+- **Open (#165):** what holds the T1 phase at one doubling per ~2.45 min (8 variants, all 2.38-2.50)? A T1 mex pays back in ~21 s, and 100+ band cells were free at 9:00 with ~28 builders placing ~3.6 cells a
+  minute each. More builders did not help in the sim. Next: follow one builder for a minute (walk / wait / build / stalled) instead of another setting.
+
+### Using the metal (user 2026-12-23: "We have enough metal just need to know how to use it to win the game ... only worry about [eco] if it stops scaling")
+- Eco work (#161, #164, #165) is parked. `ECO_WINDOW.ECO` (mex / wind / fusion builders at high priority while no threat is open) is built and **off**: eco_sim, 3 seeds, 10:00 467 -> 430, 14:00 1,262 -> 1,086,
+  ranges overlap at both: no gain shown.
+- **#166 The army wins the fights and does not go in.** s1 (v NEEDS, slot 1) at 15:00: 61k army v about 30k; 10:00-16:00 they lost < 600 metal of eco. In r1, r2 and s1 their static defence was 0.2-1.7k,
+  and our Banishers' (range 800) median stood 950-2,400 from their nearest building from 12:00 to 17:00.
+  Cause: skirmish.lua sent the main group to the contest's main front; that front is the Brutes / Rascals (8k), which give way to 11-17k. The strongest group followed the weakest.
+  Change: `SKIRMISH.PRESS`: the main group goes for the nearest enemy building and stands 0.85 of its range short, as far as the odds allow. **Expected:** median distance ~800, and enemy eco + nanos lost
+  12:00-16:00 several times s1's. Game: press1.
+- **#167** The Tigers (17-45k) stood 1,300-3,500 from their nearest building over the same minutes, split from the Banishers. Look after #166.
+- **#162 siege, first finding.** Our posts are 4,700-5,100 from their base; nothing of theirs within 1,310 (Negotiator) before 16:00 in r2 / c3. `FORWARD_CREW.ADVANCE`: a held, quiet post (2 Twin Guards, 40 s, army
+  1.5 x theirs, from 9:00) sends its crew on to a nearer one. Scorpions (corvipe, 730 m, range 730), Arbiter (corhrk, 600 m, 1,210), Negotiator (corvroc, 880 m, 1,310), Catalyst (cortron, 1,200 m, 2,250) come after that.
+
+**#166, game press1 (2026-12-24, v CORE_v5_NEEDS, slot 1, PRESS + ADVANCE on): won outright at ~19:20, 0 Lua errors.**  The enemy lost 11.2k eco + 11.3k nanos in
+14:00-16:00 and 8.5k + 21.6k in 16:00-18:00; income 2,151 v 688.  **Does not show that PRESS works: our silo killed most of it (38.7k + 34.5k).**  The Banishers' median
+distance to the nearest enemy building was 1,570 at 16:00, 1,059 at 17:00, 1,110 at 18:00 (expected ~800, their range): they still step back from every enemy in range.
+The Shivas came late and were ~7,700 away at 19:00.  ADVANCE walked the crew on at 11:00 and it was dead at 12:12.  No scout lab in the game (see #163).
+
+**#163, scout labs, causes found in eco_sim (2026-12-24).**  (1) begun frames were abandoned for the radar round; (2) labs came after the whole round; (3) one con at low
+builder priority in a metal stall took up to 4:30 for one lab; (4) side 2's wall is at the map's edge, so "outside the wall" was off the map and it never had a site.  Now:
+labs before the far radars, the con on HIGH priority from the order until the lab stands, and at a map edge the lab goes inside the wall with its exit toward the enemy.
+Sim (3 seeds, 16 min): 1.0 min per lab, first lab done 9:30-11:06, 4-5 labs standing by 16:00, 17-23 Rascals after 9:00 (before: 5 / 1 / 0 over the run to 16:00 in the older trace).
+
+**Correction (2026-12-23): every "v BLITZ" game above was played without the Blitz tweakdef (tracking_log #105): the enemy was Brutes + Shurikens.**  First real one: blitz1.
+
+### blitz1 (2026-12-23, first game against real Blitz, slot 0): DRAW, a thrown lead
+- phi 2.57x at 10:00, tied at 20:00.  Enemy built 1,098 Blitz.  Our army 24k at 12:05 was 14k at 12:41; from 12:00 to 18:00 we lost ~90k of eco + nanos (mostly to Brutes).
+- **#168 `queued`, the main one: metal was not spent.**  Bank 6.7k at 13:00, 28k at 14:00, 59k at 15:00, 85k at 16:00, still 77k at 20:00, at 1.5-1.8k m/s income, while 76-96 Banishers
+  were wanted and 7-14 stood.  8-10 labs (3-5 T2), none idle, 17-19k lab BP: the labs' build power is the limit.  44-47k BP in all, so most nanos are out of a lab's reach.  Fits the user's
+  "We have enough metal just need to know how to use it".
+- **#163 flood:** did not happen.  Vehicle plants were killed at ~6:15 by the first Blitz / Incisor raid, so the side cons came at 7:14, not ~4:45.  Side 2's lab stood, made 5 Rascals, lost 13:50.
+  Side 1's frame (ordered 9:02 and 10:03) never stood.  Both cons dead by 15:17, next ones 17:55.
+- Shiva phase: on at 18:49, too late to matter.
+- flood1 (no tweak: enemy without Blitz, slot 0): won on phi (army 136k v 62k).  Scout labs: 5 stood, Rascals mostly 12:00-19:00 (51); Shiva phase on 15:27.  The flood depends on the first raid not killing the labs (blitz1).
+
+### User's review of blitz1 (21:54 game, 2026-12-23)
+- **#169 `studying` Match production before the T2 lab.**  "At 5:50 we see almost all of their units, and we saw how fast they were adding more on for a decent bit, and we are making a T2 lab ... They have
+  3.9k army value and we have 600 of mostly scouts and a t2 lab ... You can only put 2.6k metal into a lab and not army value if that metal is not needed in av soon ... if there are units we have known
+  about for a minute or more and they show up at our base and we don't have anything to match them that is a mistake."  Rule asked for: "The fast t2 lab is good just do it after 5k in army so we can keep
+  pressure up on the enemy side.  Just build a t1 lab where the t2 one goes until 5k has been spent on army then you can do the fast t2 and make banishers.  That will also mean there is something in front of them."
+- **#170 `queued` Enemy in our base = assault units, not Banishers.**  "The banisher ends up friendly firing on our eco and I think that is the most damage we took."
+- **#171 `queued` Keep the fighting on their side of the map**: a tech lead cannot be used once map control is gone.
+- **#168 cause (found the same evening):** FIRST_LABS held every spine lab but one corvp from 6:20 to 15:00 while one con rebuilt that plant on one front slot (3552, 6032) and lost it each time.
+- User again, same game: "We saw all of their units the whole way just did nothing about it."  Log: last pack scout 5:12, then 4 cons, next Incisor 5:50; their Blitz 14 at 5:00, 26 at 5:30, 36 at 6:00.  Then one Incisor per ~10 s = ~12 m/s of a 130 m/s income: one lab, few nanos on it.
+- **#172 `building`** User 2026-12-23: "~12 banishers on the field is the number to swap over to t3. You can have 2 groups of 6 and that works pretty well I think. After that just mass shiva."
+  Then: "Do 18 not 12" -> SHIVA.FROM_N = 18, three groups of 6 (GROUPS N 6, MAX 3).
+- User, same game: "since the bot completely lost map control the spine never got up and it could not spend." (= #168)
+
+### The "everything goes right" plan (user 2026-12-23, late)
+- **#173 `testing`** "I want to start with a path assuming everything goes right. The bot does not really have a plan past 12 minutes I would say and has a weak mid game ... keep the fighting on the enemy side of
+  the map as much as we can and tech as fast as we can ... just making gators after the first 4 scouts. 5 gators 2 scouts until we drop t2 lab at 7k spent into army ... Once the t2 lab is up the t1 labs make
+  brutes. So it is brute and banisher."  Expectation: 7k by 6:30-7:00, T2 lab by ~7:45, most fighting before 10:00 on their half.
+- **#174 `parked`** A critic (a score per play, from a rough projection corrected by game results) to choose between plays; the user: "Overfitting is unavoidable I think", the plan first.
+- match2 (Blitz, spine fix + 18 Banishers + Tiger fill): won on phi, army 132k v 19k at 20:00, bank ~1k (match1: 165k), income 1.7k v 2.8k; T2 lab 8:38.
+- **plan1 (Blitz, 2026-12-23, first game of #173), won on phi, not a kill.**  7k of army at 8:08 (expected 6:30-7:00), T2 lab 9:29 (expected 7:45).  Fighting on their half 5:30-6:20 only; from 10:00 all
+  of our army on our half again (20:00: 111.7k ours at home, 0.2k forward).  Causes read from the log: (a) one T2 lab, 1 Banisher per 25 s, 10 by 14:00, no nano / builder priority; second T2 lab due 14:22;
+  (b) ~90 Gators after the T2 lab from `rush-ground`; (c) a 7.7k silo at 10:00; (d) the raiders' guard turned back when the nearest Blitz went out of sight (5:47, 6:06) and six drove past 16 of ours.
+  Changed: MIX.T2_ARMY, WHEN.INC 400, MIX_SWAP, NUKE.INC 900, GuardStep takes the nearest one in sight.  Games plan2 (Blitz) / plan2n (NEEDS).
+- **plan2 (Blitz) and plan2n (NEEDS), 2026-12-23: both LOST on phi, one game each.**  Changed since plan1: the T2 lab's army has all nanos in reach at HIGH priority always, a second T2 vehicle lab at 400 income, T1 labs swap to Brutes.
+  - Army share of the metal made, 8:00-12:00: plan1 (won) 27-30%, plan2 43-45%, plan2n 40-45%.  Income at 14:00: 785 / 399 / 380.  Theirs in plan2: 994.
+  - plan2 floated 4-6k metal from 11:00 to 13:00 with 2k of 16k energy: a Banisher takes 23k energy, and the nanos that build winds / fusions were guarding the lab.  More priority did not give more Banishers (6 / 11 / 6 per 2 min).
+  - Fits the user's 30% (message of 12-22) and "you almost never want to stop scaling".  Change: `T2_ARMY = { SHARE = 0.35, E_MIN, BANK_S }`, second T2 lab at 600, at most 15% of the Banishers at home (#175).  Expected in real games: 30-35% share, income at 14:00 over 600.
+  - Not explained by this: the army leaves their half at about 9:00 in all three games, won or lost.  Gators die there (30-36 in 8:00-10:00) as Brutes take over, and the Brutes fight on our half.
+- **#175 `queued`** Brutes and Banishers as ONE front on their side: the contest's front gave way at 5.7k against 20k wanted, Banishers in groups of 1-3 chase raiders on our half (skirmish HOME_*).
+
+## The opening fight, 0:00-9:00: Gators, scouts and Shurikens as one group (user 2026-12-23, watching a replay with 3 images; test games run to 15:00)
+
+Goal in the user's words: "I want to try and get a lead with just good shuriken gator and scout control in the opening."
+
+- **#176 `queued`** Target choice: "The gators should join the things the scouts are activly killing to kill it faster ... avoide the commander at the start since there are not enough units to kill it ... There would only be one target since the army is so small. I think ... something in the code that tries to attack many sides but that does not apply when the army is very small."
+  Added by the user the same day: "The early gators can only trim around the edges of the enemy base but try not to let them expand all that much. You want to find the least defended area and try and make them defend it."
+- **#177 `queued`** One group: "We want our army to fight as one group since it is so smal and we want to fight slow ... only use scouts and 1 gator to do the small attack from multiple angles."  Scouts with the Gators flank when the Gators are contested.
+- **#178 `queued`** Back off a little, stay on their side: "When we see they start making units we want to back off a tiny bit but still stay on their side of the map ... No diving into the enemy base with gators unless it is wide open.  Only the few scouts that get made should attack the enemy base."
+- **#179 `queued`** Reinforcement line: "You pull units at the front of the reinforce line back if enemy units are engageing them.  You pull the frount units back to the reinforce to group them up."
+- **#180 `queued`** Shurikens: with the main stream of Gators, not round the enemy base; stun "the furthest along one and move on just need to by time"; never too few ("I also saw shuriken go in without enough of them.  We know what the numbers are"); a few more than two when the scouted base has no air lab (seen whole at 5:25).
+- **#181 `queued`** They run past us: "we go to attack their base on the side the commander is not on, and just defend with reinforce we don't want to chase to our side of the map ... If there is large oppostion turn around."
+- **#182 `queued`** Units sent home that never arrive: "Don't pull units from the front that will never reach in time ... need to trust the base to be able to reinforce and defend it self sometimes.  Have a track for units that were sent to defend a raid but never got withen range."
+- **#183 `testing`** Pounders: "never try and kill them with gators either use brutes range and speed advatage or only try and kill them when they are stuned by shuriken ... unless You have a lot more army and are well spread out to mimize the aoe ... don't just walk in range of them with out a good way to kill them."
+  - Numbers: Pounder 1,400 hp, range 315, speed 40, splash 72.  Gator 230 / 85.  Brute 350 / 72.  Games plan2 + plan2n: their Pounders killed 30 Gators, 0 Pounders died to a Gator.
+  - Behind it: a Pounder was a target like any other; the Brutes' "press" closed to 0.4 x range = 140, giving the range away; a strike at one Pounder sent 3 Shurikens and it takes 3 shots.
+  - Change: `KEEP_OFF` (Gators, scouts), strike `PREF`, contest `AOE_STAND`, `MIX.VS` (Brutes before the T2 lab once Pounders are seen).  Expected: Gators killed by Pounders before 9:00 near 0.
+- #176, #177, #178, #179, #181, #182 `testing` since 2026-12-23: `gator_group.lua` (early_pair GROUP), guard only who arrives in time, "[EP] guard sent" row.  #180 partly: 4 more Shurikens with no air lab known, FOLLOW 8.
+- **#184 `testing`** Shivas: "make sure they are in range to use both wepons they have a missle and plasma cannons. Have them kite at range of the plasma cannon."  Skirmish took each unit's longest gun (900, the missile), so the plasma cannon (650) never fired at that distance.  Change: skirmish `ALL_GUNS`: back at 552, stand at 617-630.  Check: `[SKR] corshiva joins ... range 650`, `[DMG]` of the Shivas per metal.
+- **Results of #176-#183, 2026-12-23/24 (one game each, to 15:00, phi).**
+  - grp1 (one group) v Blitz: won.  65% of our army on their half at 8:00, 63% at 10:00 (plan2: none at 10:00); 25 Gators lost by 9:00 (34), 71 Blitz / 15 cons / 19 mexes / 38 winds killed (17 / 4 / 11 / 12).
+  - grp1n v NEEDS: won.  53 Gators lost by 9:00, 42 of them to Pounders.
+  - pnd1 (+ KEEP_OFF) v Blitz: LOST.  13 Gators to Pounders.  Not the Gators' doing: from 7:54 (7k reached) MixTick stopped the nanos' help to save for the T2 lab, metal went 2.4k -> 9.5k, Blitz killed labs and nanos at 8:39, T2 lab at 9:59.  Fixed: the push goes on while over 4 s of income is banked.
+  - pnd1n v NEEDS: won.  17 Gators to Pounders (42).
+  - Why KEEP_OFF did not reach 0: a Gator sees 330 and a Pounder shoots 315, so the first sight is already too late.  Principle: a rule about range needs eyes further out than the range.  Now: 2 Rascals (sight 600) 420 in front of the body, PAD 130, the circle grows 40/s while the Pounder is out of sight, a lone reinforcement keeps out even when the body is strong enough.
+  - Guard (#182): 77 of 97 and 120 of 157 sent never fired.  Scouts were taken off their raids and the pick changed with the nearest raider.  Now: scouts only within 900, who is sent stays sent, only who arrives in time.
+- **#185 `studying`** Bombers: "I like the one random bombers. It does not cost much when it hits and creates a new thing for the enemy to worry about [keep them]. It does look like the stop micro gets messed up at one angle though. Test it in combat sime with the bomber coming in from a bunch of diffrent directions to see how consistently it works."
+- **#186 `queued`** Shurikens over-committed: "If shuriken stay to stun targets make sure to only have one shuriken left to stun a unit and the rest can move on. I saw 16 shurkien stuning 1 unit ... Just don't want to over commit things."
+- **#187 `queued`** Eco stalled in T1: "Have the nanos in the bands be on high prio normally and only take them off high prio when the bot really needs to spend on army. It staled out on eco for no reason in on of the games."
+
+- **#185 result `studied`, 2026-12-24** (`combat_arena/skirm.lua` control `bsweep`: one bomber in flight, random start 650-1900 out, random approach direction, the bot's own `bomb_micro`;
+  "works" = 3+ of the 5 bombs within 45 of each other, that pile within 90 of the target).
+  - Order delay ~8 frames, as in most real games: 183 of 184 passes work; every direction alike (one miss).  No bad angle found.
+  - Order delay jumpy, 10-20 frames: 84% (111 of 132), and 79% in the first run (138 of 174).  Misses are the STOP taking effect 34+ frames after the first bomb.  Which directions looked worst changed from run to run.
+  - 54 real passes in the saved logs: 10 had an order delay of 12 frames or more.  So a miss in a real game is most likely a delay spike; one bad angle in the replay may be chance (not proven: the replay pass was not traced).
+  - Change: the STOP goes 4 frames earlier (`ARRIVE` 16 -> 12): 93% at the jumpy delay (117 of 126), 139 of 139 at the normal one, still 5 bombs a pass.  Not covered: being shot at, routes round AA.
+- **#186 `testing`** The cause: once all were stunned (or one was awake) `stun_wing.lua` Wave dealt every spare Shuriken onto what was there.  Now `ONE_KEEPER`: 1 per stunned unit, need + 1 per awake one, the rest leave the
+  pack and are free for the next group ("[WING] pack N: a stay on b units, c move on").  Not while enemy AA there is awake.
+- **#187 `testing`** The cause: BAR sets every new builder to LOW, so in a metal stall the labs take it all.  New `band_high.lua` (`BAND_HIGH`): band nanos HIGH at rest, LOW only while `match_first` says outmatched.
+  eco_sim, 6 seeds, no enemy: income at 8:00 241 -> 266, at 10:00 383 -> 481 (+25%).
+- **Spread, 2026-12-24:** the same version twice v Blitz (vsa, vsb): both won; income at 10:00 640 / 298, T2 lab standing 9:59 / 8:16.  One game says nothing about a change under ~2x on income.
+- **#176 / #178, 2026-12-24 `testing`** In vsa, vsb and spt1n the group stood 10-40 s "hold off" before one defended target: the pick looks at defenders within 1,100, the hold-off at 1,500, so the same target kept winning.
+  Now `ELSE_S`: after 6 s there, all within 900 of it counts 0.1 x for 40 s ("[EP] body tries elsewhere").  Not in games hi1 / hi1n; first in the next ones.  Expected: less "hold off", more mexes and cons killed 5:00-9:00.
+- **#175 studied, 2026-12-24 (game hi1 v Blitz, a DRAW on phi: 38.7k v 24.7k at 10:00, 3.6x ahead at 6:00).**  One reason our army is home from 9:00: at 8:29 the front (17 Brutes, 4.6k) stood near the middle with ~800
+  of enemy near, and followed raiders worth 800-1200 back to our base; 31 Brutes were in our own base at 9:16.  It left for theirs at 9:24, 5.9 km away, and met 6.4k there at 10:39.  From 8:00 to 14:00 we lost ~20k of Brutes.
+  - The rule "behind the front = the base's" (BEHIND_SLACK) measures from where the front stands NOW, so every chase moves the line back and the next raider is again not behind.
+  - Change: `CHASE_MIN = 0.3` (contest): an enemy group on our half worth under 0.3 x the front is never its target.  Expected: at 8:30-10:00 the front goes for their buildings; more of our army on their half at 10:00 (hi1: 0.5k of 17k).
+  - Risk: the base must hold 800-1200 raids with new units and guards.
+  - Lead not used is lead lost: a chase of three tanks by thirty costs the minute in which thirty would have met nobody.
+- **hi1n v NEEDS, 2026-12-24 (same version as hi1), won on phi (24.2k v 18.8k at 10:00).**  Gators killed by Pounders before 9:00: 1 (42 -> 17 -> 14 -> 1 over grp1n, pnd1n, spt1n, hi1n); 71 Gators killed for 34 lost by then.
+  Income 10:00 / 14:00: 267 / 878 v 245 / 468.  The front spent 8:18-9:03 (10-19 Brutes) following "army" cells worth 55 metal on our half: the same fault as in hi1, so `CHASE_MIN` should act here too.
+- **#188 `testing`** (user 2026-12-24, on the newest game: "it looks very good") "it way over chased though. You don't want to chase units that are faster then the unit chascing unless there are shuriken on the way to stun them at
+  which point the unit can just go forward ... double check if units that respond to a defence every actually do anything. You want to send as little as needed to defend so you can attack as much as you can."
+  - Code: `area_defence.lua` borrows the nearest units until their value matches, with no look at speed; each then runs at one enemy until the raid is gone.  Nothing recorded whether they ever fired.
+  - New `defence/sent.lua` (`CATCH`): sent only if it can get the raid into range (it stands, their courses meet within 15 s, it is at the building first, or Shurikens are on it); one that cannot for 4 s goes back to the army.
+    "[SENT]" row each minute: sent / never in range, split by what the rule would have said.
+- **#189 `testing`** (user 2026-12-24) "It might have been contest logic not sure but make sure units try and move towards the enemy base as much as they can get away with."
+  - Where front 1's strength was sent before 15:00 (value x time, five games before the fix): own half 65 / 51 / 48 / 7 / 33%, their half 5 / 43 / 23 / 59 / 60% (vsa, vsb, hi1, hi1n, spt1n).  So yes, often the contest.  `CHASE_MIN` (see #175) is the first change.
+- **chase1 v Blitz, 2026-12-24 (`CHASE_MIN` + `ELSE_S`), won on phi: 46.4k v 17.9k at 10:00** (vsa 41.3 / 29.2, vsb 34.6 / 11.3, hi1 38.7 / 24.7 draw).  One game.  Front 1's strength at their half 53%, own half 36%; income 14:00 1,337 v 650.
+  Gators held off 60 s before 9:00 (73 / 37 / 161 in the three before); "tries elsewhere" 11 times.  Guards (#188): 53 of 99 sent never in range, almost all after 8:00 (33 / 4 by then).  Now `GUARD.CATCH`: the same check as area defence.
+  Still open: the lead peaked at 4.5x at 9:00 and was not closed out by 15:00.
+- **#186 my bug, 2026-12-24:** in games hi1, hi1n, chase1, chase1n (and sent0 / sent1) `ONE_KEEPER` gave the stunned units no keeper while any enemy was awake: "3 stay on 11 units (10 stunned)", the raid woke, "too few left".
+  Packs that gave up so: 9 of 19 and 6 of 19 in chase1n / chase1, against 0-1 in vsa / vsb / spt1n.  Fixed: every stunned unit always gets one, plus a reserve of 0.25 per enemy.  Lesson: a rule that frees units needs its floor tested first.
+- **chase1n v NEEDS, 2026-12-24, LOST on phi** (28.8k v 20.7k ahead at 10:00).  8:08-8:20: Pounders killed 7 vehicle labs, 2 bot labs and an air lab (7.6k); 12:00-14:00 they built 38k of army, we 25k at 933 v 634 income (army 34% of our metal).
+  The Shuriken bug above was live in it.  Enemy army lost 47k v our 24k from 8:00 on: we trade well and are outbuilt.
+- **#190 `testing`** (user 2026-12-24, with a picture of game chase1 at 10:04) "Units got stuck in the t1 lab that is behind the t2 lab. Just reclaim that lab before making the t2 one. It was
+  1.4k av and that was ~10% army value."  The opening lab stands at (3136, 6400) and faces the enemy; the T2 vehicle lab was put at (3256, 6440), across its door.  The spot search kept only the doors of
+  labs it had built itself open, and the T2 lab's entry ate the T1 air lab but no vehicle lab.  Stuck units: 3 at 10:00, 14 at 11:30, 13 at 15:00.  Now (`t2_direct.lua` `CLEAR`): a T1 lab whose way out
+  the T2 lab's place closes is eaten from the moment the place is chosen; every other lab built here keeps off the front of all our ground labs.  eco_sim, 6 seeds: 10:00 income 481 -> 479, no change.
+- **#188 results, games sent0 / sent1 (Blitz, both won):** base defence was not the over-chaser.  Without the rule (sent0) it sent 2 units in 15 minutes, both got into range.  The chasing was the main front
+  running after raids on our half (fixed: `CHASE_MIN`; value-weighted 1% of the front on our half in sent1, 65 / 51 / 48% before) and the Gator guards (16 of 59 never in range in sent0, 16 of 57 in sent1).
+  With the rule on (sent1) 21 were sent and none got into range: the rule let them go and they still achieved nothing.  Not understood yet; `[SENT] one` rows now give each one's reason, distances and end.
+- **#186 arena check of `ONE_KEEPER` (fixed version):** 12 / 20 Shurikens v 4-20 Blitzes or Gators, 4 fights a cell: held 97-99% v 98-99% when piled up, losses the same.  Cells of 12 v 16+ and 20 v 24 show 0%:
+  the pack does not go in when it has too few, so they say nothing.
+- **#191 `testing`** (user 2026-12-24) "For the bombing play I think t1 bombers are better than t2 ones. You get more t1 bombers and you are just trying to kill mexs and wind mostly and t1 bombers can do
+  that just fine. Also need to play less for labs so can make more units."  "At least early."  Whirlwind 216 (metal, energy counted) v Hailstorm 574; health per cost 3.15 v 2.65, bomb damage per cost
+  0.43 v 0.41; a cell of up to 6 winds / mexes takes one bomber of either, so the same metal hits 2.7x the cells.  The Hailstorm play in vsa / hi1 / chase1 / sent1: 7 asked for a time, 3 / 1 then 0 (lab lost)
+  / 4 / 5 made; the two waves that flew killed 4 mexes and lost 5 of 8.  Now: `STRAT_BP` T1 air lab + 8-30 Whirlwinds + Thistles from 300 m/s, Hailstorms from 1,500; `bomb_wave.lua` takes the Whirlwinds the
+  play makes (the lone early ones stay as they are), damage per pass from the weapon, mexes weigh 2.5x like energy.  **Expected:** 8+ bombers per play, 1-2 min earlier, 20+ winds / mexes a wave.
+- **#192 `testing`** (user 2026-12-24) "Take a look at the contest logic again. Just do one good pass over it. I think it is messing somethings up, it is very close to winning it just loses the plot a little
+  bit in the mid game."  Whole of `contest.lua` read against 9 games (vsa .. fix1n), front 1, 6:00-15:00:
+  1. **It overcounts itself at the fight.**  The state (press / engage / give / fall) weighs every Brute within 2,200 of the front's middle: 91% of them.  Within 700 of it: 56%.  So "press at 1.7x" is near even
+     where the shots fall, and the rest arrives in pieces.  Now `FRONTS.LOCAL`: both sides counted by who can shoot at the contact point within 6 s; the smaller ratio decides.
+  2. **With no target it can take, it walks at the nearest enemy army, at any odds.**  57% of the time, trade 0.59 (kills by Brutes / Brutes lost; wreck fields 0.96, army targets 0.79, buildings 0.48 - the
+     buildings killed are not in that number).  Now `FRONTS.LEAST`: the enemy eco with the best odds for its worth.
+  3. **A fall banned targets wholesale:** each half second the target was banned for 90 s and the next one picked and banned too: 22, 13, 5 and 5 targets in 4 of 27 falls.  Now `BAN_ONCE`.
+  Not changed: single Brutes ahead of the rest early (4% of Brute losses, though it looks bad), a second front opened once in 9 games (it needs 2,500 spare over 1.8x the enemy near it).
+  fix1n (lost to NEEDS) was not lost by the front: 12-14:00 they built 67k of army to our 28k, income at 12:00 883 v 388.
+  **Expected:** Brute trade up, fewer than 20% of the time on "front" targets, more of the fighting on their half; risk: "give" more often, a front that hangs back.
+- **#193 `testing`** (user 2026-12-24) "Does your bombing logic have opertuiscit bombing. Ie if there is a decent target on the way it will try and drop bombs on that?"  The older `bomb_run.lua` had it, the two
+  modules this bot uses (`bomb_pair`, `bomb_wave`) did not.  Now `bomb_opp.lua` in both: loaded, buildings worth 80+ nearly straight ahead, and reloaded again before the real target; the wave also on its
+  way home.  `[BO]` rows.
+- **#192 results, games con1n (NEEDS) / con1 (Blitz) with LOCAL, BAN_ONCE, LEAST: both lost.**  The fights got better (one game each): Brute trade on "front" targets 0.59 -> 1.34 / 1.07, con1 at 12-14:00 lost
+  8.0k for 19.2k.  Expected < 20% of the time on "front" targets: 26% / 53%, so that part was not reached.  Both were outproduced: army built 12-14:00 35k v 50k (NEEDS), 24k v 48k (Blitz).
+  **A fourth fault, from fix1 (lost, Blitz):** 11:19-14:19 the front (41-75 Brutes, 11-20k) stood in our own base with wreck fields there as its target.  Now `FRONTS.WRECK_FWD = 0.4`: a wreck field nearer our
+  home than that is the rez bots'.  Played in wr1n / wr1.
+- **The metal made by 8:00 says who wins** (12 games vsa .. con1, 15 minutes): 10 of 12 went to the side with more by then (chase1n was lost from ahead, sent0 won from behind).  In the last four, all lost, the enemy was 3-9k ahead at
+  8:00.  Metal made counts reclaim, so a lost early fight is counted twice: our army lost and their income (fix1n: 23k of army lost by 10:00).  CORRECTED: no sign
+  of a regression - fix1n / con1n / wr1n were against `CORE_T1G_NEEDS`, a stronger bot than the `CORE_v5_NEEDS` of the earlier NEEDS games; against Blitz sent0 W, sent1 W, fix1 L, con1 L, wr1 W.
+- **#191 results, fix1 / con1n:** 5 and 4 of 30 Whirlwinds made in 140 s.  Cause: the pad's lab was only softly held; the "deny-air" rule cleared its queue the moment it stood and went on adding Valiants.  Now a
+  printing pad's lab takes no other order (`mb.stratPrint`, lab_rules `strat-print`).  The one wave that left (con1n, 4 bombers, 14:11) was still forming up when the game ended, so no result yet.
+- **wr1 (Blitz, won) / wr1n (CORE_T1G_NEEDS, lost), 2026-12-24**, all contest options, WRECK_FWD, the pad's lab reserved.
+  - #191: 30 of 30 Whirlwinds made (4-5 before); 20 of 30 in wr1n, that lab was lost at 15:13.  First wave (wr1, off 14:44): 21 mexes and 10 winds killed (1.5k metal), about 21 bombers lost by 15:10
+    (4.5k, energy counted), some of them in the end-of-game blast.  The enemy's income still went 844 -> 1,117 by 15:00.  52 s to form up.  Too late and too dear so far; no `[BO]` drop on the way yet.
+  - #192: wr1 12-15:00 traded 10.4k for 33.6k.  But at 14:00 62 of its 73 Brutes were in our own quarter again, but this time on the way out:
+    beaten back at 12:00 (11 Brutes left), rebuilt, targets on their side from 13:51, 51 past our quarter at 15:00; no wreck target near home.  Slow part: 13:06-13:51, 21-53 Brutes on targets of 123-539.
+  - wr1n: 13.7k behind by 8:00 with 336 of enemy eco killed.  T1G_NEEDS has beaten us 3 of 3: its opening is the next thing to study.
+- **wr2 (Blitz, won), same code as wr1:** 12-15:00+ traded 16.9k for 46.2k.  The front at 14:00: 47 Brutes in our half's outer quarter, 10 on theirs.
+- **#194 `queued`** Why is `CORE_T1G_NEEDS` 3-14k of metal made ahead by 8:00 (fix1n, con1n, wr1n; all lost)?  Its opening is greedier: 4-6:00 it builds 86 / 74 mexes and winds (wr1n / con1n) to our 44 / 50, while we make
+  15 / 11 Gators, 7 / 4 scouts and 6 Shurikens to its 4 / 11, 9 / 3 and 0.  Those killed 43 / 626 of eco by 6:00, 336 / 1,136 by 8:00.  Income without a fight is even to 4:00, then 125 v 84 at 5:30 (wr1n).
+  So early pressure is an investment: it has to destroy, or keep from being built, about what it cost.  Against Blitz it does (0.8-1.2k by 6:00, wr1 / wr2, both won).  Choices: hit this bot's expansion
+  harder, or make fewer Gators when the scouts see no army and we are not killing anything.  The second is the "make them respond or grow" rule; needs the user's view, the Gator opening is theirs.
+- **wr2n (CORE_T1G_NEEDS, lost; 4 of 4 now), same code:** 4-6:00 eco buildings 75 v 45 again, 6.5k behind by 8:00.  Army built 12-14:00 42k v 72k.  Our Brutes were at home from 13:00 because 40-50k of enemy army
+  stood on our half, not because of a target choice.
+- **#191, second full wave (wr2n):** 30 of 30 made by 12:42, off 13:41, 22 winds and 19 mexes killed (1.9k), all 30 bombers lost by 14:15 (6.5k, energy counted).  Their income 1,236 -> 888 -> 847 for a minute, 1,712 at
+  15:00 (reclaim included).  Two waves now: ~3 metal spent per metal killed.  First drop on the way seen (5 buildings, 228).  The minute between "all made" and "off" and the flight home lose the most time.
+- **User review of game wr2n (2026-12-24, the "1:14 game", lost to CORE_T1G_NEEDS); "The timings are very thin and flipy but I want to try and find them, I think it is a good way to learn about principles."**
+- **#195 `queued`** "At the start you only want to do the turn around to group up thing if you know there are enemy units coming ... Only group up for fights.  The 3 gators kill all of needs grunts but then head back when
+  there is undefended eco that they could be killing.  At 4:24 we have a scout that sees no enemy units and the gators are going back, by the time they show up as a group there are enemy units again, there was
+  ~20 seconds they could have been shooting enemy eco for free there, and we had all the information."
+- **#196 `queued`** "4 gators also die to a pounder that they should not have really died to ... try to go around them with the units that are on the front."
+- **#197 `queued`** (answers #194) "If you see pounders or any other slow unit or investment in static that mean you can cut unit production for a tiny bit ~30 seconds and focus on getting cons for eco and putting more metal
+  into eco ... cut reinforce for a tiny bit to sneak out more eco if the enemy is investing in things that can't quickly create a threat."
+- **#198 `queued`** "It is important to keep scouts with the first gators for the vission": Gator sight 330, Pounder range 315, so without a scout they cannot turn around in time.
+- **#199 `queued`** "At 5:50 we have 6 shuriken on the front but they don't do anything to the pounders.  Pounders don't have the same kind of sudo aa that light tanks do.  There was nothing that hits up and the shuriken
+  ran away."
+- **#200 `working`** (user 2026-12-24) "Give the brutes to what ever raid logic you are using the contest that they have is really messing them up.  At 6:40 they are going after 3 enemy gators when they should be
+  going to the other side of the map, to follow up, it has only really cause problems with the way I am trying to get the bot to play.  You can just give them mostly the same logic as gators."
+- **#195-#199 studied on wr2n's log; all changes opt-in, on in CORE_v5_BANDS_VECH only, `testing`:**
+  - #195 confirmed: their last Grunt died 4:16, the body turned back 4:18 with "theirs known there 0" and came on again 4:32; their next unit was built 4:37.  Cause: `gator_group.lua` sent any body under 4 Gators
+    back to the next group, enemies or not.  Now `GROUP_FIGHT`: only while what is known near is not beaten 1.5x over.
+  - #196: the scout saw the Pounder at 4:54 from 765 away (and died).  At 5:00 five Gators stood 345-384 from it with two enemy Gators beside it.  27 against 27: neither "fight" (1.2x) nor "back" (more than ours) was
+    true, so they went on "holding off".  One stood on the same spot 5:00-5:03 although the no-go circle (445) should have walked it out; not understood, `TRACE` rows now give a lost Gator's last 5 s.
+    Now `KEEP_CLEAR` (back in that case) and `SLOW_R` (a Pounder defends 700 round it, not 1,500, so the group goes to another side).
+  - #197: the bot did the opposite.  An eco window opened 5:00 and was shut 5:08 by "enemies coming" (share 0.25 -> 0.8 until 6:31); 6:00-6:44 it was in MATCH against 2,857 known, a good part of it Pounders.  Now slow
+    units on their half are not "incoming" (`OUTBOUND.SLOW`), do not count for MATCH while our side is covered, and each 440 more of slow units + towers known = 30 s without army orders + 2 cons (`MATCH_FIRST.SLOW`).
+  - #198: the first spotter now comes before the scouts' own raids (`SPOT_ONE`).  In wr2n a spotter was there; it was not the cause of the four deaths.
+  - #199: the strike asked for 9 Shurikens for two Pounders and had 5-6: every enemy near counted as if it shot back.  Now `STRIKE.NO_AA`: Pounders ask for the shots that stun one, plus one (4).
+- **#200:** Brutes are lead units of the Gators' group now (PLAN squad with LEAD = "corraid"), out of `contest.lua`; Pounders are targets for them (range 350 v 315); 8 a target on a raid, 14 a row; the Banishers follow the
+  group (`FRONT`).  The contest fixes of #192 no longer apply to Brutes.
+- eco_sim, everything on v off: seeds 1-6 10:00 income 380 v 479, seeds 7-18 461 v 446: noise (one rule alone moved seeds 1-6 to 512).  **Six seeds cannot show a difference under ~20% for this bot.**
+- **#201 (user 2026-12-24, `studying`): follow up a path the scouts proved open.**  "The scouts seem to be very good at finding paths that are complatly open but then nothing follows up on it ... at 8:50 4 gators are not
+  really that much and they could follow the path the scouts took around the enemy and try and do damge to the eco ... you just don't want to lose too much army value so you can fight.  If there is a demonstrated path you
+  can send a few units down it ... It only really takes a few units that go uncontested."  Not early (the army is needed); the size sent is a small part of the army.
+  - #201 studied (wr2n 8:00-8:30): scouts trimmed cormex / corck at 9558,5237, 9624,6838, 9804,6326, 9784,5545, behind their base, while the body (23-30 units) was "hold off" / "tries elsewhere" at 9481,4962 and
+    9251,4581.  The group knows WHERE scouts kill (SCOUT_K) but not the WAY they took, and only takes targets on the front edge.  Now `follow_path.lua` (early_pair FOLLOW): 4 Gators' worth, at most 20% of all lead
+    units' worth out, over a trail a scout drove unhurt in the last 60 s with no known enemy reaching it.  Expected: first sent when there are ~20 Gators (7:00-8:00).
+- **#196 cause of the Gator that stood still (br1n trace, 5:31):** the no-go circle only pushed straight out; a goal behind the Pounder = in, out, in on the circle's edge, facing it.  `KEEP_OFF.SLIDE`: round it.
+- **#202 (found in br1n, `queued`): their Shurikens stun our Gators.**  35 of 260 lead units lost stood on one spot for their last 2 s or more, all but none before their first Shurikens (5:45).  No AA goes with the group.
+- **#203 (user 2026-12-24, `studying`): kill whatever is exposed, and find a way round to it.**  "The early part is good and I would say it worked.  The needs bot was clearly destabilized and it was banking +8k metal just
+  because it was not able to execute its plan easily ... we saw the two nanos that it dropped with air trans to start the spine but did not go kill them.  They were mostly exposed at the time.  The early army could have
+  moved around the enemy and killed them.  You are just looking for anything exposed ... just look for whatever is easiest to kill and move units on a path that might get them there."
+  - #203 studied (br1n): 7:00, 30 Gators; their nanos at 7510,7513 and 7657,7847 (2,200 away) had nothing armed within 900, the block at 11000,6200 one Lasher; the body went at one guarded mex near 9280,5050 for
+    two minutes.  `TargetWeight` gave nanos 0 ("danger zones, not targets"), targets were ranked by straight-line distance and driven at straight, only the front edge counted.  Now `open_way.lua` (one Dijkstra round
+    the known enemy), early_pair `NANOS`, gator_group `WAY`; `follow_path.lua` rewritten on it (over a scout's own trail nearly every way was refused: its last points are always near something).
+- **#202 studied (fp2):** 103 of 269 lead units died stunned (`STUNNED` in the trace rows).  8:00: 24 fighters wanted, 1 alive; one air lab until 10:00, and Shurikens go before fighters in it while under 9 stand.
+  Now fighter_screen `BODY`: an urgent request sized to their known air-to-ground, flown over the group.  Expected: 4-8 fighters at 8:00-9:00, stunned deaths under 20%.
+- **#204 (user 2026-12-24, `studying`): rez bots before T2.**  "There was 3k metal reclaim that we could have gotten, our army units had control of the area but we left it there and the enemy got it ... That can be a 6k
+  metal difference.  Rez bots are not too expensive and have lots of good uses."
+- **#205 (user 2026-12-24, `experiment`): the bombers' second pass, their fighters and their scout.**  "The first pass was very good but then the bombers land and try and fly out of the enemy base to pass again, you
+  just have to pick the best target that can be reached in the bomb cooldown.  Also bring all of the figs ... and you want a scout to be able to pick the best targets."
+  - What happened: after the drop a bomber flew on 1,100 and stopped; it lands when idle, and the wave only ended when the LAST was done, so the first ones sat on the ground inside their base.  No snapshot of six games
+    has a fighter within 1,500 of the wave (up to 22 alive): the screen flew at the wave's middle from wherever it was, after it had left, and the Shurikens' escort was not asked at all.
+  - Found on the way: `local sx, sz = spPos(...)` took the bombers' HEIGHT for their z, so every quiet way round was planned from the top edge of the map: 0 of 30, 0 of 25, 2 of 30 in line after the fixed 60 s.
+  - Mechanic: Whirlwind 6.0 s to reload at 234 a second: ~1,400 of flight.  A target inside the turning circle costs a full loop.  Arena (no AA): 6-7 drops a bomber in 60 s, 7.4 s between drops; with stop micro
+    only 3.9 (a braked plane needs 13 s to come round).
+  - Now `bomb_next.lua` (worth / time to be over it loaded, x the chance to live through the AA) and bomb_wave `NEXT`, `FIGS`, `EYES`, `WAY_S`.  Arena, 20 bombers + 14 fighters against 6 Thistles and 10 fighters:
+    old 3 of 324 mexes / winds and no fighter killed, new 164 and 10; 0 against 1 bomber left.  Expected in games: drops >= 2 x the bombers that get there, fighters within 1,500 at the off.
+- **#206 (user 2026-12-24, `experiment`): a radar in the lab's door, blown up beside the cons.**  "The radar thing killed 2 cons for no reason ... at ~6:35."  ow1n: frame 12073, the radar and both cons in one frame; built
+  and blown at 6:16, 6:36 and 6:56 (a third con).  Two rules that did not know of each other: forward_crew wants a radar 500 on from the last one, which is the vehicle lab's door; t2_direct DoorWatch self-destructs what is
+  in a door.  Now nobody of the crews builds in a lab's way out (`X.InLabWay`), and DoorWatch reclaims; it blows up nothing with ours within 200.
+- **#207 (user 2026-12-24, done): no more self-destruction of walls.**  Taken out of contain.lua / forward_crew.lua: the gaps for our units, a given-up wall, the walls first at the unit cap.
+- **#204 result:** rz1 (Blitz) won, bot lab at 6:02, 3 rez bots from 7:00; rz1n (NEEDS) lost.  Wreck metal seen went on growing past what 3 bots eat (5,266 seen in all at 11:16 of rz1): 3 may be too few from 10:00 on.
+- **#202 result (failed expectation):** aa2: 1-2 fighters at 8:00-9:00, 34% stunned.  The labs, not the request, are the limit: aa2's forward labs stood 3-4 minutes with no nano in reach.
+- **#201 result:** follow squads go out and come back alive but have killed nothing in ow1n, rz1, rz1n: most end within 20 s by "they came".
+- **#208 (user 2026-12-24, `experiment`): a 10x army lead must end the game.**  "It has 15k av to 1.8k av and its units are on the other side of the map ... You need to find when to dive and go in or just that you can trim
+  the edges more."  Game ow1n (2:20).
+  - State: ground army 11.0k v 1.0k at 9:00, 21.3k v 1.0k at 10:00, 54.6k v 0.7k at 14:00.  Of their eco 22k (10:00) and 58k (12:00) had no tower within 700.  0.1k of our army was in range of any of it at 10:00.
+  - Belief: right.  The bot knew 0.7k of army at 10:00.  This was a decision, not a scouting fault.
+  - Decision: the group (`gator_group.lua`) spent 19 of the 240 s from 10:00 to 14:00 raiding.  (a) From 12:00 nearly every target was a `corca`: an air con, which Brutes cannot hit, and the target moved every few seconds;
+    before that one ground con after the other.  (b) Labs and the commander weighed 0, more than 6 nanos round a place shut it at any odds, the commander's circle too.  (c) One Gator in sight put 80 units into "fight".
+    bw1 (Blitz) the same: 53.6k v 13.0k at 14:00 and nothing of ours in range of their base from 5:00 to 15:00.
+  - Now `gator_group` `CHASE` and `DIVE` (MIN 150 worth, K 3 x what is known at the place, stops for nobody worth under a sixth of it).  Expected: from the first dive on, seconds in "dive" > "to" + "fight", their eco
+    lost by 12:00 at least doubled against ow1n / bw1, and games with a 5x lead ended by the commander's death before 15:00.  Risk: d-gun and nanos eat a dive begun too early.
+- **#205 result (bw1n lost, bw1 won):** bw1n: 18 bombers and 5-7 fighters, all 18 shot down before their line (the launch check let them go ~1,000 metal of fighters short): now `FIGS.SHORT` waits and orders fighters.
+  bw1: 22 of 27 in line after 47 s, 12 of 13 fighters with them, but only 12 drops in all before the last one died: under one a bomber, not the two expected.  The arena's AA was too kind.
+- **#206 result (bw1n, bw1):** no radar in a lab's way, no con lost to a blast.  In bw1n one unit still sat on a pad from 12:42 to 15:02: each wind eaten freed its cell and was rebuilt; the cells are now closed while eating.
+- **#208 result, first dive game (dv1n, NEEDS: lost, commander killed):** ten dives, none reached a building.  They began 2,000-6,000 away on "22-51 known there" and met 72-217.  A place's defence was counted within 900 of
+  it only, so an army standing 1,500 off was nothing.  Now their moving units within 3,500 count too, less the further off (`DIVE.COME_R`).  A real lead was never there either: 12.1k v 6.6k at 9:00, 12.7k v 13.8k at 10:00.
+- **#209 (from dv1n / bw1n / fp3n, `experiment`): why NEEDS out-produces us from 8:00.**  User: "it just needs to be able to match production".
+  - State: metal finished 8:00-10:00, ours / theirs: dv1n 28.8k / 43.9k, bw1n 29.1k / 50.1k, fp3n 38.6k / 54.5k (all lost); ow1n 42.9k / 27.5k (won).  Of ours, army 45-47% in the three losses and 34% in the win; eco 16-27%
+    and 32%.  Nanos at 9:00 in dv1n: 26 v 59.
+  - Belief: the share machine stood in `prepare` / `attack` (80% to the army) for most of 8:00-10:00 in the losses.  `prepare` means "what heads our way outweighs the army at home", and "at home" is the free pool only.  Our plan
+    has the whole army in front, between them and us, where it counted as nothing.
+  - Not proof: being attacked also lowers eco, so part of the difference between the wins and the losses is the attack itself.
+  - Now `area_defence` `INC_ARMY`: the whole ground army is weighed (x 1.5 still).  Expected: `prepare` 4:00-10:00 from ~185 s (dv1n) to under 90 s, eco's part of 6:00-10:00 from ~20% to ~28%, more nanos at 9:00.
+    Risk: raiders that slip past the army find less at home.

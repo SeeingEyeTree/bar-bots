@@ -254,6 +254,8 @@ function M.New(o)
                 -- SKIP_EXCLUDED (2026-12-16, game t1g_48i: new Brutes, born by the eco before the contest module claimed them, were borrowed -- COVER held
                 -- 46-125 units while the contest group never rebuilt): units click_army excludes (the contest's) are not the defence's
                 if ok and C.SKIP_EXCLUDED and CA and CA.excludeFn and CA.excludeFn(uid, defID) then ok = false end
+                -- (2026-12-23, games n54 / n55: 13 Tigers went out as a big group, 5 s later all 13 were COVER, one or two per threat; 25 of 54 died that way)
+                if ok and CA and CA.IsBig and CA.IsBig(defID) then ok = false end
                 if ok and CA and CA.InGroup and CA.InGroup(uid) then
                     ok = false
                     if C.GROUP_NEAR_R then            -- GROUP_NEAR_R: a raid-group unit still this close to our eco may be borrowed

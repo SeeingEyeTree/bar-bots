@@ -131,7 +131,13 @@ Scope so far: Full Metal Plate, 1v1, Cortex, T1 into early T2.
   1,000-2,000 MOVEs a minute for 45-115 units; FIGHT 2-10%.  *measured* (order_log.lua, same game).
 
 ## Air
+- **Run from fighters early or not at all.**  A Valiant shoots 680 and flies 298/s, a Shuriken 270/s with 83 hp: from ~1700 away it needs ~38 s to catch up,
+  from 700 it is already shooting.  Running needs early sight (radar, a scout with the pack) and AA to run to.  (questions #79)
+- **Air-to-ground is worth what its fighters are.**  With enemy fighters over a raid the Shurikens cannot go, however many there are.  (questions #79)
 
+- **Shurikens stop a raid above a number, and die for nothing below it.**  Least that works: 0.9 per tank, 0.6 per Grunt / Pawn, 2 per mobile AA;
+  build x 1.25.  AA first, then what is not stunned, then renew; come in side by side.  AA kills ~1.8 Shurikens each whatever the number sent.
+  *measured* (arena, `studies/2026-12-22_shuriken_stun.md`).
 - **Fighters stay together and only go in to kill air-to-ground units, wherever those are.**  Not tied to a ground group; enough of them early
   that Shurikens do not get free value.  *user*.
 
@@ -182,3 +188,55 @@ Scope so far: Full Metal Plate, 1v1, Cortex, T1 into early T2.
   units for 1.7k m/s, plus 0.9k army and 0.13k cons, reach 85% of a 3000 cap.  Moho / fusion give more per unit; that, not metal, is the T1 -> T2 reason under a cap.  *measured*
   (eco_sim, the army never dies there, so the real cap comes later), why not checked in a real game.
 - **(open)** Why does the opponent's income sometimes run away after ~12 min (t1g_48b, 48h) while the bot leads in army?  See `questions.md`.
+
+- **Build power defends only where it already reaches; put the first one or two units just past its edge** (user 2026-12-22, questions #80).  Nanos reclaim what
+  comes into range, so a greedy opening needs no army inside the base, but frames and cons going up beyond the last nano are free kills.  1-4 Gators there took
+  eco losses by 10:00 from 2,959 metal to 0 in two games.
+- **A raid that cannot win outright should trim: hit what nothing covers, stay out of every weapon's range, leave** (user 2026-12-22: "it is unlikely we can out right
+  kill we just want to find exposed parts of the base and trim a little bit off").  A Rascal that runs straight past a Grunt is dead in ~5 s; one that steers
+  round its range passes for a minute unhurt.  Fight only clearly stronger and together: 4 Rascals for one Grunt, 8 for an Incisor.
+  *user + measured* (arena, `studies/2026-12-22_rascal_micro.md`).
+- **Fit the bomb line to the target** (user 2026-12-22).  At cruise speed (7.7 elmos a frame) its 5 bombs fall ~62 apart and a mex in a row
+  lives with a few hp: 0 of 12 killed.  A STOP as they fall bunches them, ~70 short of the target, so it must aim ~100 past it: ~3 mexes a pass.  (Corrected
+  2026-12-22: "6-10 a pass without a stop" came from bombers that started too close to reach cruise speed.)  *user + measured* (same study).
+- **Stun to win a fight that is already there** (user 2026-12-22): only what the ground units can kill right now, in one small area, then out.  Bring enough for
+  the whole group: 8 Shurikens turned 4 Gators v 5 from 0 of 14 wins to 9 of 14, 6 changed little.  Wider or further forward they only meet AA and fighters.
+  *user + measured* (arena, `studies/2026-12-22_shuriken_strike.md`).
+- **Tech is bought with energy and with where the build power stands, not with metal** (user 2026-12-22: "it should go t2 air faster").  The T2 air lab was decided at
+  5:42 and stood at 10:56 because it waited for a spine slot; put beside the line's nanos it takes ~40 s.  It costs 28k energy and each T2 fighter 5.1k: 40 of
+  them asked for at 2.2k e/s stopped the eco for two minutes with metal in the bank.  *user + measured* (`studies/2026-12-22_fast_tech.md`).
+- **Small units held by a cheap wall, big ones not** (user 2026-12-22, a light contain): a dragon's tooth is 8 metal for 2,800 hp.  A free gap of 16 elmos stops
+  every T1 vehicle and Grunt, 32 only Brutes and Januses, 48 nothing; a Mammoth drives over it.  Never let your own wall choose your attack angle: blow the gap.
+  *user + measured* (`tests/engine/wall_test.py`).
+
+- **Never stop scaling for more than about a minute, not even under attack.**  *user* (2026-12-23): build power rarely suffices to turn the whole income into army, so
+  the cut eco is simply lost; losing some ground or a little eco costs less than the growth.  *measured*: a bot held at 80% army for 7 minutes grew 506 -> 650 m/s
+  with 8k metal unspent while its enemy grew 461 -> 940.
+- **Range is worth nothing standing still and several times the cost giving ground.**  *measured* (arena, `studies/2026-12-23_medium_tanks.md`): Banishers (range 800) that
+  step back beat equal metal of Brutes or Tigers with 67-90% left; the same Banishers standing their ground lose.  Demons the same.  Mammoths lose to Brutes at equal
+  metal, also with Brutes in front.  Not yet shown on broken ground or against an enemy from two sides.
+- **Raids are paid for in constructors, not in buildings.**  *measured* (n6, tracking_log #52): the trickle of raiders kept the air labs on Shurikens and fighters, one constructor took
+  110 s, and income stood at 350-450 for four minutes with metal in the bank.  Whatever answers a raid must not stand in the constructors' queue.
+- **What you cannot see, insure against at the price of what you would do yourself.**  *measured* (mirror n15, tracking_log #54): if we could afford a silo at this income, so can they.
+  1,250 metal of mobile anti-nuke against ~70k of losses.  Being blind is itself a signal: the enemy has the sky or the middle, and something is being hidden.
+- **A scout that dies on the way has told you only where the danger is.**  Use that: go round by the side where none died.  *measured* (n17, n18): scouts lost on the way,
+  short of the base: 18 of 20 before (n15), 0 of 8 and 4 of 27 after, and 55-100% of the base stayed in view in n18 (n15 without it: 0% from 14:00).
+- **Metal becomes army only through the build power at the labs.**  *measured* (n25, tracking_log #60): a Banisher takes 30 build work per metal, so a lab reached by 1,200 build power
+  turns 40 m/s into Banishers, however full the bank is.  To put S m/s into them takes 30 x S of build power at labs that make them.  A side with 2.4x the income died with 6
+  Banishers and 113k banked.  A bank that grows while an army is short means: more labs and nanos, not more eco.
+- **A replacement sent into what killed the last one is a gift.**  *measured* (n34, tracking_log #63): one T2 builder every 10 s for eight minutes, all shot down, 17k metal, while the same lab
+  could have made a fighter every 4 s.  After the second or third loss in the same place, first remove the killer or use a kind it cannot reach (here: ground cons), then replace.
+- **A rule that says "first X, then Y" must know that X can be made.**  *measured* (same game): the wait for a T1 fighter held back the builder of the only lab that makes it.
+- **A unit's price includes the power plants it needs.**  *unit data + n36*: a Banisher takes 23 energy per metal, a Brute 10.  At one fusion (3,600 metal) per 850 energy/s, each 100 metal/s moved
+  from Brutes to Banishers asks for 1,300 more energy/s: about 1.5 fusions, 5.4k metal, before the first extra unit.  They still killed 2.5 per metal against 0.35 for our Brutes; but switch to them
+  early in a tight economy and it is the economy that pays.
+
+- **Winning the fight is not the gain; what it lets you reach is** (2026-12-23, r1 / r2 / s1). With 1.5-2 x their army and almost no static defence in the way, every minute spent 1,300 from their buildings instead of 700
+  is a minute their eco keeps doubling. After a won fight the next target is their nearest building, not the place where the fight was. The strongest group sets the line; the weaker ones come up to it.
+- **Group up only for a fight** (user 2026-12-24).  Time near undefended eco is worth something only until their next unit is out; game wr2n gave away ~20 s that way.
+- **What an enemy army cannot reach is not a threat, it is a chance** (user 2026-12-24): slow units (Pounder 40) and towers are metal that cannot hurt us for a while.  Go round them and take the time as eco.
+- **An air force that is over the target should stay over it** (user 2026-12-24).  The dear part of a bombing run is getting there; the next drop costs one turn (~7 s), the next run another minute through the same AA.
+  The plan for the second target belongs to the first pass, and the fighters go in ahead: they trade with the enemy's fighters while those have no bombers to shoot.  *arena: 3 -> 164 buildings for the same 20 bombers.*
+- **Wrecks count twice** (user 2026-12-24): 3k metal left lying where the enemy can fetch it is a 6k swing.  A few rez bots before T2 pay for themselves with one won fight.
+- **A lead that is not used shrinks** (user 2026-12-24: "a 1000% av lead does not instantly win game smh").  Army is only worth what it does next: with several times their army, the target is no longer the safest building but
+  the one that ends the game soonest (labs, nanos, commander), and stragglers are shot on the way, not stopped for.  *measured*: ow1n and bw1 stood 5 minutes with 4 to 50 times the army.

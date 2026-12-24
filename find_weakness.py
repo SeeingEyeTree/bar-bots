@@ -646,6 +646,29 @@ def army_scattered(m):
                    "unit_controller: rally/regroup before advancing")
 
 
+STUCK_MIN = 3           # units_boxed_in: army units still at the lab that made them and not moving, in STUCK_ROWS tracker rows running
+STUCK_ROWS = 3
+
+
+def units_boxed_in(m):
+    """Army units that never got away from their lab (tracker stuck_units; user 2026-12-24, game chase1: the T2 lab stood across the opening
+    lab's door, 13 Gators + 4 scouts, 1.4k metal, inside to the end)."""
+    kind = next((k for k, rows in m.by_kind.items() if any("stuck_units" in r for r in rows)), None)
+    run, best = [], []
+    for r in m.by_kind.get(kind, []) if kind else []:
+        run = run + [r] if r.get("stuck_units", 0) >= STUCK_MIN else []
+        if len(run) > len(best):
+            best = run
+    if len(best) < STUCK_ROWS:
+        return None
+    w = max(best, key=lambda r: r["stuck_units"])
+    return finding("units_boxed_in", 45 + min(45, 3 * w["stuck_units"]),
+                   "Army units are stuck at the lab that made them",
+                   [f"{mmss(best[0]['frame'])}-{mmss(best[-1]['frame'])}: up to {w['stuck_units']:.0f} units at {mmss(w['frame'])} "
+                    f"(unit@lab: {w.get('stuck_top', '-')})"],
+                   "a building across a lab's exit: line_transition/t2_direct.lua Spot / CLEAR, slot_spine layout; [T2D] rows")
+
+
 AFK_FRAC = 0.30        # army_afk: value share of the sampled army units AFK (neither engaged nor approaching for 5 s) in an army row
 AFK_MIN_ROWS = 3
 
@@ -908,7 +931,7 @@ DETECTORS = [throw, early_threat_undefended, no_early_warning, late_scouting, no
              undefended_economy, slow_macro, unit_cap_pressure, army_scattered, bad_trades,
              piecemeal_engagement, aa_coverage_gap, strategic_exposure, commander_exposed,
              radar_warning_unused, bp_overbuilt, nc_bp_overbuilt, nc_no_t2, lab_underused, no_higher_tier_ground_labs, slow_builds,
-             build_mistakes, build_questionable, cons_idle, nanos_idle, eco_bp_payback, army_afk]
+             build_mistakes, build_questionable, cons_idle, nanos_idle, eco_bp_payback, army_afk, units_boxed_in]
 
 
 def compare(m):

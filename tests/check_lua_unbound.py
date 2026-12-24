@@ -7,6 +7,9 @@ away).  This lists, for each module, the names of the original file's functions 
     python tests/check_lua_unbound.py bar_framework/line_transition            # modules of line_transition
     python tests/check_lua_unbound.py <dir> --names NAME,NAME                  # extra names to look for
 
+A module (any depth, plus the bots' controllers) that calls its own `local function F` above the line that defines it is listed too: that
+call reads a nil global (con_lab.lua ReleaseHelpers crashed CORE_v5_NEEDS' macro at 7:15, 2026-12-23).
+
 The universe of names is every `local function` / `local NAME` of the directory's parent file (<dir>.lua) plus the names exported on X
 by the modules themselves.  Exit status 1 when anything is unbound.
 """
@@ -48,6 +51,19 @@ def declared(code, top=False):
     return own
 
 
+def early_calls(code):
+    """(name, line) of each `local function` called above its definition with no earlier binding of that name."""
+    out = []
+    for m in re.finditer(r"^[ \t]*local function (\w+)", code, re.M):
+        n, pre = m.group(1), code[:m.start()]
+        if re.search(r"\blocal [\w, ]*\b%s\b|\blocal function %s\b|\bfunction[^\n(]*\([^)\n]*\b%s\b|\bfor [\w, ]*\b%s\b" % (n, n, n, n), pre):
+            continue
+        u = re.search(r"(?<![\w.:])%s\s*\(" % n, pre)
+        if u:
+            out.append((n, pre[:u.start()].count("\n") + 1))
+    return out
+
+
 def main():
     ap = sys.argv[1:]
     if not ap:
@@ -75,6 +91,11 @@ def main():
             if re.search(r"(?<![\w.:])" + re.escape(n) + r"\b(?!\s*=[^=])", code):
                 print(f"{f}: uses '{n}' without binding it")
                 bad += 1
+    deep = glob.glob(os.path.join(d, "**", "*.lua"), recursive=True) + glob.glob("bots/fmp/candidates/**/*.lua", recursive=True)
+    for f in sorted(deep):
+        for n, line in early_calls(strip_lua(open(f, encoding="utf-8", errors="replace").read())):
+            print(f"{f}: calls '{n}' (about line {line}) above its local definition: a nil global")
+            bad += 1
     print(f"{len(files)} modules, {bad} unbound")
     return 1 if bad else 0
 

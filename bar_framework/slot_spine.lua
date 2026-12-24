@@ -86,6 +86,7 @@ M.CFG = {
     RECLAIM_DELAY   = 900,    -- frames a lab must have been unneeded before it may be reclaimed
     -- (2026-11-26, CORE_T1G_AIR, user: "As soon as an air lab is not needed it should be eaten.  Every second it is a lab you are 'losing' 30 m/s ...
     -- If you stall on m eat a lab ... you want the lag time between what you were doing and what you are doing now to be as low as possible")
+    CLEAR_ALL       = false,  -- (user 2026-12-23) with FAST_CLEAR: EVERY nano in reach eats the lab (line and band nanos too, not only the spine's), asked again each second until it is gone
     FAST_CLEAR      = false,  -- a lab being cleared is reclaimed by every spine nano in reach at once (nano_broker, ahead of the spine's guards), not only the con
     EAT_HOLD_S      = 60,     -- (RECLAIM_ON_STALL) no lab of a type eaten on a stall is planned again for this long, and none at all while metal stalls
     RECLAIM_ON_STALL = false, -- while metal stalls, SURPLUS labs (more of a type than the plan needs) are cleared too, past RECLAIM_DELAY
@@ -95,6 +96,14 @@ M.CFG = {
     -- a spine lab through conWanted, any other through lab_orders (env.RequestCon), the con adopted as it comes out; a con further than CP_LIFT_DIST
     -- from its site is flown (env.Lift); an air con is ordered only for a lab an air con can place (a T2 bot lab's lane job ordered one); a lab is
     -- planned when ANY con or lab of ours can serve it (HasConSource).  [CP] rows: the route and the wait.  false = as before.
+    -- CON_RESCUE = seconds (2026-12-23, game n25: a T2 vehicle lab job waited 220 s for a con; its corcvs had died on the way, the T1 vehicle labs were eaten, and an air con --
+    -- none can place a coravp -- was ordered for it 9 times): a slot job without a builder that long asks the best lab of ours, spine's or not, for a con that can place it
+    -- (CON_PLAN's route, for that job only), and orders air cons only for what an air con can place
+    CON_RESCUE    = false,
+    -- CON_ONLY = { WORK, PER, KEEP, WAIT_S, TTL_S } (2026-12-23, game n34: 12:30-17:10 the spine opened 50 blocks, 227-255 frames waited, its air cons were shot down and the
+    -- one T1 vehicle lab, asked for a con every 20 s, made 4 cons and 22 Gators / scouts / Trappers because other rules' orders went in front; 72k metal banked, 6 labs): while at least WORK frames wait and
+    -- fewer than min(KEEP, WORK waiting / PER) builders live, for WAIT_S, the spine's T1 ground labs make cons and nothing else.  The cons are AIR_BUILD's (closest frame first).
+    CON_ONLY      = false,
     CON_PLAN      = false,
     NEAR_CONS     = false, -- 2026-11-30: a block's nanos take the free con nearest the block (not any), flown in past CP_LIFT_DIST
     CP_LIFT_DIST  = 1500, -- CORE_NEEDS 2026-11-26: make before break -- while a planned lab is missing, no lab that builds the comp is surplus (PlanLabs)
@@ -189,6 +198,9 @@ M.GRID_DEFAULTS = {
     ANCHOR_R      = 480,    -- ... moving the lattice's origin at most this far
     MAX_FRAC      = 0.45,   -- no block further from home than this share of the home -> enemy distance
     SAFE_R        = 900,    -- no new block with a threat this close (env.Safe)
+    FIRST_THREAT_MIN = false,  -- (2026-12-22, game 20261222_152814: 4 Grunts in the base refused every first cell 4:30-6:31 -- no spine, so no army to clear them)
+                               -- until FIRST_THREAT_BLOCKS blocks are open, a threat group scored under this (metal) does not refuse a cell; false = any does
+    FIRST_THREAT_BLOCKS = 2,
     PULL_MEMORY_S = 60,     -- the fighting pulls the growth while it was seen this recently (env.PullPoint), else the enemy's build power
     -- PULL (2026-11-26, CORE_T1G_AIR, user: "have the spine grow around the base instead of towards the enemy"): "home" = the cells nearest the
     -- base (GridHome: env.Home, the eco footprint) come first, so the lattice grows outward round it (with a wide SIDE / low SIDE_COST it
@@ -234,6 +246,7 @@ M.GRID_DEFAULTS = {
     --   AHEAD (game vs DRAGON_ECO 2026-11-24: the lab plan asked 12-24 labs, 6-9 stood 10:40-14:40 -- the labs come ~2 min behind an income that
     --   doubles every 2-3 min): from FROM, labs and nanos are planned for AHEAD x the spend (nil = 1).
     SHORT_GROW    = false,
+    FRONT         = false,    -- { DEPTH = 2, WAIT_S = 30 }: the first DEPTH rows along the whole front of the bands before any row further out (GridPickCell)
     LEAP          = false,
     LEAP_DIST     = 4000,
     LEAP_CELLS    = 2,
@@ -280,6 +293,12 @@ M.GRID_DEFAULTS = {
     -- the only lab the spine places -- every other type waits, the labs lab_orders requires included.  A [SLOT] row says what the next first lab
     -- waits for (nanos, a site, a con).  false = off.
     FIRST_LABS       = false,
+    -- LOST_FRAMES (2026-12-23, user: "since the bot completely lost map control the spine never got up and it could not spend"; questions.md #168:
+    -- one con rebuilt the forced first lab on the same front slot from 6:20 to 15:00 and no other lab was allowed):
+    -- { GIVE_UP_S = 90, LOST = 2, REST_S = 90, UNSAFE_S = 180 }.  FIRST_LABS stops forcing GIVE_UP_S after its lab job started, or once LOST lab
+    -- frames died; a slot that lost LOST frames in one job drops the job and rests REST_S; for UNSAFE_S after a lost frame, slots under
+    -- threat are taken last.  false = off.
+    LOST_FRAMES      = false,
     BLOCK_LAB        = false,
     SWAP_NEAR_CON    = false,  -- (2026-12-15) a lab / clear job's far builder (> SWAP_FAR) is swapped for a free spine con SWAP_GAIN closer
     SWAP_FAR         = 500,
@@ -298,10 +317,15 @@ M.GRID_DEFAULTS = {
     --   * ownership (spine_own.lua): every spine nano counts for one lab (or one upgrade spot); a lab short of its target is FED (FEED_S);
     --   * the T1 air plant is a T1-slot lab (spine_grid RECT: 144 x 96 fits a block).
     UPGRADE          = true,
+    -- UPG_EAT_KEEP (2026-12-22, game 20261222_185046: the T2 air lab's spot ate the spine's only air lab at 7:13, with 3 wanted and a raid on; the T2
+    -- lab was not up by 11:00 and we had 0-5 fighters): { N, WAIT_S }: a T2 spot waits up to WAIT_S rather than eat a T1 lab of a type of which fewer
+    -- than N (or than the plan wants) would be left standing.  false = off
+    UPG_EAT_KEEP     = false,
     T2_NANOS         = 20,     -- nanos a T2 lab owns (user: 20 builds a Tiger in under 4 s)
     T3_NANOS         = 89,     -- nanos a gantry owns (user: 89 for Demons / Catapults)
     T1_NANOS         = 4,      -- nanos a T1 lab owns (its corners)
     UPG_CON_WAIT_S   = 45,     -- PREP waits at most this long for the pair's lab to make the con (then the pool's / an air con places it)
+    UPG_CON_NEAR     = 3000,   -- (2026-12-21) a job whose own labs make no con for it orders one from the nearest spine lab that does, within this (false = the pool)
     UPG_MAX          = 2,      -- upgrade jobs at once
     UPG_MAX_FLOAT    = 6,      -- ... while metal floats (GRID float: the bank is more than the spine can spend)
     FEED_S           = 20,     -- a lab short of its owned target gets more nanos at most this often
@@ -310,6 +334,9 @@ M.GRID_DEFAULTS = {
     LAB_NANOS_MAX    = 200,
     FEED_CAP_LEFT    = 450,
     UNIT_S_FLOAT_S   = 30,     -- UNIT_S targets only while the bank holds this many seconds of income (else the tier's base)
+    -- T2_EARLY = n (2026-12-23, games n67 / n68: 3 T2 vehicle labs at 14:13 with 12-15 wanted and 50k banked; a T2 job waited 57-223 s for its 8-12 ring
+    -- nanos, the lab itself took 23-33 s): while metal floats a T2 job eats and places once n of its nanos stand.  nil = all of its prep
+    T2_EARLY         = nil,
     T3_EARLY         = 0.5,    -- a gantry job eats and places once this share of its nanos stand (nil = all of its prep)    -- the feed past the tier's base stops while fewer unit slots than this are left (WG.GlobalLedger cap)
     -- BP FIRST in T1 growth too (2026-12-21, the float study knowledge/learning/studies/2026-12-21_spine_float.md: from 11:00 a plant went into
     -- every new block at once, built by one con with no nanos in reach, 80-100 s each, 29 lab jobs at 14:00, the bank at its storage cap):
@@ -737,6 +764,56 @@ end
 -- A pending job waits for a con type none of the spine's cons is, and this lab makes one (2026-11-25, CORE_v5_MAMMOTH: the T2 bot lab needs a
 -- con BOT, the spine's cons are vehicles, and its bot lab's queue stayed full of rez bots, so the "spine" top-up never asked; the lab job sat with
 -- 0 builders for minutes).  lab_rules' spine-con-first puts that con ahead of the queue.
+local starv = { nextF = 0 }
+local function Starving()
+    local K = S and Cfg().CON_ONLY
+    if not K then return nil end
+    if S.frame >= starv.nextF then
+        starv.nextF = S.frame + 30
+        local work, alive = 0, 0
+        for _, ses in ipairs(S.sessions) do
+            if not ses.done and (ses.kind == "block" or ses.kind == "lab") then
+                for _, it in ipairs(ses.state.queue) do
+                    if it.status ~= "built" and it.status ~= "skipped" and it.act ~= "reclaim" and not IsHeld(it) then work = work + 1 end
+                end
+            end
+        end
+        for uid, st in pairs(S.cons) do if Alive(uid) and st ~= "res" and st ~= "resbusy" then alive = alive + 1 end end
+        local goal = math.min(K.KEEP or 6, math.floor(work / (K.PER or 8)))
+        starv.alive, starv.goal = alive, goal
+        if work >= (K.WORK or 16) and alive < goal then starv.f = starv.f or S.frame else starv.f = nil end
+        if starv.f and S.frame - starv.f >= (K.WAIT_S or 20) * 30 then
+            if not starv.on then
+                starv.on = "starved" .. S.frame
+                Log("CON_ONLY: %d frames wait, %d builders (%d wanted): the T1 ground labs make cons only", work, alive, goal)
+            end
+        elseif starv.on then
+            Log("CON_ONLY over: %d frames wait, %d builders", work, alive)
+            starv.on = nil
+        end
+    end
+    return starv.on
+end
+local function StarvedCon(labDefID)
+    local nano, best = UnitDefNames.cornanotc, nil
+    for _, od in ipairs(BT.ConsMadeBy(UnitDefs[labDefID]) or {}) do
+        if not od.canFly and nano and BT.CanBuild(od.id, nano.id) and (not best or (od.metalCost or 0) < (best.metalCost or 0)) then best = od end
+    end
+    return best
+end
+-- the key of the starving period (nil: not starving, or this lab makes no ground con that places nanos)
+function M.StarvedLab(labID, labDefID)
+    local k = Starving()
+    return k and S.labs[labID] and StarvedCon(labDefID) and k or nil
+end
+function M.StarvedOrder(labID, labDefID)
+    if not Starving() then return nil end
+    local od = StarvedCon(labDefID)
+    if not od then return nil end
+    S.starvLab = S.starvLab or {}
+    S.starvLab[labID] = S.frame
+    return od.id
+end
 function M.MissingConWanted(labID, labDefID)
     if S and S.upgCon and UPG.ConWanted(labID) then return true end      -- (UPGRADE: this lab makes the con for its upgrade job)
     if S and UPG.AirConWanted and UPG.AirConWanted(labID, labDefID) then return true end   -- (AIR_BUILD: the spine's own air cons)
@@ -800,7 +877,11 @@ function M.PoolCount()
             end
         end
     end
-    return { total = total, idle = idle }
+    local waiting = 0                -- lab jobs with no builder yet (macro_runtime BandsBorrow: an idle con is theirs first)
+    for _, ses in ipairs(S and S.sessions or {}) do
+        if ses.kind ~= "block" and not ses.done and #(ses.state and ses.state.builders or {}) == 0 then waiting = waiting + 1 end
+    end
+    return { total = total, idle = idle, waiting = waiting }
 end
 
 -- (the older entry points: the DRAGON_ECO macro and the tests call these; a borrow here may also take a builder off a block job)
@@ -937,6 +1018,7 @@ local function ServiceBuilders(ses)
     for defID in pairs(defs) do
         if BuilderCan(st, defID) then
             S.conWanted[defID] = nil
+            ses.noConF = nil
         else
             local air = AirOnly((UnitDefs[defID] or {}).name)
             local sx, sz = ses.slot and ses.slot.wx, ses.slot and ses.slot.wz
@@ -952,14 +1034,17 @@ local function ServiceBuilders(ses)
                         or (ses.kind ~= "block" and not air and (Cfg().LAB_TAKES_BLOCK_CON or (S.firstLabsForcing and ses.slot and not ses.slot.off)) and TakeBlockCon(defID)) or nil   -- (FIRST_LABS: the one con leaves the block's next nano for a first lab)
             if uid then
                 env.BP_PLACER.AddBuilder(st, uid)
-                if Cfg().CON_PLAN then CPServed(ses, uid, sx, sz, defID) end
+                if Cfg().CON_PLAN or ses.cpF then CPServed(ses, uid, sx, sz, defID) end
+                ses.noConF = nil
             else
                 S.conWanted[defID] = true
-                if Cfg().CON_PLAN then CPRoute(ses, defID, sx, sz) end
+                local CR = Cfg().CON_RESCUE
+                ses.noConF = ses.noConF or S.frame
+                if Cfg().CON_PLAN or (CR and ses.slot and S.frame - ses.noConF >= CR * 30) then CPRoute(ses, defID, sx, sz) end
                 -- an air lab waits for a T1 air con: the line's air lab makes one (once per CON_ORDER_TTL); GRID's T2 / T3 lab jobs order one too
                 -- (any con may place them: whichever comes first)
                 -- (CON_PLAN: only when an air con CAN place it -- a T2 bot lab's lane job ordered air cons none of which could)
-                local airCan = not Cfg().CON_PLAN or #BT.Placers(defID).air > 0
+                local airCan = not (Cfg().CON_PLAN or CR) or #BT.Placers(defID).air > 0
                 if (air or anyCon) and airCan and env.QueueAirCon and S.frame - (S.airConAskF or -1e9) >= Cfg().CON_ORDER_TTL / 2 then
                     S.airConAskF = S.frame
                     env.QueueAirCon()
@@ -1165,7 +1250,7 @@ local function GridCellOK(i, j, maxFrac, L)
     if S.fixedSet and L == S.lat0 then
         local grown = S.fixedGrow and i > S.fixedMaxI and i <= S.fixedMaxI + S.fixedGrow and (j == 0 or j == 1)
         if not S.fixedSet[key] and not grown then return nil, "range" end           -- (FIXED LATTICE: the listed cells, then its grow rows)
-    elseif i < 0 or j < -side or j > G.COLS - 1 + side then return nil, "range" end
+    elseif i < 0 or ((j < -side or j > G.COLS - 1 + side) and not (S.frontSpan and L == S.lat0 and j >= S.frontSpan[1] and j <= S.frontSpan[2])) then return nil, "range" end
     if L.maxRow and i > L.maxRow then return nil, "ring" end          -- (OFFSHOOTS ROWS: an edge strip one block deep)
     if L.cells[key] then return nil, "taken" end
     if L.badCells[key] and S.frame < L.badCells[key] then return nil, "rests" end
@@ -1182,7 +1267,8 @@ local function GridCellOK(i, j, maxFrac, L)
         local hx, hz = GridHome()
         if fx and hx and math.sqrt(Dist2(x, z, hx, hz)) > (maxFrac or G.MAX_FRAC) * math.sqrt(Dist2(fx, fz, hx, hz)) then return nil, "too far" end
     end
-    if env.Safe and not env.Safe(x, z, L.safeR or G.SAFE_R) then return nil, "threat" end
+    local minScore = L == S.lat0 and G.FIRST_THREAT_MIN and #S.blocks < (G.FIRST_THREAT_BLOCKS or 2) and G.FIRST_THREAT_MIN or nil
+    if env.Safe and not env.Safe(x, z, L.safeR or G.SAFE_R, minScore) then return nil, "threat" end
     if Spring.TestBuildOrder then
         local vp, nd = UnitDefNames[Cfg().FIRST_VP_NAME or "corvp"], UnitDefNames.cornanotc
         -- (FIXED LATTICE: a lab / nano of ours already standing on its spot is not a blocker -- the fields' lab #1 is block 1's lab)
@@ -1294,6 +1380,54 @@ local function GridPickCell(L)
             end
         end
     end
+    -- FRONT (user 2026-12-23: "have the spine grow in front of the bands insted of towards the enemy.  It only grows towards the enemy once it is two deep in
+    -- front of the bands"): the first DEPTH rows along the whole width of the bands (env.BandFront), the middle columns first; a row further out only once no
+    -- cell of those is left -- one that cannot be built on (ground, eco, map edge, doors) does not count, one held by a threat holds the others WAIT_S at most
+    local F = main and G.FRONT
+    if F and S.env.BandFront then
+        if not S.frontSpan then
+            local ax, az, bx, bz = S.env.BandFront()
+            if ax then
+                local _, v0 = SG.ToLocal(L.grid, ax, az)
+                local _, v1 = SG.ToLocal(L.grid, bx, bz)
+                if v0 > v1 then v0, v1 = v1, v0 end
+                local lo, hi
+                for j = -30, 30 do
+                    local _, v = SG.BlockUV(L.grid, 0, j)
+                    if v >= v0 and v <= v1 then lo, hi = lo or j, j end
+                end
+                if lo then
+                    S.frontSpan = { math.min(lo, 0), math.max(hi, G.COLS - 1) }
+                    Log("grid: front of the bands: columns %d to %d, %d deep, before any row further out", S.frontSpan[1], S.frontSpan[2], F.DEPTH or 2)
+                end
+            end
+        end
+        local span, depth = S.frontSpan, F.DEPTH or 2
+        if span then
+            local _, vm = SG.BlockUV(L.grid, 0, 0)
+            local soft, keep = 0, {}
+            for _, c in ipairs(cand) do
+                if c.i < depth and c.j >= span[1] and c.j <= span[2] then
+                    local _, v = SG.BlockUV(L.grid, 0, c.j)
+                    c.tier, c.score, c.front = -2, math.abs(v - vm), true
+                end
+            end
+            L.frontHard = L.frontHard or {}
+            for i = 0, depth - 1 do
+                for j = span[1], span[2] do
+                    local k = i .. ":" .. j
+                    if not L.cells[k] and not L.frontHard[k] then soft = soft + 1 end
+                end
+            end
+            if soft > 0 then
+                S.frontWaitF = S.frontWaitF or S.frame
+                if S.frame - S.frontWaitF < (F.WAIT_S or 30) * 30 or not S.frontBlocked then
+                    for _, c in ipairs(cand) do if c.front then keep[#keep + 1] = c end end
+                    if #keep > 0 then cand = keep end
+                end
+            end
+        end
+    end
     table.sort(cand, function(a, b)
         if a.tier ~= b.tier then return a.tier < b.tier end
         if a.score ~= b.score then return a.score < b.score end
@@ -1305,8 +1439,12 @@ local function GridPickCell(L)
         local x, z = GridCellOK(c.i, c.j, c.leap and G.LEAP_MAX_FRAC or nil, L)
         if x and c.leap and S.env.Safe and not S.env.Safe(x, z, G.LEAP_SAFE_R) then x, z = nil, "leap: threat" end
         if x then
-            c.x, c.z, c.why = x, z, why
+            c.x, c.z, c.why = x, z, c.front and "front" or why
+            S.frontWaitF, S.frontBlocked = nil, nil
             return c
+        end
+        if c.front then                                         -- (FRONT: refused for good, or held for now)
+            if z == "threat" or z == "rests" then S.frontBlocked = true else L.frontHard[c.i .. ":" .. c.j] = true end
         end
         fails[#fails + 1] = string.format("%d:%d %s", c.i, c.j, tostring(z))
         if main and c.tier <= 1 and z ~= "rests" and z ~= "range" then Log("grid: cell %d:%d (completes row %d) refused: %s", c.i, c.j, c.i, tostring(z)) end
@@ -1404,7 +1542,7 @@ local function GridSetup()
     ox, oz = math.floor(ox / 16 + 0.5) * 16, math.floor(oz / 16 + 0.5) * 16
     local dx, dz = host.dx, host.dz
     local fx, fz
-    if env.Foe then fx, fz = env.Foe() end
+    if env.Foe and not G.FRONT then fx, fz = env.Foe() end          -- (FRONT: the rows lie along the front of the bands, whatever side the enemy is on)
     if fx then
         local ex, ez = fx - ox, fz - oz
         local sdx, sdz
@@ -1845,6 +1983,7 @@ local function ThrottleNanos()
             end
         end
     end
+    if WG and WG.MetalBot and WG.MetalBot.nanoHold then buildNeed = math.min(buildNeed, math.max(allowed, (K.LAB_MIN_NANOS or 0) > 0 and K.LAB_MIN_NANOS or 0)) end   -- (NANO_BRAKE)
     S.nanoBuildNeed = buildNeed
     if allowed >= buildNeed then return end
     local k = math.min(K.NANO_BATCH, buildNeed - allowed, K.NANO_INFLIGHT - inflight)
@@ -1992,6 +2131,12 @@ local function GridFreeSlot(name)
                 end
             end
             if not keepFree then list[#list + 1] = { s = s, d = Dist2(s.wx, s.wz, px, pz) } end
+        end
+    end
+    local LFR = GCfg() and GCfg().LOST_FRAMES
+    if LFR and S.lostFrameF and S.frame - S.lostFrameF < (LFR.UNSAFE_S or 180) * 30 and S.env.Safe then     -- LOST_FRAMES: slots under threat last
+        for _, e in ipairs(list) do
+            if not S.env.Safe(e.s.wx, e.s.wz, GCfg().SAFE_R) then e.d = e.d + 1e15 end
         end
     end
     if S.firstLabsForcing and tier == "t1" then FIRST.PreferSlots(S, list, NanoReach(), Alive) end   -- FIRST_LABS: the slot with the most nanos in reach
@@ -2702,6 +2847,24 @@ do
         end
         return nil
     end
+    -- (2026-12-21, eco_sim mass200: a gap job with no lab of its own -- "con from the pool" -- sat ready 142 s while every ground con was busy;
+    -- the T2 vehicle lab needs a T1 vehicle con, air cons cannot place it) the nearest standing spine lab that makes a con for it, not one an
+    -- upgrade job is eating, within CON_R
+    local function ConNear(x, z, name, CON_R)
+        local td = UnitDefNames[name]
+        if not td then return nil end
+        local best, bd, bdef
+        for _, n in ipairs(S.slots) do
+            if n.uid and n.state == "lab" and not n.upgOf and Alive(n.uid) and not (S.upgCon and S.upgCon[n.uid]) then
+                local ld = UnitDefs[Spring.GetUnitDefID(n.uid) or -1]
+                local d2 = Dist2(n.wx, n.wz, x, z)
+                if ld and d2 <= CON_R * CON_R and (not bd or d2 < bd) then
+                    for _, od in ipairs(BT.ConsMadeBy(ld)) do if BT.CanBuild(od.id, td.id) then best, bd, bdef = n.uid, d2, od.id; break end end
+                end
+            end
+        end
+        return best, bdef
+    end
     local function NearT2(x, z)
         for _, s in ipairs(S.slots) do
             if (s.gap or s.kind == "t3") and (s.state == "lab" or s.state == "build") and Dist2(s.wx, s.wz, x, z) <= 520 * 520 then return true end
@@ -2900,6 +3063,8 @@ do
         S.upgFuture = nil
         u.queued = need - math.max(0, left)
         local conLab, conDef = ConFor(eat, name)
+        local Gc = GCfg()
+        if not conLab and Gc.UPG_CON_NEAR then conLab, conDef = ConNear(s.wx, s.wz, name, Gc.UPG_CON_NEAR) end
         if conLab then
             u.conLab, u.conDef = conLab, conDef
             S.upgCon = S.upgCon or {}
@@ -3310,6 +3475,7 @@ do
         local G = GCfg()
         local AB = G and G.AIR_BUILD
         if not (AB and AB.CONS_MAX) then return false end
+        if WG and WG.MetalBot and WG.MetalBot.airDeny then return false end         -- (air_deny.lua: fighters first)
         local goal, have = UPG.AirConGoal()
         if have >= goal then return false end
         local cd = UnitDefNames[AB.CON or "corca"]
@@ -3336,6 +3502,25 @@ do
         S.upgCpu[key] = (S.upgCpu[key] or 0) + (clock() - t0)
         return a, b, c
     end
+    -- UPG_EAT_KEEP: does this spot wait with eating
+    function UPG.KeepLabs(s, u, G)
+        local kp = G.UPG_EAT_KEEP
+        if not kp or u.tier == "t3" or S.frame - (u.prepF or S.frame) >= (kp.WAIT_S or 90) * 30 then return false end
+        local stand, eat = {}, {}
+        for _, q in ipairs(S.slots) do if q.state == "lab" and q.labName then stand[q.labName] = (stand[q.labName] or 0) + 1 end end
+        for _, e in ipairs(u.eat) do if e.state == "lab" and e.labName then eat[e.labName] = (eat[e.labName] or 0) + 1 end end
+        for name, n in pairs(eat) do
+            local want = math.min(kp.N or 3, S.need and S.need[name] or 0)
+            if (stand[name] or 0) - n < want then
+                if not u.keepLog then
+                    u.keepLog = true
+                    ULog("slot %d: ready to eat %d %s, waits: %d stand, %d wanted", s.id, n, name, stand[name] or 0, S.need[name] or 0)
+                end
+                return true
+            end
+        end
+        return false
+    end
     function UPG.Step()
         local G = GCfg()
         if not (G and G.UPGRADE) then return end
@@ -3349,9 +3534,10 @@ do
                 -- (T3: the gantry goes up once T3_EARLY of its nanos stand -- user 2026-12-21: "For t3 you might want to add the lab after 50% of the
                 -- nanos are up just to get units building a tiny bit earlier"; the rest keep going up while it is built)
                 if not done and u.tier == "t3" and G.T3_EARLY and UPG.Owned("spot" .. s.id) >= G.T3_EARLY * UPG.Target("t3") then done = true end
+                if not done and u.tier ~= "t3" and G.T2_EARLY and S.gridFloat and UPG.Owned("spot" .. s.id) >= G.T2_EARLY then done = true end
                 if done and not u.prepF then u.prepF = S.frame end
                 local conOK = not u.conLab or (u.con and Alive(u.con)) or not Alive(u.conLab) or S.frame - u.t0 >= (G.UPG_CON_WAIT_S or 45) * 30
-                if done and conOK then
+                if done and conOK and not UPG.KeepLabs(s, u, G) then
                     if u.conLab and S.upgCon then S.upgCon[u.conLab] = nil end
                     u.stage, u.eatF = "eat", S.frame
                     local n = 0
@@ -3815,6 +4001,7 @@ end
 local function LabOrder(K, need, plan, tab, have, building)
     -- the lab the spine must place first, whatever the comp says (FIRST_LABS / FIRST_VP: bar_framework/spine_first_labs.lua)
     local FL = GCfg() and GCfg().FIRST_LABS
+    FIRST.GiveUp(S, GCfg() and GCfg().LOST_FRAMES, FL, Log)
     local forcedName, forcedNeed, firstList = FIRST.Forced(S, K, FL, have, building, Alive, Log)
     local forcedVp = forcedName ~= nil
     if forcedVp then
@@ -4950,8 +5137,19 @@ function M.Update(frame, res)
         if ses.kind == "clear" and not ses.done then
             local target = (ses.slot and ses.slot.uid) or ses.adoptedUid
             -- FAST_CLEAR: the nanos ate it -- the session is done without waiting for a builder to run its reclaim item
-            if Cfg().FAST_CLEAR and target and not Alive(target) then ses.done = true end
+            if Cfg().FAST_CLEAR and target and not Alive(target) then
+                ses.done = true
+                if ses.eatStart then Log("eat: %d gone after %d s", target, math.floor((frame - ses.eatStart) / 30)) end
+            end
             if target and Alive(target) then
+                if Cfg().CLEAR_ALL and S.env.NANO and S.env.NANO.EatAll and frame - (ses.eatF or -1e9) >= 30 then
+                    ses.eatF = frame
+                    local n, near = S.env.NANO.EatAll(target)
+                    if not ses.eatLog then
+                        ses.eatLog, ses.eatStart = true, frame
+                        Log("eat: %s %d, %d of %d nanos in reach on it", (UnitDefs[Spring.GetUnitDefID(target) or -1] or {}).name or "?", target, n, near)
+                    end
+                end
                 for _, b in ipairs(ses.state.builders) do
                     if Alive(b) and frame - (ses.reclaimF or -1e9) >= 90 then
                         local cmds = Spring.GetUnitCommands(b, 1)
@@ -4960,6 +5158,22 @@ function M.Update(frame, res)
                     end
                 end
                 if frame - (ses.reclaimF or -1e9) >= 90 then ses.reclaimF = frame end
+            end
+        end
+    end
+    -- LOST_FRAMES: a lab job whose frames keep dying is dropped, its slot rests
+    local LFR = GCfg() and GCfg().LOST_FRAMES
+    if LFR then
+        for _, ses in ipairs(S.sessions) do
+            local sl = ses.slot
+            if ses.kind == "lab" and not ses.done and sl and sl.state == "build" and not sl.uid and (ses.lostFrames or 0) >= (LFR.LOST or 2) then
+                ReleaseBuilders(ses)
+                ses.done = true
+                Log("slot %d: %s lost %d frames; the slot rests %ds", sl.id, tostring(sl.labName), ses.lostFrames, LFR.REST_S or 90)
+                sl.state, sl.labName, sl.ses, sl.wide = "free", nil, nil, nil
+                sl.badUntil = frame + (LFR.REST_S or 90) * 30
+                local p = Partner(sl)
+                if p and p.owner == sl then p.state, p.owner = "free", nil end
             end
         end
     end
@@ -5233,6 +5447,16 @@ function M.OnUnitFromFactory(uid, defID, factID)
         Spring.GiveOrderToUnit(uid, CMD_STOP, {}, {})
         return
     end
+    if d and d.isBuilder and not d.isFactory and (d.speed or 0) > 0 and not d.canFly and S.starvLab and S.starvLab[factID]
+       and S.frame - S.starvLab[factID] < 2700 and (#(d.buildOptions or {}) > 0) then                 -- (CON_ONLY: with AIR_BUILD's cons, the closest open frame first)
+        S.airCons = S.airCons or {}
+        S.airCons[uid] = true
+        S.cons[uid] = true
+        S.conPending[defID] = nil
+        Spring.GiveOrderToUnit(uid, CMD_STOP, {}, {})
+        if S.env.DeferStop then S.env.DeferStop(uid) end
+        return
+    end
     if d and d.isBuilder and not d.isFactory and (d.speed or 0) > 0 and not d.canFly
        and not (#(d.buildOptions or {}) == 0 and not d.canResurrect) then        -- (a spy bot builds nothing: not a con)
         if Cfg().BLOCK_CONS then
@@ -5337,6 +5561,8 @@ end
 function M.AdoptCon(uid)
     if not S or not uid or not Alive(uid) then return false end
     S.cons[uid] = true
+    local d = UnitDefs[Spring.GetUnitDefID(uid)]
+    if d and d.canFly then S.airCons = S.airCons or {}; S.airCons[uid] = true end     -- (SPINE_FROM_LINE.air: one of AIR_BUILD's own air cons)
     Spring.GiveOrderToUnit(uid, CMD_STOP, {}, {})
     return true
 end
@@ -5379,7 +5605,13 @@ function M.OnUnitDestroyed(uid, attackerID)
         S.rebuild[#S.rebuild + 1] = { item = N.item, block = S.blocks[N.block], since = S.frame, ses = N.ses }
     end
     for _, ses in ipairs(S.sessions) do
-        if not ses.done then S.env.BP_PLACER.OnUnitDestroyed(ses.state, uid) end
+        if not ses.done then
+            local it = ses.kind == "lab" and ses.state.itemByFrame and ses.state.itemByFrame[uid]     -- LOST_FRAMES: a lab frame died unfinished
+            if it and it.status ~= "built" and it.act ~= "reclaim" and it.cls ~= "nano" then
+                ses.lostFrames, S.lostFrames, S.lostFrameF = (ses.lostFrames or 0) + 1, (S.lostFrames or 0) + 1, S.frame
+            end
+            S.env.BP_PLACER.OnUnitDestroyed(ses.state, uid)
+        end
     end
     local L = S.labs[uid]
     if L and L.slot then

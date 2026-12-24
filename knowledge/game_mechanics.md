@@ -198,7 +198,7 @@ Needs a standing **baseline** at all times (getting caught with zero AA against 
 ### 7.4 Combat model notes
 
 - No damage types or armor classes exist in this game — combat is fundamentally HP vs. DPS, range, and speed.
-- **Flanking damage** is real: a unit hit from multiple directions in quick succession takes multiplied damage (roughly up to ~2×, exact values unconfirmed). Not a current priority to model explicitly, but worth knowing it exists.
+- **Flanking damage** (checked 2026-12-22, modrules `flankingBonus.defaultMode = 1`): a unit remembers the direction it is being hit from; a hit from there does 0.9x, from the side 1.4x, from the opposite side up to 1.9x. Each hit turns that direction toward the attacker, more the longer it was not hit. `Spring.GetUnitFlanking(uid)` reads it. Study: `learning/studies/2026-12-22_rascal_micro.md`.
 - Terrain does not affect combat on this map (see §6).
 
 ---

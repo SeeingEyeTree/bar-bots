@@ -23,6 +23,7 @@
 local M = {}
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
 local LOG = VFS.Include("LuaUI/Widgets/bar_framework/log.lua")
+local BPR = VFS.Include("LuaUI/Widgets/bar_framework/build_priority.lua")
 
 M.DEFAULTS = {
     START_IDLE = 10, START_FREE_FRAC = 0.15, START_INCOME = nil, START_BANK = 10000, IDLE_R = 400,
@@ -32,6 +33,23 @@ M.DEFAULTS = {
     E_MARGIN = 0.12, MAX_FUS = 4, CLEAR_PER = 3, E_PER_BT = 0.55,   -- E_MARGIN 0.05 -> 0.12 (user 2026-12-21: "the t2 area should lean a tiny bit more into fusions")
     STORE_S = 6, STORE_UNIT = "coruwadves", PRIO = 78, EVERY = 30, LOG_EVERY = 1800,
     NANO_JOB_S = 150,
+    -- E_DRY = { FRAC, K, FUS } (2026-12-23, 17 games: energy under 15% of storage in 20-80% of our rows from 10:00 on, ~5% of most other bots', often with metal piling up): with an
+    -- empty bank the builders are throttled and the pull falls to the income, so the fusion rule sees no gap.  Under FRAC of storage for half of the last ~minute the demand counts
+    -- (1 + K) times, and an area may hold FUS fusions
+    E_DRY = false,
+    -- FULL = { FRAC, PER, HIGH } (2026-12-23, games n36 / n42 / n44: the bands full at 12:00-13:30, T1 mexes flat for eight minutes, 0-3 areas done by 19:30, income 700 -> 950 while theirs
+    -- went 450 -> 2000): under FRAC of the band cells free the T2 pass is the only growth left: at least one area per PER m/s, its nanos at HIGH builder priority (HIGH)
+    FULL = false,
+    -- REORDER = { E, M_S, HOLD_S } (2026-12-23, game n54: energy at 99% of storage and 115-150 metal banked from 13:00 to 15:30 while the three areas built the fusions planned at 11:42 under
+    -- an energy stall: 18k metal of fusions, 4 mohos): the bank over E of storage and under M_S seconds of metal income for HOLD_S -> an area's fusions not yet begun go behind its mohos (and
+    -- the T1 under them stays); energy short again (E_DRY's FRAC) for as long -> back in front
+    REORDER = false,
+    -- GROW = { K, MEX, MOHO } (2026-12-23, mirrors n79 / n80: five or six areas in a row with no fusion and ~20 mohos each while energy covered the pull 1.2-1.4 times; a minute later it
+    -- covered 0.75 of it, the energy bank empty from 16:00 to 19:00 and 40-140k metal unspent): the metal the mohos planned and under way will bring (MOHO m/s each, MEX under it gone) has
+    -- to be spent too: the demand counts K x that metal x the energy we pull per metal
+    GROW = false,
+    GROUND = false,  -- { CON, MAX, INC }: T2 vehicle cons while air_deny holds new air cons (ProduceCons)
+    FLOOR = false,   -- { FROM, PER }: from FROM m/s at least one area per PER m/s of income, whatever the army leaves (VECH, 2026-12-23)
 }
 
 -- the 2 x 2 fusion blocks of a 5 x 5 area: { rows, column offsets }
@@ -110,6 +128,7 @@ function M.Install(X)
         local NANO = T and T.BP and T.BP.NANO
         for id in pairs(S.own[key] or {}) do
             S.owner[id] = nil
+            if S.high and S.high[id] then S.high[id] = nil; if Alive(id) then BPR.SetLow(id) end end
             if NANO and NANO.Release then NANO.Release(id) end
         end
         S.own[key] = nil
@@ -159,7 +178,13 @@ function M.Install(X)
                 ch.inside = ch.inside or {}
                 local inside = math.abs(bx - cx) <= half and math.abs(bz - cz) <= half
                 if inside then ch.inside[uid] = ch.inside[uid] or T.frame else ch.inside[uid] = nil end
-                if inside and T.frame - ch.inside[uid] >= (S.C.EAT_S or 20) * 30 then      -- (inside for EAT_S: stuck, not walking through)
+                if inside and T.CB and T.CB.reserved and T.CB.reserved[uid] then             -- (the silo's con: it walks out, it is not eaten)
+                    local mb = T.WG and T.WG.MetalBot
+                    if T.frame - ch.inside[uid] >= 150 and mb and mb.homeX and #(Spring.GetUnitCommands(uid, 1) or {}) == 0 then
+                        ch.inside[uid] = T.frame
+                        Spring.GiveOrderToUnit(uid, CMD.MOVE, { mb.homeX, 0, mb.homeZ }, {})
+                    end
+                elseif inside and T.frame - ch.inside[uid] >= (S.C.EAT_S or 20) * 30 then      -- (inside for EAT_S: stuck, not walking through)
                     ch.clear = ch.clear or {}
                     local seen = false
                     for _, v in ipairs(ch.clear) do if v == uid then seen = true end end
@@ -172,9 +197,14 @@ function M.Install(X)
             end
         end
         local targets = {}
+        local late = {}                                         -- (REORDER: what stands under a fusion put off stays)
+        if ch.fusLate and ch.st then
+            for _, it in ipairs(ch.st.queue) do if it.n == S.fusName and not it.built and not it.released and it ~= ch.st.currentTask then late[#late + 1] = it end end
+        end
         for _, uid in ipairs(ch.clear or {}) do
             if Alive(uid) then
                 local x, _, z = Spring.GetUnitPosition(uid)
+                for i = 1, x and #late or 0 do if math.abs(late[i].wx - x) < 64 and math.abs(late[i].wz - z) < 64 then x = nil; break end end
                 if x then targets[#targets + 1] = { id = uid, x = x, z = z, n = 0 } end
             end
         end
@@ -197,6 +227,15 @@ function M.Install(X)
         local mine = S.own[ch.key]
         for id in pairs(mine) do if not Alive(id) then mine[id] = nil; S.owner[id] = nil end end
         local n = Owned(S, ch)
+        -- (also while an economy play runs, strat_bp.lua T.ecoUntil: its metal goes to the areas before the army labs)
+        local play = (T.ecoUntil or 0) > (T.frame or 0)
+        if S.full and S.C.FULL.HIGH or play then
+            S.high = S.high or {}
+            for id in pairs(mine) do if not S.high[id] then S.high[id] = true; BPR.SetHigh(id) end end
+        elseif S.playHigh and S.high then
+            for id in pairs(mine) do if S.high[id] then S.high[id] = nil; BPR.SetLow(id) end end
+        end
+        if play then S.playHigh = true end
         if n >= S.C.NANOS then return n end
         local free = {}
         for _, id in ipairs(T.BP.NanosInRange(ch.wx, ch.wz) or {}) do
@@ -255,13 +294,23 @@ function M.Install(X)
         local draw = S.C.NANOS * 200 * S.C.E_PER_BT
         local se = eInc + S.pendingE + ownE
         local de = ePull + draw
+        local maxF = S.C.MAX_FUS
+        if S.C.E_DRY and (S.eDry or 0) > 0.5 then de = de * (1 + (S.C.E_DRY.K or 0.25)); maxF = math.max(maxF, S.C.E_DRY.FUS or maxF) end
+        local G, gPer = S.C.GROW, 0
+        if G then
+            local eM = math.max(10, math.min(20, ePull / math.max(mPull, 1)))
+            local g1, g2 = (G.MOHO or 8) - (G.MEX or 2), G.MOHO or 8
+            local k = (G.K or 1) * eM
+            de = de + k * ((S.pendingM or 0) + nm * g1 + nw * g2)
+            gPer = 4 * k * (nm * g1 + nw * g2) / math.max(1, nm + nw)          -- (a fusion takes four of those cells)
+        end
         local sm = mInc + (res and res.metal or 0) / 60
         local rm = sm / math.max(mPull, 1)
         local re = se / math.max(de, 1)
         local nF = 0
         if re < rm or se - de < S.C.E_MARGIN * eInc then
             local need = math.max(rm * de - se, de + S.C.E_MARGIN * eInc - se, 850)
-            nF = math.min(#blocks, S.C.MAX_FUS, math.ceil(need / 850))
+            nF = math.min(#blocks, maxF, math.ceil(need / (850 + gPer)))
         end
         local items, used, dE, clear = {}, {}, 0, {}
         for i = 1, nF do
@@ -306,6 +355,43 @@ function M.Install(X)
         return items, nF, nMo, dE, rm, re, clear, nS
     end
 
+    -- REORDER (see DEFAULTS)
+    local function Reorder(S, frame, res, inc, bank)
+        local R = S.C.REORDER
+        S.fusName = S.fusName or ROLES.Get("fusion") or "corfus"
+        local e = (res.energy or 0) / res.energyStorage
+        local want
+        if e >= (R.E or 0.7) and bank < (R.M_S or 3) * inc then want = true
+        -- energy short: under FRAC most of the last minute (S.eDry; an unbroken 20 s under it never came in game n56, five minutes at 12% with 5-21k metal banked), or metal piling up
+        -- while the energy bank is low
+        elseif e <= (S.C.E_DRY and S.C.E_DRY.FRAC or 0.15) or (S.eDry or 0) > 0.5 or (e < 0.4 and bank > 2 * (R.M_S or 3) * inc) then want = false end
+        if want == nil then return end                           -- (in between: the count neither runs nor starts over)
+        if want == (S.fusLate or false) then S.reF = nil return end
+        S.reF = S.reF or frame
+        if frame - S.reF < (want and (R.HOLD_S or 20) or 5) * 30 then return end
+        S.fusLate, S.reF = want, nil
+        local n, m = 0, 0
+        for _, ch in ipairs(S.list) do
+            local st = ch.st
+            if st and st.queue then
+                ch.fusLate = want
+                local fus, rest = {}, {}
+                for _, it in ipairs(st.queue) do
+                    if it.n == S.fusName and not it.built and not it.released and it ~= st.currentTask then fus[#fus + 1] = it else rest[#rest + 1] = it end
+                end
+                if #fus > 0 then
+                    local a, b = want and rest or fus, want and fus or rest
+                    local q = {}
+                    for _, it in ipairs(a) do q[#q + 1] = it end
+                    for _, it in ipairs(b) do q[#q + 1] = it end
+                    for i = 1, #q do st.queue[i] = q[i] end
+                    n, m = n + #fus, m + 1
+                end
+            end
+        end
+        Echo(frame, "%s: %d fusions of %d areas go %s", want and "energy full, metal short" or "energy short", n, m, want and "behind the mohos" or "first")
+    end
+
     local function NewSession(T, conID, items, ax, az)
         local layout = {}
         for _, it in ipairs(items) do layout[#layout + 1] = { n = it.n, x = it.wx - ax, z = it.wz - az, f = 0 } end
@@ -328,6 +414,12 @@ function M.Install(X)
         if not ch or not Eligible(S, ch) then return false end
         local items, nF, nMo, dE, rm, re, clear, nS = Plan(T, S, ch, res)
         if #items == 0 then ch.state = "skip"; return false end
+        if S.fusLate then                                        -- (REORDER is on: this area's fusions last too)
+            local fus, rest = {}, {}
+            for _, it in ipairs(items) do if it.n == S.fusName then fus[#fus + 1] = it else rest[#rest + 1] = it end end
+            for _, it in ipairs(fus) do rest[#rest + 1] = it end
+            items = rest
+        end
         for _, s in ipairs(ch.cells) do
             s.noRebuild = true                                  -- (line_crew: a T1 unit gone from it leaves the cell "reserved", not "free")
             if s.state == "free" then s.state = "t2" end        -- (closed to T1)
@@ -336,6 +428,8 @@ function M.Install(X)
         ch.clear, ch.nS = clear, nS or 0
         S.pendingStore = (S.pendingStore or 0) + 40000 * ch.nS
         S.pendingE = S.pendingE + dE
+        ch.dM = S.C.GROW and (nMo or 0) * ((S.C.GROW.MOHO or 8) - (S.C.GROW.MEX or 2)) or 0
+        S.pendingM = (S.pendingM or 0) + ch.dM
         local st = NewSession(T, conID, items, ch.wx, ch.wz)
         st.bt2 = ch
         ch.idle0 = ch.idle or 0
@@ -344,6 +438,7 @@ function M.Install(X)
         for id in pairs(S.own[ch.key]) do list[#list + 1] = id end
         st.nanoUnitIDs = list                                    -- (the placer's nanos: the area's own)
         ch.st = st
+        ch.fusLate = S.fusLate or false
         Echo(frame, "T2 con %d starts area %s (band %d, cols %d-%d): %d fusion + %d storage + %d moho; %d nanos its own (%d free idle in reach); metal %.2f energy %.2f of pull",
             conID, ch.key, ch.band, ch.k * S.C.CHUNK, ch.k * S.C.CHUNK + S.C.CHUNK - 1, nF, nS or 0, nMo, ch.cover0, ch.idle0, rm, re)
         return st
@@ -353,6 +448,7 @@ function M.Install(X)
         local ch = st.bt2
         if not ch then return end
         S.pendingE = S.pendingE - (ch.dE or 0)
+        S.pendingM = math.max(0, (S.pendingM or 0) - (ch.dM or 0))
         S.pendingStore = math.max(0, (S.pendingStore or 0) - 40000 * (ch.nS or 0))
         S.nStor = (S.nStor or 0) + (ch.nS or 0)
         S.follow[ch.key] = nil
@@ -377,9 +473,24 @@ function M.Install(X)
     -- T2 cons: as many as the areas wanted, from the T2 labs (an order is open until its con is out, 120 s at most)
     local function ProduceCons(T, S, frame)
         local labs = T.spineMod and T.spineMod.TempLabs and T.spineMod.TempLabs("bandt2") or {}
+        if S.extraLab then labs = { [S.extraLab] = true } end
         local d = Def(S.C.CON)
         if not d then return end
+        local mb = T.WG and T.WG.MetalBot
         local alive = #(Spring.GetTeamUnitsByDefs(T.teamID, { d.id }) or {})
+        -- GROUND { CON, MAX, INC } (2026-12-23, game n67: one T2 con made from 15:00 to 17:00 with 23-30 areas wanted, 7 alive and 50-70 band nanos idle, because no
+        -- new air con flies while the air is theirs): then a T2 vehicle con is asked for instead (needs.lua "bandcon"), MAX of them alive
+        local G = S.C.GROUND
+        local gd = G and Def(G.CON or "coracv")
+        local ng = gd and #(Spring.GetTeamUnitsByDefs(T.teamID, { gd.id }) or {}) or 0
+        alive = alive + ng
+        if gd and mb then
+            local _, _, _, inc = Spring.GetTeamResources(T.teamID, "metal")
+            local short = (mb.airDeny and (inc or 0) >= (G.INC or 700)) and math.min(S.wanted - alive, (G.MAX or 8) - ng) or 0
+            mb.bandConShort, mb.bandConShortF, mb.bandConHave = math.max(0, short), frame, ng
+        end
+        if mb then mb.bandConNeed, mb.bandConNeedF = math.max(0, S.wanted - alive), frame end      -- (t2_direct FIRST_KEEP)
+        if mb and mb.airDeny and d.canFly then return end                     -- (air_deny.lua: fighters first; game n34 fed 48 T2 air cons to theirs)
         local recent = {}
         for _, f in ipairs(S.orders) do if frame - f < 120 * 30 then recent[#recent + 1] = f end end
         S.orders = recent
@@ -390,6 +501,24 @@ function M.Install(X)
                 X.OrderT2Con(T, lab, d.id, frame, true)
                 S.orders[#S.orders + 1] = frame
             end
+        end
+    end
+
+    -- NANO_BRAKE (line_transition CFG): mb.nanoHold, once a second
+    local function NanoBrake(T, S, frame, inc, pull, bank)
+        local B = T.CFG.NANO_BRAKE
+        local mb = WG and WG.MetalBot
+        local nd = UnitDefNames["cornanotc"]
+        if not (B and mb and nd) then return end
+        local n = Spring.GetTeamUnitDefCount(T.teamID, nd.id) or 0
+        local dt = math.min(120, frame - (S.brakeF or frame)); S.brakeF = frame
+        local dry = inc >= (B.FROM or 200) and bank < (B.BANK_S or 0.75) * inc and pull >= 0.95 * inc and n > inc / (B.PER or 6)
+        local now = mb.nanoHold and true or false
+        if dry ~= now then S.brakeT = (S.brakeT or 0) + dt else S.brakeT = 0 end
+        if now then S.brakeSum = (S.brakeSum or 0) + dt end
+        if S.brakeT >= 30 * (now and (B.OFF_S or 5) or (B.ON_S or 10)) then
+            mb.nanoHold, S.brakeT = not now, 0
+            Echo(frame, "nano brake %s: %d nanos for %.0f m/s (one per %.1f), pull %.0f, bank %.0f; %d s held so far", now and "OFF" or "ON", n, inc, inc / math.max(1, n), pull, bank, (S.brakeSum or 0) / 30)
         end
     end
 
@@ -414,6 +543,7 @@ function M.Install(X)
         for _, ch in ipairs(S.list) do
             if ch.state == "t2" then
                 local need = S.C.NANOS - Claim(T, S, ch)
+                if T.CFG.NANO_BRAKE and WG.MetalBot and WG.MetalBot.nanoHold then need = need - (S.C.NANOS - (T.CFG.NANO_BRAKE.AREA or 8)) end
                 if ch.st then
                     local list = {}
                     for id in pairs(S.own[ch.key] or {}) do list[#list + 1] = id end
@@ -476,11 +606,14 @@ function M.Install(X)
             Echo(T.frame, "T1 air con %d out for the spine's %s (free in the broker)", unitID, S.C.LAB)
             return
         end
-        if d and d.name == S.C.CON and not CB.IsManaged(T.CB, unitID) then
+        local gr = d and S.C.GROUND and d.name == (S.C.GROUND.CON or "coracv")
+        if d and (d.name == S.C.CON or gr) and not CB.IsManaged(T.CB, unitID) then
+            if gr then Echo(T.frame, "T2 ground con %d joins the T2 pass", unitID) end
             Spring.GiveOrderToUnit(unitID, X.CMD_STOP, {}, {})
             CB.Add(T.CB, unitID, defID)
             S.cons = (S.cons or 0) + 1
-            if #S.orders > 0 then table.remove(S.orders, 1) end
+            if #S.orders > 0 and not gr then table.remove(S.orders, 1) end
+            if gr then CB.Assign(T.CB, T.frame, T.lastRes) end      -- (an area at once, or the spine's OnUnitFinished keeps it)
         end
     end
 
@@ -537,6 +670,7 @@ function M.Install(X)
         local inc = res and (res.metalIncomeS or res.metalIncome) or 0
         local pull = res and (res.metalPullS or res.metalPull) or 0
         local bank = res and res.metal or 0
+        NanoBrake(T, S, frame, inc, pull, bank)
         if not S.on then
             local free, live = 0, 0
             for _, s in ipairs(T.L.slots) do
@@ -556,15 +690,43 @@ function M.Install(X)
                 return
             end
         end
+        if S.C.E_DRY and res and (res.energyStorage or 0) > 0 then
+            local dry = (res.energy or 0) < (S.C.E_DRY.FRAC or 0.15) * res.energyStorage and 1 or 0
+            S.eDry = (S.eDry or 0) + (dry - (S.eDry or 0)) * math.min(1, (frame - (S.eDryF or frame)) / 1800)
+            S.eDryF = frame
+        end
+        if S.C.REORDER and res and (res.energyStorage or 0) > 0 then Reorder(S, frame, res, inc, bank) end
         -- how many areas: those working + what the metal not being spent supports (SPEND caps the T2 budget)
         local active = Active(S)
         local spare = inc - pull + math.max(0, bank - S.C.BANK_KEEP) / 30
         local wanted = active + math.max(0, math.floor(spare / S.C.AREA_RATE))
         if S.C.SPEND then wanted = math.min(wanted, math.max(1, math.floor(S.C.SPEND / S.C.AREA_RATE))) end
+        -- FLOOR = { FROM, PER } (2026-12-23, game n14: the army took every metal from 10:00 on, spare was 0, one area at work and no moho between 12:00 and 16:00;
+        -- income 745 -> 1158 while the enemy went 1056 -> 2414): from FROM m/s at least one area per PER m/s, whatever the army leaves
+        local FL = S.C.FLOOR
+        if FL and inc >= (FL.FROM or 400) then wanted = math.max(wanted, math.floor(inc / (FL.PER or 250))) end
+        local FU = S.C.FULL
+        if FU then
+            local free, live = 0, 0
+            for _, s in ipairs(T.L.slots) do
+                if s.state == "free" then free = free + 1; live = live + 1
+                elseif s.state == "mex" or s.state == "wind" or s.state == "ordered" or s.state == "building" then live = live + 1 end
+            end
+            local frac = live > 0 and free / live or 0
+            local full = live > 0 and frac < (FU.FRAC or 0.1) * (S.full and 2 or 1)
+            if full ~= (S.full or false) then
+                S.full = full
+                Echo(frame, "the bands are %s: %d of %d cells free, income %.0f, %d areas working", full and "FULL" or "not full any more", free, live, inc, active)
+            end
+            if full then wanted = math.max(wanted, math.floor(inc / (FU.PER or 100))) end
+        end
+        if (T.ecoUntil or 0) > frame then wanted = math.max(wanted, active, math.floor(inc / ((FL or {}).PER or 125))) + (T.ecoAreas or 2) end      -- (an economy play: more areas at once)
         wanted = math.max(1, math.min(wanted, S.C.MAX_AREAS))
         S.wanted = wanted
         S.labsWanted = math.min(S.C.MAX_LABS, 1 + math.floor(wanted / S.C.LAB_PER_CONS))
-        if T.spineMod and T.spineMod.WantTemp then
+        local direct = T.CFG.T2_DIRECT and X.T2DirectLab(T, S.C.LAB)              -- (T2_DIRECT: the lab by the line is this pass's)
+        S.extraLab = direct ~= "way" and direct or nil
+        if T.spineMod and T.spineMod.WantTemp and not direct then
             T.spineMod.WantTemp("bandt2", S.C.LAB, S.labsWanted, 3 * S.C.EVERY + 60)
             local d1 = Def(S.C.AIR1)
             local have = d1 and #(Spring.GetTeamUnitsByDefs(T.teamID, { d1.id }) or {}) > 0
@@ -576,9 +738,9 @@ function M.Install(X)
             if Eligible(S, ch) then ch.idle = IdleCover(T, S, ch); cands[#cands + 1] = ch end
         end
         table.sort(cands, function(a, b) if a.idle ~= b.idle then return a.idle > b.idle end return a.key < b.key end)
-        S.ready = {}
+        S.ready, S.nElig = {}, #cands
         for i = 1, math.min(#cands, math.max(0, wanted - active)) do S.ready[i] = cands[i] end
-        LendLabCon(T, S, frame)
+        if not direct then LendLabCon(T, S, frame) end
         FeedNanos(T, S, frame)
         ProduceCons(T, S, frame)
         -- [BT2D] (log channel BT2D, off by default): why an area is slow -- the first TRACE_N working areas every 10 s
@@ -628,6 +790,10 @@ function M.Install(X)
             for _ in pairs(S.nanoJobs) do nj = nj + 1 end
             local d = Def(S.C.CON)
             if d then nc = #(Spring.GetTeamUnitsByDefs(T.teamID, { d.id }) or {}) end
+            for _, st in ipairs(S.sessions) do
+                local bd = not st.done and st.builderID and UnitDefs[Spring.GetUnitDefID(st.builderID) or -1]
+                if bd and not bd.canFly then nc = nc + 1 end                -- (the ground cons at work for the pass)
+            end
             local owned, short = 0, 0
             for _, ch in ipairs(S.list) do if ch.state == "t2" then local o = Owned(S, ch); owned = owned + o; if o < S.C.NANOS then short = short + 1 end end end
             Echo(frame, "status: labs %d of %d, T2 cons %d, areas wanted %d working %d (nanos owned %d, %d areas short of %d), done %d (%d fusion, %d moho), ended part %d, eligible %d, idle band nanos %d, nano jobs %d, energy plan %+.0f",
@@ -638,7 +804,7 @@ function M.Install(X)
     X.jobs.bandt2 = function(T, cb)
         if not T.CFG.BAND_T2 then return end
         local S = State(T)
-        CB.AddJob(cb, { name = "bandt2", section = "line", prio = S.C.PRIO, tier = "t2", useReserve = true, sessions = S.sessions,
+        CB.AddJob(cb, { name = "bandt2", section = "line", prio = S.C.PRIO, tier = "t2", kind = S.C.GROUND and "any" or nil, useReserve = true, sessions = S.sessions,
             want = function()
                 if not S.on then return 0 end
                 return math.max(0, math.min(S.wanted - Active(S), #S.ready))

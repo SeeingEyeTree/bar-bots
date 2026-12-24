@@ -56,6 +56,10 @@ M.CFG = {
     FRIEND_LEASH   = 1.6,    -- x REPAIR_RADIUS: a friend that walks further than this is dropped
     RESURRECT      = false,  -- user 2026-10-31: reclaim only for now.  true: an armed wreck is RESURRECTED while the metal bank is above RESURRECT_BANK ...
     RESURRECT_BANK = 0.50,
+    -- FLOAT { ON_S, OFF_S, MIN } (user 2026-12-23: "have rez bots reclaim insted of rez if metal is not floatin ... better to reclaim a t1 unit and make a t2 one"; false = off):
+    -- raise wrecks only while metal floats: from a bank of ON_S seconds of our income (at least MIN) until it is under OFF_S seconds.  It replaces the three RESURRECT_* rules
+    -- here and is asked by contest.lua (M.Floating).  Seconds, not a share of the storage: storage grows to 250k
+    FLOAT          = false,
     RESURRECT_KEEP = 0.35,   -- ... and a resurrect already under way goes back to reclaim below this share
     -- RESURRECT_FRONT (2026-12-16, user: "need rez bots to rez units on the enemy side or reclaim only if eco can spend extra m ... reclaim to full
     -- power eco but then rez units on the enemy side to build units closer to the front"): a resurrectable wreck at least this share of the way
@@ -164,6 +168,27 @@ local function BankFrac()
     local cur, store = Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")
     if cur and store and store > 0 then return cur / store end
     return 0
+end
+
+-- nil without FLOAT
+local fl = { f = -1, on = false }
+function M.Floating()
+    local F = Cfg("FLOAT")
+    if not F then return nil end
+    local frame = Spring.GetGameFrame()
+    if frame - fl.f >= 30 or fl.f < 0 then
+        fl.f = frame
+        local cur, _, _, inc = Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")
+        cur, inc = cur or 0, inc or 0
+        local on
+        if fl.on then on = cur > (F.OFF_S or 4) * inc else on = cur > math.max(F.MIN or 1500, (F.ON_S or 10) * inc) end
+        if on ~= fl.on then
+            fl.on = on
+            Spring.Echo(string.format("[RB] %d:%02d metal %s (%.0f banked, %.0f/s): rez bots %s wrecks", math.floor(frame / 1800), math.floor(frame / 30) % 60,
+                on and "floats" or "is short", cur, inc, on and "RAISE" or "RECLAIM"))
+        end
+    end
+    return fl.on
 end
 
 local function MaxUnits() return Game and Game.maxUnits or 32000 end
@@ -326,6 +351,7 @@ local function FrontWreck(w)
     return F and w.x and MM.Dist and Forward(w.x, w.z) >= F * MM.Dist() or false
 end
 local function WreckCmd(w)
+    if Cfg("FLOAT") then return Cfg("RESURRECT") and w.rez and M.Floating() and CMD_RESURRECT or CMD_RECLAIM end
     if Cfg("RESURRECT") and w.rez and (BankFrac() > Cfg("RESURRECT_BANK") or FrontWreck(w)) then return CMD_RESURRECT end
     return CMD_RECLAIM
 end
@@ -370,7 +396,9 @@ local WRECK = {
     end,
     refresh = function(bot, st)
         local t = st.target
-        if t.cmd == CMD_RESURRECT and BankFrac() < Cfg("RESURRECT_KEEP") and not (wreckByID[t.fid] and FrontWreck(wreckByID[t.fid])) then t.cmd = CMD_RECLAIM end   -- bank ran down: reclaim instead
+        if Cfg("FLOAT") then
+            if t.cmd == CMD_RESURRECT and not M.Floating() then t.cmd = CMD_RECLAIM end
+        elseif t.cmd == CMD_RESURRECT and BankFrac() < Cfg("RESURRECT_KEEP") and not (wreckByID[t.fid] and FrontWreck(wreckByID[t.fid])) then t.cmd = CMD_RECLAIM end   -- bank ran down: reclaim instead
         -- KPF 48: still walking to it and a wreck turned up on the way: take that one first, this one queued behind it
         if (Cfg("NEAR_R") or 0) > 0 or (Cfg("DETOUR") or 0) > 0 then
             local fx, fz = FeatureXZ(t.fid)
@@ -858,9 +886,9 @@ function M.Update(frame, frontX, frontZ)
         local parts = {}
         for name, n in pairs(counts) do parts[#parts + 1] = name .. "=" .. n end
         table.sort(parts)
-        Spring.Echo(string.format("[RB] %d:%02d rez bots=%d %s switches=%d onway=%d queued=%d want=%d reclaim=%.0f (%d wrecks) repair=%.0f groups=%d patients=%d healed=%.0fhp (%.0fm, %d units; push %.0fhp %.0fm)",
+        Spring.Echo(string.format("[RB] %d:%02d rez bots=%d %s switches=%d onway=%d queued=%d want=%d reclaim=%.0f (%d wrecks; %.0f seen in all) repair=%.0f groups=%d patients=%d healed=%.0fhp (%.0fm, %d units; push %.0fhp %.0fm)",
             math.floor(frame / 1800), math.floor(frame / 30) % 60, #ids, table.concat(parts, " "), stats.switches, stats.onway or 0, queued,
-            demand.want, reclaim, #wrecks, repair, #follow.groups, (function() local n = 0; for _ in pairs(patients) do n = n + 1 end; return n end)(),
+            demand.want, reclaim, #wrecks, (function() local m = 0; for _, w in ipairs(allWrecks) do m = m + w.metal end; return m end)(), repair, #follow.groups, (function() local n = 0; for _ in pairs(patients) do n = n + 1 end; return n end)(),
             healed.hp, healed.metal, healed.units, healed.pushHp, healed.pushMetal))
     end
 end

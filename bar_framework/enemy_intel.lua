@@ -44,6 +44,10 @@ local M = {}
 -- ── Tunables ──────────────────────────────────────────────────────────────────
 
 M.MOBILE_MEMORY    = 9000    -- 5 min, the stats tracker's MEMORY_FRAMES
+M.VANISH           = nil     -- { S = 3, R = 250 }: an enemy ground unit that is gone S seconds after we saw it, from ground our radar or sight still covers out to R on
+                             -- every side, is dead: forgotten (we are only told of deaths in our sight, and missiles kill at radar range; game n50 counted 41k at
+                             -- 18:00 when they had 22k).  Seen again = back.  M.vanished = how many so far
+M.vanished         = 0
 M.STATIC_MEMORY    = 54000   -- 30 min: buildings do not walk away
 M.POSITION_FRESH   = 900     -- a mobile unit's position is only trusted for 30 s
 M.NONSPECIALIST_AA = 0.35    -- same discount the threat map uses for weapons that
@@ -67,6 +71,9 @@ M.BLIP_AIR_HEIGHT  = 60      -- a blip this far above the ground is flying
 -- scout, worth BLIP_SCOUT_VALUE -- not the mean of the comp, not BLIP_DEFAULT.  Bots set it through unit_runtime ENEMY_INTEL.
 M.BLIP_SCOUT_SPEED = nil
 M.BLIP_SCOUT_VALUE = 0
+-- STRAT_UNARMED (false = off; 2026-12-23, game n83): a building whose missile is stockpiled and reaches the whole map (nuke silo, Juno) is no defence.  It counted as an armed
+-- building with a 72,000 range, so once it was scouted every target on the map had 17,742 of "defence in time" (8,871 x STATIC_W 2) and 34 Tigers stood at home for 5 minutes.
+M.STRAT_UNARMED    = false
 
 -- ── State ─────────────────────────────────────────────────────────────────────
 
@@ -148,6 +155,9 @@ local function Class(defID)
                 c.silo = true
             end
         end
+    end
+    if M.STRAT_UNARMED and d.canStockpile and not mobile and c.interceptor == 0 and (c.range or 0) >= 10000 then
+        c.armed, c.hitsGnd, c.hitsAir, c.range = false, false, false, 0
     end
     -- An air factory is one that builds anything that flies.
     if c.factory then
@@ -241,6 +251,14 @@ function M.Scan(frame)
     M.Expire(frame, visible)
 end
 
+local function Sees(x, z)
+    local y = Spring.GetGroundHeight(x, z) or 0
+    return Spring.IsPosInLos(x, y, z, myAllyID) or Spring.IsPosInRadar(x, y, z, myAllyID)
+end
+local function Covered(x, z, r)
+    return Sees(x, z) and Sees(x - r, z) and Sees(x + r, z) and Sees(x, z - r) and Sees(x, z + r)
+end
+
 -- Forget what is too old to trust, and buildings whose spot we can see is empty.
 function M.Expire(frame, visible)
     version = version + 1
@@ -248,7 +266,11 @@ function M.Expire(frame, visible)
     for uid, rec in pairs(seen) do
         local age = frame - rec.frame
         if rec.c.mobile then
-            if age > M.MOBILE_MEMORY then seen[uid] = nil end
+            if age > M.MOBILE_MEMORY then seen[uid] = nil
+            elseif M.VANISH and visible and not visible[uid] and not rec.c.air and rec.vf ~= rec.frame and age >= (M.VANISH.S or 3) * 30 then
+                rec.vf = rec.frame                                          -- (once per sighting)
+                if Covered(rec.x, rec.z, M.VANISH.R or 250) then seen[uid] = nil; M.vanished = M.vanished + 1 end
+            end
         elseif age > M.STATIC_MEMORY then
             seen[uid] = nil
         elseif visible and not visible[uid] and los and myAllyID
@@ -498,7 +520,7 @@ function M.RaidTargets(frame)
         if not c.mobile or frame - rec.frame <= M.POSITION_FRESH then
             out[#out + 1] = { uid = rec.uid, x = rec.x, z = rec.z, value = c.value,
                               factory = c.factory, builder = c.builder,
-                              bp = c.bp, eco = c.eco, mobile = c.mobile, defID = rec.defID }
+                              bp = c.bp, eco = c.eco, mobile = c.mobile, defID = rec.defID, frame = rec.frame }
         end
     end
     return out

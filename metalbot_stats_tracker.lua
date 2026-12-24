@@ -680,8 +680,37 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
     end
 end
 
+-- [DMG] every 2 minutes: damage taken by our units in metal (damage / full health x cost), by the size of the hit; b = on buildings, m = on mobile units,
+-- n = hits.  (2026-12-23, user on game blitz1: "I think the banisher friendly fire did more damage than the raids": the killing blows alone could not say.)
+-- LuaUI gets no weapon and no attacker, but the size names some: a Banisher's direct hit is exactly 1000 ("h1000"), its splash 500-999.
+local dmgBy, dmgF = {}, 0
+local function DamageRow(f)
+    if f - dmgF < 3600 then return end
+    dmgF = f
+    local L = {}
+    for k, e in pairs(dmgBy) do L[#L + 1] = { k = k, b = e.b, m = e.m, n = e.n } end
+    table.sort(L, function(p, q) if p.b + p.m ~= q.b + q.m then return p.b + p.m > q.b + q.m end return p.k < q.k end)
+    local o = {}
+    for i = 1, math.min(14, #L) do o[i] = string.format("%s n%d b%.0f m%.0f", L[i].k, L[i].n, L[i].b, L[i].m) end
+    dmgBy = {}
+    if #o > 0 then Spring.Echo(string.format("[DMG] frame=%d team=%d %s", f, myTeam, table.concat(o, "; "))) end
+end
+
 function widget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weaponDefID,
                             projectileID, attackerID, attackerDefID, attackerTeam)
+    if myTeam and unitTeam == myTeam and not paralyzer then
+        local ud = UnitDefs[unitDefID]
+        local hp = ud and select(2, Spring.GetUnitHealth(unitID)) or ud and ud.health
+        if ud and hp and hp > 0 then
+            local d = math.floor(damage + 0.5)
+            local k = d == 1000 and "h1000" or d < 50 and "h0-49" or d < 100 and "h50-99" or d < 250 and "h100-249" or d < 500 and "h250-499" or d < 1000 and "h500-999" or "h1001+"
+            local e = dmgBy[k]
+            if not e then e = { b = 0, m = 0, n = 0 }; dmgBy[k] = e end
+            e.n = e.n + 1
+            local v = math.min(1, damage / hp) * (ud.metalCost or 0)
+            if (ud.speed or 0) > 0 then e.m = e.m + v else e.b = e.b + v end
+        end
+    end
     if milestones.first_damage_taken or not myTeam then return end
     if unitTeam == myTeam and attackerTeam and attackerTeam ~= myTeam
        and not Spring.AreTeamsAllied(attackerTeam, myTeam) then
@@ -1975,6 +2004,7 @@ end
 function widget:GameFrame(n)
     if gameOver or not myTeam then return end
     pmBudget = PIECE_BUDGET
+    safe("damage", DamageRow, n)
     if n % PROBE_EVERY == 0 then
         safe("probe", probeEconomy)
         safe("labs", probeLabs)

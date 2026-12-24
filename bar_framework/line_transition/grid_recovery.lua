@@ -109,10 +109,11 @@ function M.Install(X)
         return false
     end
 
-    local function ThreatNear(T, x, z, r)
+    -- minScore (optional): a threat group weaker than this does not count
+    local function ThreatNear(T, x, z, r, minScore)
         local mb = T.WG and T.WG.MetalBot
         for _, t in ipairs((mb and mb.threats) or {}) do
-            if t.x and (t.x - x) ^ 2 + (t.z - z) ^ 2 <= r * r then return true end
+            if t.x and (t.x - x) ^ 2 + (t.z - z) ^ 2 <= r * r and not (minScore and t.score and t.score < minScore) then return true end
         end
         return false
     end

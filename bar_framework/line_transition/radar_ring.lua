@@ -129,7 +129,20 @@ function M.Install(X)
         return best, bestCon
     end
 
+    local function Risk(T, x, z)
+        local e, o = 0, 0
+        for _, u in ipairs(Spring.GetUnitsInCylinder(x, z, 900) or {}) do
+            local d = UnitDefs[Spring.GetUnitDefID(u) or -1]
+            if Spring.GetUnitTeam(u) ~= T.teamID and not Spring.IsUnitAllied(u) then
+                if not d then e = e + 50 elseif #(d.weapons or {}) > 0 and not d.canFly then e = e + (d.metalCost or 50) end
+            elseif d and #(d.weapons or {}) > 0 and (d.speed or 0) > 0 and not d.canFly and Spring.GetUnitTeam(u) == T.teamID then o = o + (d.metalCost or 50) end
+        end
+        return e > o
+    end
+
     local function UpdateRadarRing(T, frame, res)
+        if T.rrF == frame then return end                                  -- (LT.Update runs it in every phase with FORWARD, UpdateGrids too)
+        T.rrF = frame
         local C = T.CFG
         if not C.RADAR_RING or frame < C.RADAR_RING_FRAME then return end
         local S = State(T)
@@ -151,6 +164,23 @@ function M.Install(X)
             for _, o in ipairs(SP.Offshoots()) do
                 if o.blocks and o.blocks > 0 and o.x then
                     sites[#sites + 1] = { x = o.x - (o.dx or 0) * 220, z = o.z - (o.dz or 0) * 220, cover = (type(OR) == "number") and OR or 400, off = o.id }
+                end
+            end
+        end
+        -- RADAR_RING_FORWARD { STEP, N } (2026-12-23, user: "it is 7:50 and there is not a radar out side the base and we know where none of the enemy units
+        -- are really" / "have a con follow up and place radar some point later"): after the ring's enemy side, N towers STEP apart further on toward the enemy
+        local FW = C.RADAR_RING_FORWARD
+        if FW then
+            if sites == S.sites then sites = {}; for _, s in ipairs(S.sites) do sites[#sites + 1] = s end end
+            local mb = T.WG and T.WG.MetalBot
+            local a = S.sites[1]
+            local fx, fz = mb and mb.foeBX, mb and mb.foeBZ
+            if a and not fx and mb and mb.axisX then fx, fz = a.x + mb.axisX * 6000, a.z + mb.axisZ * 6000 end
+            if a and fx then
+                local d = math.max(1, Dist(a.x, a.z, fx, fz))
+                for k = 1, FW.N or 2 do
+                    local l = k * (FW.STEP or 1500)
+                    if l < d - 1800 then sites[#sites + 1] = { x = a.x + (fx - a.x) / d * l, z = a.z + (fz - a.z) / d * l, fwd = k } end
                 end
             end
         end
@@ -181,15 +211,37 @@ function M.Install(X)
         end
         -- an idle con takes the open site nearest it (two cons never take the same site)
         local taken = {}
+        S.goal = S.goal or {}
+        for _, uid in ipairs(alive) do                                     -- (a site a busy con is on its way to: both went to the same one, eco_sim 2026-12-23)
+            local g, q = S.goal[uid], Spring.GetUnitCommands(uid, 1)
+            if g and (q and #q > 0 and (q[1].id < 0 or q[1].id == 10) or frame - g.f < 90) then
+                for i, s in ipairs(open) do if Dist(g.x, g.z, s.x, s.z) < 700 then taken[i] = true end end
+            else S.goal[uid] = nil end
+        end
         for _, uid in ipairs(alive) do
             local q = Spring.GetUnitCommands(uid, 1)
-            local busy = q and #q > 0
+            -- (a build or a walk; the stock widgets' GUARD on the lab is no work: real game 20261223_001317, both cons stood at the lab for minutes)
+            local busy = q and #q > 0 and (not FW or q[1].id < 0 or q[1].id == 10)
             local x, _, z = Spring.GetUnitPosition(uid)
-            if not busy and x then
+            -- FORWARD: from armed enemies worth more than ours beside it, back toward the base
+            if FW and x and Risk(T, x, z) and S.sites[1] then
+                local hx, hz = 0, 0
+                for _, p in ipairs(pts) do hx, hz = hx + p.x / #pts, hz + p.z / #pts end
+                local d = Dist(x, z, hx, hz)
+                if d > 900 then
+                    local gx, gz = x + (hx - x) / d * 600, z + (hz - z) / d * 600
+                    Spring.GiveOrderToUnit(uid, 10, { gx, Spring.GetGroundHeight(gx, gz) or 0, gz }, {})
+                    busy = true
+                    if S.goal then S.goal[uid] = nil end
+                end
+            end
+            if not busy and x and not Spring.GetUnitIsBeingBuilt(uid) and not S.goal[uid] then
                 local best, bd
                 for i, s in ipairs(open) do
-                    if not taken[i] then
+                    if not taken[i] and not (FW and Risk(T, s.x, s.z)) then
+                        -- (FORWARD: the enemy's side first -- the front of the ring, the forward ones, its flanks, last its back)
                         local d = Dist(x, z, s.x, s.z)
+                        if FW then d = d + 3000 * ((s == S.sites[1] and 0) or (s.fwd and s.fwd) or ((s == S.sites[2] or s == S.sites[3]) and 1) or 4) end
                         if not bd or d < bd then best, bd = i, d end
                     end
                 end
@@ -200,8 +252,9 @@ function M.Install(X)
                     if sx then
                         Spring.GiveOrderToUnit(uid, -radarDef.id, { sx, Spring.GetGroundHeight(sx, sz) or 0, sz, 0 }, {})
                         S.built = S.built + 1
-                        Spring.Echo(string.format("[LT] %s radar ring: con %d builds %s at (%d, %d)%s (%d of %d sites open)", Clock(frame), uid,
-                            radarDef.name, sx, sz, s.off and (" for offshoot " .. s.off) or "", #open, #sites))
+                        S.goal[uid] = { x = sx, z = sz, f = frame }
+                        Spring.Echo(string.format("[LT] %s radar ring: con %d builds %s at (%d, %d)%s%s (%d of %d sites open)", Clock(frame), uid,
+                            radarDef.name, sx, sz, s.off and (" for offshoot " .. s.off) or "", s.fwd and (" forward " .. s.fwd) or "", #open, #sites))
                     end
                 end
             end

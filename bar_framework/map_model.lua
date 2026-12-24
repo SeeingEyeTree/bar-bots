@@ -83,9 +83,11 @@ function M.EnemyStartBox()
     end
     if not (Spring.GetAllyTeamStartBox and Spring.GetAllyTeamList and myAllyID and mapX) then return nil end   -- not checked: retry later
     boxChecked = true
+    local seen = {}
     for _, a in ipairs(Spring.GetAllyTeamList() or {}) do
         if a ~= myAllyID then
             local x1, z1, x2, z2 = Spring.GetAllyTeamStartBox(a)
+            seen[#seen + 1] = string.format("%s:%s,%s,%s,%s", tostring(a), tostring(x1), tostring(z1), tostring(x2), tostring(z2))
             if x1 and z1 and x2 and z2 and x2 > x1 and z2 > z1
                and (x2 - x1) * (z2 - z1) <= 0.6 * mapX * mapZ then
                 boxCache = { x1, z1, x2, z2 }
@@ -94,11 +96,37 @@ function M.EnemyStartBox()
             end
         end
     end
+    -- (2026-12-21) the harness's script-given spawns (StartPosType 3) make the engine report every box as the whole map; a real lobby game
+    -- (choose in game) has the real boxes.  The map's known boxes stand in, so a blind test knows what a player would: Full Metal Plate's
+    -- west / east quarters, full height (bot_testing REAL_START_BOXES, from the 2026-11-21 replay) -- the enemy's is the quarter away from us.
+    local mapName = (Game and Game.mapName) or ""
+    if mapName:find("Full Metal Plate") and homeX then
+        local w = mapX * 0.25
+        if homeX < mapX / 2 then boxCache = { mapX - w, 0, mapX, mapZ } else boxCache = { 0, 0, w, mapZ } end
+        Spring.Echo(string.format("[MM] enemy start box %d,%d - %d,%d (the map's known boxes; engine gave: %s)", boxCache[1], boxCache[2],
+            boxCache[3], boxCache[4], table.concat(seen, " ")))
+        return boxCache[1], boxCache[2], boxCache[3], boxCache[4]
+    end
+    Spring.Echo("[MM] no usable enemy start box (my ally " .. tostring(myAllyID) .. "): " .. table.concat(seen, " "))
     return nil
 end
 
+-- BLIND START (2026-12-21, user: "It looks like to me it is hard coded to know where the enemy spawns, but I want to test vs real people soon so it
+-- will be ~random"): METALBOT_BLIND_START=1 (env, or the harness's bar_framework/metalbot_blind.flag) -- the enemy's start position is not read;
+-- the foe point is the enemy start box's centre (every player sees the boxes), else the mirror, until a sighting (SetFoe "sighted").
+local BLIND = false
+do
+    local v = os and os.getenv and os.getenv("METALBOT_BLIND_START") or nil
+    if (not v or v == "") and VFS and VFS.FileExists and VFS.LoadFile then
+        local okE, ex = pcall(VFS.FileExists, "LuaUI/Widgets/bar_framework/metalbot_blind.flag")
+        if okE and ex then local okL, t = pcall(VFS.LoadFile, "LuaUI/Widgets/bar_framework/metalbot_blind.flag"); if okL then v = t end end
+    end
+    BLIND = v ~= nil and v:match("^%s*[1yYtT]") ~= nil
+end
+function M.Blind() return BLIND end
+
 local function ResolveFoe()
-    if Spring.GetTeamStartPosition and Spring.GetTeamList and Spring.GetTeamInfo then
+    if not BLIND and Spring.GetTeamStartPosition and Spring.GetTeamList and Spring.GetTeamInfo then
         for _, t in ipairs(Spring.GetTeamList() or {}) do
             if t ~= myTeamID then
                 local _, _, _, _, _, allyID = Spring.GetTeamInfo(t)

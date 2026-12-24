@@ -279,8 +279,10 @@ LC.BANDS = nil           -- a table (options below) = on; nil = the old line
 LC.BANDS_DEFAULTS = {
     ZF = 112,            -- the front edge (b-z) the bands start from: lab #1's front (its door faces +z, never walled in)
     X_S0 = 112,          -- strip S0's -x edge
-    STRIP = 144,         -- a nano strip: 3 nanos (48)
+    STRIP = 144,         -- a nano strip: 3 nanos (48).  96 = 2 nanos (user 2026-12-22): strips repeat every 416, inside a nano's reach of the next
+                         -- strip's nano (400 + its half footprint 24); at 144 they repeat every 464, outside it
     BAND = 320,          -- a band: 5 mexes (64) = 4 fusions (80)
+    BORROW = nil,        -- { KEEP = 3 }: a lane without a con takes an idle spine con while more than KEEP are idle (macro_runtime TS.BandsBorrow)
     COLS = 32,           -- columns per band (cells past the map margin are dead)
     STOP_BACK = 96,      -- a column's stop, behind its centre
     BEHIND = 48,         -- a cell is built only when it is at least this far in front of the builder (b-z)
@@ -302,6 +304,14 @@ LC.BANDS_DEFAULTS = {
     EARLY_UTIL_MAX = 2,
     E_STALL_FRAC = 0.08, -- no nano while the energy bank is under this share of storage with energy pull over income
     MAX_BANDS = 14,      -- most bands (the two first ones included)
+    -- CAP_FRAC (user 2026-12-23: "decide how many bands it will make at the start of the game based on unit cap.  Many get half filled ... fewer bands so the base is
+    -- smaller and easier to defend"): MAX_BANDS = this share of the unit cap / the units of a full band (its cells + BAND_NANOS), even, at least 2.  nil = MAX_BANDS as it is
+    CAP_FRAC = nil,
+    BAND_NANOS = 40,
+    -- FRONTS (user 2026-12-23: "have an air con build two nanos and then start its own band in the same line to get more bp surface area"): with every band taken a con
+    -- starts a new front further down a lane: up to NANOS nanos chained STEP apart from the lane's last one, then the cells from there on; the lane's own con ends where the
+    -- new front begins.  MIN_GAP = columns between the two, MIN_CELLS = free cells the new front needs.  nil = off
+    FRONTS = nil,        -- e.g. { NANOS = 2, STEP = 384, MIN_GAP = 6, MIN_CELLS = 18 }
     CON_GATE_FROM = nil, -- n: con #n and later wait until every band con has CON_GATE_NANOS finished nanos in reach of its next cell (LC.BandsSaturated;
     CON_GATE_NANOS = 1,  -- macro MaybeQueueNextCon), or the metal bank is over CON_GATE_BANK.  nil = NEEDS' pacing
     CON_GATE_BANK = 400,
@@ -327,11 +337,49 @@ LC.BANDS_DEFAULTS = {
     -- spot of its strip in reach, as an interrupt (LC.BandRadar).  nil = off.  RADAR_FROM: not before this frame
     RADAR_GAP = nil,
     RADAR_FROM = 0,
+    -- AA (user 2026-12-22: "a little bit of aa in the base so it can't be flown over for free, just do Thistles for t1 ... don't want to spend too much"):
+    -- the same way, a Thistle where no own ground AA building stands within GAP, from frame FROM, at most MAX standing.  nil = off
+    AA = nil,            -- e.g. { FROM = 5 * 60 * 30, GAP = 1100, MAX = 6 }
     -- EXPLOITER (user 2026-12-21: "have new mexs be exploiters if there is a unmatched threat or if there is an enemy within 500 elmos"): a band mex is
     -- ordered as an Exploiter (corexp: armed T1 mex, 240 m, 1440 hp, 435 range) while area_defence publishes an uncovered threat near the eco
     -- (one in WG.MetalBot.cover.uncoveredList within THREAT_R: units and production cannot cover it, UNMATCHED) or an armed enemy (or an unknown radar blip) is within R of the cell.  nil = off
     EXPLOITER = nil,     -- e.g. { FROM = 8 * 60 * 30, R = 600, UNMATCHED = true, THREAT_R = 1500, VALUE = 800 }: FROM = not before this frame; R = enemy
                          -- distance; THREAT_R = distance to a threat area_defence cannot cover; VALUE = metal value of defence one Exploiter stands for
+    -- COVER_MIN (user 2026-12-22: "make sure that if the next building that a con would place is out side of range of a nano it places a nano on the
+    -- side. I have seen bands run away with out a nano"): a band con whose next cell has fewer than this many nanos (standing or going up) in reach
+    -- places one that reaches the cell first, whatever the budget says (not in a real energy stall).  nil = off
+    COVER_MIN = nil,
+    COVER_INC = 0,       -- ... from this metal income on
+    -- NANO_MIN_BANK (2026-12-22, user: "50% behind just because of poor building placement and nanos a tiny bit to early"): the two rules that skip the
+    -- budget (EARLY_FOCUS, COVER_MIN) wait until this much metal is banked.  With the bank at 0 the build power that stands is already more than the
+    -- income feeds: 1,610 m of nanos by 4:00 against UPG's 460, and 23 m/s less income
+    NANO_MIN_BANK = 0,
+    -- NANO_PACE = { INC, E, N } (2026-12-22): under INC m/s at most N (1) band nanos go up at once, and one starts only with E energy banked.  A nano is
+    -- 3200 E, as much as 6 mexes: three at once on ~400 E/s stalled every mex and wind at 3:00-3:40 with 100-300 metal banked (eco_sim).  nil = off
+    NANO_PACE = nil,
+    -- FOCUS_ALL_INC (2026-12-22, user: "Make sure the first nano does not help the lab but makes eco and other nanos"): until this metal income every nano
+    -- of ours is put on the nearest band mex / wind / nano frame in its reach (LC.DirectFocus), so none works for the lab while eco is going up; nil = off
+    FOCUS_ALL_INC = nil,
+    -- FOCUS_OLD_S (2026-12-22): FOCUS_ALL_INC's nanos finish a frame this many s old first (eco_sim: a mex the commander left at 1:17 stood unfinished to
+    -- 3:06, the nanos always had a nearer frame); nil = the nearest frame
+    FOCUS_OLD_S = nil,
+    -- FIRST_COVER = { COLS, WALK } (2026-12-22): the first focus nano takes the S0 spot that reaches the most free cells in the first COLS columns of all
+    -- lanes, up to WALK past the con's reach -- both sides' lanes, not only the con's own; nil = the band spot rule
+    FIRST_COVER = nil,
+    -- GUARD_NANOS = { N, SEEN_R, R, WALK, UNTIL } (2026-12-22, user: "The grunts were not able to get meaning full damge and would have gotten near none of
+    -- there was a nano on that side"): with a seen threat group within SEEN_R of lab #1, strip nanos go up beside the lab until N reach it (within R), past the
+    -- budget and the pacing, one at a time, before frame UNTIL.  Nanos reclaim the raiders and repair the lab (home_defence).  nil = off
+    GUARD_NANOS = nil,
+    -- FRONT_NANO = { N, ROWS, WALK, INC } (user 2026-12-22: "having a frount nano so that it can chain faster ... easier to bridge the gap and get the
+    -- next band running quickly"): from INC m/s a band con first puts N nanos in the front ROWS rows of its strip (not S0), past the budget but not
+    -- the pacing: only where a standing or rising nano reaches the spot, the column nearest the next band first, up to WALK past its reach.  nil = off
+    FRONT_NANO = nil,
+    LANE_CONS = nil,     -- { [lane] = cons }: more than one con on a lane (2 = con #1's, beside the first nano; con #3 otherwise walks ~700 to lane 3)
+    -- NANO_SHARE (user 2026-12-22: "the early nano budget is good but when there is more income it is defintly too tight"): the budget is at least as many
+    -- nanos going up as this share of the income (metal and energy, the smaller) pays for, from NANO_SHARE_INC m/s.  Without it the budget is what nobody
+    -- spends, and that is 0 once the labs run (eco_sim: 0 at 8:00 with 370 m/s, 21 builders, 20 nanos).  nil = off
+    NANO_SHARE = nil,
+    NANO_SHARE_INC = 80,
     LOG = true,
 }
 local function BC(k)
@@ -359,7 +407,7 @@ local function BandStrip(L, sx)
     local st = { x0 = sx, spots = {} }
     local n = math.floor(BC("COLS") * 64 / 48)
     for m = 0, n - 1 do
-        for j = 0, 2 do
+        for j = 0, math.floor(BC("STRIP") / 48) - 1 do
             local bx, bz = sx + 24 + 48 * j, BC("ZF") - 24 - 48 * m
             local wx, wz = LC.World(L, bx, bz)
             local s = { kind = "nano", bx = bx, bz = bz, wx = wx, wz = wz, j = j, m = m, strip = sx, state = "free", retries = 0, band = true }
@@ -425,6 +473,12 @@ local function MakeBand(L, i, idA, idB)
 end
 
 function LC.BandsLayout(L, boxes)
+    if BC("CAP_FRAC") and type(LC.BANDS) == "table" then
+        local cap = Spring.GetTeamMaxUnits and Spring.GetTeamMaxUnits(Spring.GetMyTeamID()) or 3000
+        local per = 5 * BC("COLS") + BC("BAND_NANOS")
+        LC.BANDS.MAX_BANDS = math.max(2, 2 * math.floor(BC("CAP_FRAC") * cap / per / 2 + 0.5))
+        Spring.Echo(string.format("[BND] unit cap %d: %d bands of up to %d units (%.0f%% of the cap)", cap, LC.BANDS.MAX_BANDS, per, 100 * BC("CAP_FRAC")))
+    end
     L.bandBoxes = boxes
     L.isBands = true
     -- NEEDS' roles: 1 = the commander (band -1 line B, where it stands), 2 = con #1 (band +1 line A, beside S0 and the first nano),
@@ -448,6 +502,7 @@ function LC.BandsLayout(L, boxes)
     L.bandSeq = { 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8 }
     L.bandNext = 1
     LC.CON_LANES = { 2, 3, 4, 1 }       -- lane 1 once the commander has left it
+    for id, n in pairs(BC("LANE_CONS") or {}) do LC.LANE_CONS[id] = n end
     LC.LANE_ROUTES = {}                 -- (the old line's route round the starter does not apply)
     local free = 0
     for _, s in ipairs(L.slots) do if s.state == "free" then free = free + 1 end end
@@ -499,6 +554,79 @@ function LC.GrowBand(crew)
     return false
 end
 
+-- FRONTS: a second (third ...) front on a lane that is still being built.  Returns true if one was made.
+function LC.OpenFront(crew)
+    local F = BC("FRONTS")
+    if not F or (crew.frontNo and crew.frame < crew.frontNo) then return false end
+    local L, ZF = crew.L, BC("ZF")
+    local best
+    for id, lane in pairs(L.lanes) do
+        if lane.band and not lane.cut then
+            local c
+            for _, s in ipairs(lane.slots) do if s.state == "free" and not s.lost then c = s.col; break end end
+            if c then
+                -- the lane's last nano (standing or going up) on its strip, else its front
+                local z0 = ZF - 32 - 64 * c
+                for _, sp in ipairs(lane.nanoSpots or {}) do
+                    if (sp.state == "nano" or sp.state == "building" or sp.state == "ordered") and sp.bz < z0 then z0 = sp.bz end
+                end
+                local mate = L.bands[lane.band]
+                mate = mate and ((mate.A.id == id or mate.A.tail == id) and mate.B or mate.A)
+                local lead, z = {}, z0
+                if not (mate and mate.c0 and mate.c0 >= c + F.MIN_GAP) then
+                    for _ = 1, F.NANOS or 2 do
+                        local pick
+                        for _, sp in ipairs(lane.nanoSpots or {}) do
+                            if sp.state == "free" and sp.bz >= z - (F.STEP or 384) and sp.bz < z - 96 and (not pick or sp.bz < pick.bz) then pick = sp end
+                        end
+                        if not pick then break end
+                        lead[#lead + 1] = pick
+                        z = pick.bz
+                    end
+                end
+                local c0 = #lead > 0 and math.floor((ZF - 32 - z) / 64) or (mate and mate.c0) or nil
+                if c0 and c0 >= c + F.MIN_GAP then
+                    local n = 0
+                    for _, s in ipairs(lane.slots) do if s.state == "free" and s.col >= c0 then n = n + 1 end end
+                    if n >= F.MIN_CELLS then
+                        local score = #lead * 1000 + math.abs(L.bands[lane.band].x0 + 160 - BC("X_S0")) + id * 0.01     -- (a place its mate's nanos already serve, then the middle bands)
+                        if not best or score < best.score then best = { score = score, lane = lane, c0 = c0, lead = lead, n = n, c = c } end
+                    end
+                end
+            end
+        end
+    end
+    if not best then
+        crew.frontNo = crew.frame + 300
+        return false
+    end
+    local top = 0
+    for id in pairs(L.lanes) do if id > top then top = id end end
+    local o, nl = best.lane, {}
+    for k, v in pairs(o) do nl[k] = v end
+    nl.id, nl.name, nl.from, nl.c0, nl.lead, nl.slots, nl.done, nl.cut = top + 1, o.name .. "+" .. best.c0, best.c0, nil, best.lead, {}, false, nil
+    local keep = {}
+    for _, s in ipairs(o.slots) do local t = s.col >= best.c0 and nl.slots or keep; t[#t + 1] = s end
+    o.slots, o.cut, o.tail = keep, best.c0, nl.id
+    local b = L.bands[o.band]
+    if b.A == o then b.A.c0 = best.c0 elseif b.B == o then b.B.c0 = best.c0 end
+    L.lanes[nl.id] = nl
+    LC.CON_LANES[#LC.CON_LANES + 1] = nl.id
+    LC.LANE_CONS[nl.id] = 1
+    crew.fronts = (crew.fronts or 0) + 1
+    Spring.Echo(string.format("[BND] %d:%02d front %d: lane %d (%s) is at column %d, lane %d starts at column %d with %d nanos, %d free cells", math.floor(crew.frame / 1800),
+        math.floor(crew.frame / 30) % 60, crew.fronts, o.id, o.name, best.c, nl.id, best.c0, #best.lead, best.n))
+    return true
+end
+
+-- The world corners of the area the bands may take (MAX_BANDS of them): x0 / x1 along the front, z1 = the front edge, z0 = the far end
+function LC.BandsBox()
+    local n = math.ceil(BC("MAX_BANDS") / 2)
+    local P = BC("BAND") + BC("STRIP")
+    return BC("X_S0") - BC("BAND") - (n - 1) * P - BC("STRIP"), BC("X_S0") + BC("STRIP") + (n - 1) * P + BC("BAND") + BC("STRIP"),
+           BC("ZF") - 64 * BC("COLS"), BC("ZF")
+end
+
 -- The crew's nano budget, every second: nanos it may have going up.  Shared by every band (user: "you don't want every band placing a
 -- nano at the same time if there is 200 to spend but you want more ... if there is 2k").
 local function BandBudget(crew, res)
@@ -538,7 +666,12 @@ local function BandBudget(crew, res)
             allow = math.max(allow, floor - standing - rising)
         end
     end
-    if res.energy / eStore < BC("E_STALL_FRAC") and ePull > eInc then allow = 0 end
+    if BC("NANO_SHARE") and inc >= BC("NANO_SHARE_INC") then
+        local up = BC("NANO_SHARE") * math.min(inc / BC("NANO_M_RATE"), eInc / BC("NANO_E_RATE"))
+        allow = math.max(allow, math.ceil(up) - rising)
+    end
+    crew.bandStall = res.energy / eStore < BC("E_STALL_FRAC") and ePull > eInc
+    if crew.bandStall or (WG and WG.MetalBot and WG.MetalBot.nanoHold) then allow = 0 end        -- (nanoHold: line_transition NANO_BRAKE)
     crew.bandAllowM, crew.bandAllowE = allowM, allowE
     crew.bandAllow, crew.bandRising, crew.bandSurplus = allow, rising, surplus
     crew.bandTokens = allow        -- (new starts this second; the next second's pull carries them)
@@ -575,6 +708,33 @@ local function BandCover(crew, x, z)
 end
 LC.BandCover = BandCover
 
+-- COVER_MIN: does this cell need a nano before it is built?
+local function NanoPaced(crew)          -- NANO_PACE / NANO_MIN_BANK: is a band nano held back now?
+    local r = crew.lastRes
+    if not r then return false end
+    if (r.metal or 0) < BC("NANO_MIN_BANK") then return true end
+    local P = BC("NANO_PACE")
+    if not P or (r.metalIncomeS or r.metalIncome or 0) >= P.INC then return false end
+    if (r.energy or 0) < (P.E or 0) then return true end
+    local n = 0
+    for _, s in ipairs(crew.L.nanos) do if s.band and (s.state == "ordered" or s.state == "building") then n = n + 1 end end
+    return n >= (P.N or 1)
+end
+local function NeedsCover(crew, c, t)
+    local k = BC("COVER_MIN")
+    if not (k and t and c.lane.band) or c.cmdr or crew.bandStall then return false end
+    local r = crew.lastRes
+    if ((r and (r.metalIncomeS or r.metalIncome)) or 0) < BC("COVER_INC") then return false end
+    if NanoPaced(crew) or (BC("FIRST_COVER") and (crew.bandFocus or 0) == 0) then return false end      -- (FIRST_COVER places the first one)
+    return BandCover(crew, t.wx, t.wz) < k
+end
+-- measure (status row): band cells a con started, and how many of them with no nano in reach
+local function CountBare(crew, c, s)
+    if not c.lane.band or c.cmdr then return end
+    crew.bandCells = (crew.bandCells or 0) + 1
+    if BandCover(crew, s.wx, s.wz) == 0 then crew.bandBare = (crew.bandBare or 0) + 1 end
+end
+
 -- BANDS con gate (user 2026-12-21: "add cons as the bands that you have are getting saturated, try to open up the bands a tiny bit later so
 -- that each con can work with a nano"): true when every band con at work (not the commander) has at least k finished nanos in reach of the
 -- cell it builds next.  Returns ok, the number of band cons, the number short.
@@ -603,7 +763,7 @@ function LC.NewCrew(opts)
     local crew = { BP = opts.BP, L = L, cons = {}, byFrame = {}, frame = 0, onLaneDone = opts.onLaneDone,
                    nMex = 0, nWind = 0, nNano = 0, nEstor = 0, defs = {}, lanesDone = {}, laneOfBuilder = {},
                    onJobDone = opts.onJobDone, onJobStarted = opts.onJobStarted }
-    for cls, name in pairs({ mex = "cormex", wind = "corwin", nano = "cornanotc", estor = "corestor", radar = "corrad", exp = "corexp" }) do
+    for cls, name in pairs({ mex = "cormex", wind = "corwin", nano = "cornanotc", estor = "corestor", radar = "corrad", exp = "corexp", aa = "corrl" }) do
         crew.defs[cls] = UnitDefNames and UnitDefNames[name]
     end
     local free = 0
@@ -729,6 +889,7 @@ end
 
 function LC.GrowRow(crew, wx, wz)
     local L = crew.L
+    if L.isBands and BC("FRONTS") then return LC.GrowBand(crew) or LC.OpenFront(crew) end
     if crew.rowsExhausted or not L.makeLane then return false end
     if L.isBands then return LC.GrowBand(crew) end      -- BANDS: the next band (top / bottom)
     if LC.FAN then return GrowFan(crew, wx, wz) end
@@ -807,7 +968,7 @@ function LC.NearestFreeLane(crew, x, z)
             -- (BANDS: the band the commander left is "done" for the macro's commander rules, but open to a con while it has free cells)
             local done = crew.lanesDone[id] and not (crew.bandCmdrLane == id and lane and LC.HasFree(lane))
             if lane and LC.LaneFree(crew, id) and not done and not (crew.reserved and crew.reserved[id]) then
-                local st = lane.stops and lane.stops[1]
+                local st = lane.stops and lane.stops[(lane.from or 0) + 1]
                 local d = st and Dist(x, z, st.wx, st.wz) or 1e9
                 if not bd or d < bd then best, bd = id, d end
             end
@@ -974,9 +1135,50 @@ function LC.BandRadar(crew, c, x, z, reach)
     return false
 end
 
+-- BANDS AA: c builds a Thistle on a free nano spot in reach when none covers where it stands (LC.BandRadar's way).  Returns true if it ordered one
+-- LOSS = { WINDOW_S, R, MAX, GAP } (2026-12-23, game n59: 176 enemy fighters against our 20, 25 T1 air cons shot down over the bands from 9:00 to 12:00, 7 Thistles in the whole base; a
+-- fighter has 156 health and cannot hit a tower): each air con shot down within R of here in the last WINDOW_S allows one Thistle more (up to MAX), GAP apart instead of GAP of A
+local CanBuild
+function LC.BandAA(crew, c, x, z, reach)
+    local A = BC("AA")
+    if not A or c.cmdr or not crew.defs.aa or crew.frame < (A.FROM or 0) or crew.frame - (c.aaCheckF or -1e9) < 90 then return false end
+    c.aaCheckF = crew.frame
+    if not CanBuild(c.id, crew.defs.aa.id) then return false end
+    local gap, max, lost = A.GAP, A.MAX, 0
+    if A.LOSS and crew.airLost then
+        for i = #crew.airLost, 1, -1 do
+            local p = crew.airLost[i]
+            if crew.frame - p.f > (A.LOSS.WINDOW_S or 180) * 30 then table.remove(crew.airLost, i)
+            elseif Dist(x, z, p.x, p.z) <= (A.LOSS.R or 1200) then lost = lost + 1 end
+        end
+        if lost > 0 then gap, max = A.LOSS.GAP or 450, math.min(A.LOSS.MAX or 18, A.MAX + #crew.airLost) end
+    end
+    crew.aaSpots = crew.aaSpots or {}
+    local n = #(Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), crew.defs.aa.id) or {})
+    for sp in pairs(crew.aaSpots) do
+        if sp.state ~= "aa" and sp.state ~= "ordered" and sp.state ~= "building" then crew.aaSpots[sp] = nil
+        else
+            if sp.state == "ordered" then n = n + 1 end
+            if Dist(x, z, sp.wx, sp.wz) <= gap then return false end
+        end
+    end
+    if n >= max then return false end
+    for _, uid in ipairs(Spring.GetUnitsInCylinder(x, z, gap, Spring.GetMyTeamID()) or {}) do
+        if Spring.GetUnitDefID(uid) == crew.defs.aa.id then return false end
+    end
+    local sp = LC.NearestSpot(c.lane.nanoSpots or {}, x, z, reach) or LC.NearestSpot(crew.L.nanos, x, z, reach)
+    if not (sp and IssueBuild(crew, c, sp, "aa")) then return false end
+    crew.aaSpots[sp] = true
+    if BC("LOG") then
+        Spring.Echo(string.format("[BND] %d:%02d Thistle #%d at (%d, %d), lane %d: none within %d%s", math.floor(crew.frame / 1800),
+            math.floor(crew.frame / 30) % 60, n + 1, sp.wx, sp.wz, c.lane.id, gap, lost > 0 and string.format(" (%d air cons shot down near)", lost) or ""))
+    end
+    return true
+end
+
 -- BANDS EXPLOITER: can builder id build defID (cached per builder type)
 local canBuildCache = {}
-local function CanBuild(id, defID)
+function CanBuild(id, defID)          -- (the local declared above LC.BandAA)
     local bd = Spring.GetUnitDefID(id)
     if not bd then return false end
     local key = bd * 100000 + defID
@@ -1187,6 +1389,7 @@ local function QueueNext(crew, c, res)
     if not x then return end
     local s = PickSlot(c.lane, x, z, ReachOf(c.id))
     if not s or s.reserve == "estor" then return end
+    if NeedsCover(crew, c, s) then return end          -- (COVER_MIN: not queued -- the con decides again when this frame is done, and places the nano)
     local wantWind = LC.WantWind(crew, res)
     local order = wantWind and { "wind", "mex" } or { "mex", "wind" }
     if crew.slotKind and crew.slotKind(crew, c, s) == "nano" then order = { "nano" } end      -- (fields: the nano rule)
@@ -1199,6 +1402,7 @@ local function QueueNext(crew, c, res)
                 Spring.GiveOrderToUnit(c.id, -d.id, { bx, by, bz, 0 }, { "shift" })
                 s.state, s.owner, s.cls, s.defID, s.orderFrame = "ordered", c.id, cls, d.id, crew.frame
                 c.next = s
+                CountBare(crew, c, s)
                 return
             end
         end
@@ -1316,14 +1520,15 @@ end
 -- also want to place it in range of at least 1 nano if possible"): among the free strip spots in the con's reach (no walk), those within NANO_R of
 -- a standing or rising nano first (the nanos chain: each new one is helped and helps); then the most free band cells within NANO_R; then the nearest.
 -- (Geometry: the middle columns of two strips are 464 apart, past a nano's ~424 reach; the columns facing each other across a band are 368 apart.)
-function LC.BandNanoSpot(crew, c, x, z, reach)
+-- must (optional): only spots whose nano reaches this cell (COVER_MIN)
+function LC.BandNanoSpot(crew, c, x, z, reach, must)
     local R2 = BC("NANO_R") ^ 2
     -- (user 2026-12-21: "Let cons walk a little bit to place a nano in range.  I think it is better to walk a little and place a nano in range than to
     -- place one out of range"): spots up to NANO_WALK past the con's reach count too; a chained spot first, then the least walk, then the most cover
     local walkMax = BC("NANO_WALK") or 0
     local best, bChain, bCover, bD, bWalk
     for _, sp in ipairs(c.lane.nanoSpots or {}) do
-        if sp.state == "free" then
+        if sp.state == "free" and (not must or (sp.wx - must.wx) ^ 2 + (sp.wz - must.wz) ^ 2 <= R2) then
             local d = Dist(x, z, sp.wx, sp.wz)
             local walk = math.max(0, d - reach)
             if walk <= walkMax then
@@ -1355,7 +1560,115 @@ function LC.BandNanoSpot(crew, c, x, z, reach)
     return best, bCover
 end
 
+local function GuardNano(crew, c, x, z, reach)
+    local G = BC("GUARD_NANOS")
+    if not G or c.cmdr or (crew.frame or 0) > (G.UNTIL or 1e12) or crew.bandStall then return false end
+    local mb = WG and WG.MetalBot
+    local S0 = crew.L.strips and crew.L.strips[BC("X_S0")]
+    if not (mb and mb.threats and #mb.threats > 0 and S0) then return false end
+    local lx, lz = LC.World(crew.L, 64, 64)                        -- (lab #1)
+    local near = false
+    for _, t in ipairs(mb.threats) do if t.x and t.channel ~= "air" and Dist(lx, lz, t.x, t.z) <= G.SEEN_R then near = true end end
+    if not near then return false end
+    local have, best, bd = 0, nil, nil
+    for _, sp in ipairs(S0.spots) do
+        local d = Dist(lx, lz, sp.wx, sp.wz)
+        if d <= G.R then
+            if sp.state == "ordered" or sp.state == "building" then return false end
+            if sp.state == "nano" then have = have + 1
+            elseif sp.state == "free" and Dist(x, z, sp.wx, sp.wz) <= reach + G.WALK and (not bd or d < bd) then best, bd = sp, d end
+        end
+    end
+    if have >= G.N or not best then return false end
+    if not IssueBuild(crew, c, best, "nano") then best.state = "dead"; return false end
+    crew.guardNanos = (crew.guardNanos or 0) + 1
+    Spring.Echo(string.format("[BND] %d:%02d guard nano %d at (%d, %d), %d from the lab, by con %d (%d cover it)", math.floor(crew.frame / 1800),
+        math.floor(crew.frame / 30) % 60, crew.guardNanos, best.wx, best.wz, bd, c.id, have))
+    return true
+end
+
+-- The two ends of the build power (edge_guard.lua): per side (+1 / -1 from the start strip) the outermost band nano that stands or goes up, the front one
+-- of its strip, and the unit vector (ox, oz) pointing out along the bands.  nil while the start strip has no nano.
+function LC.BandEdges(crew)
+    local X0 = BC("X_S0")
+    local base, out = nil, {}
+    for _, o in ipairs(crew.L.nanos) do
+        if o.band and (o.state == "building" or o.state == "nano") then
+            local d = o.bx - X0
+            local side = d > 60 and 1 or d < -60 and -1 or 0            -- (a strip is 2 nanos wide: the start strip itself is no side)
+            if side == 0 then
+                if not base or o.m < base.m then base = o end
+            else
+                local e = out[side]
+                if not e or math.abs(d) > e.d + 60 or (math.abs(d) > e.d - 60 and o.m < e.m) then out[side] = { d = math.abs(d), m = o.m, x = o.wx, z = o.wz } end
+            end
+        end
+    end
+    if not base then return nil end
+    for _, side in ipairs({ 1, -1 }) do
+        local e = out[side]
+        if e then
+            local dx, dz = e.x - base.wx, e.z - base.wz
+            local l = math.max(1, math.sqrt(dx * dx + dz * dz))
+            e.ox, e.oz = dx / l, dz / l
+        end
+    end
+    if not (out[1] or out[-1]) then out[1] = { x = base.wx, z = base.wz, ox = 0, oz = 0 } end
+    return out
+end
+
+-- FRONTS: the nanos a new front begins with, in order; true while the con is given one
+local function LeadNano(crew, c)
+    local lead = c.lane.lead
+    if not lead or c.cmdr or crew.bandStall then return false end
+    for i, sp in ipairs(lead) do
+        if sp.state == "free" then
+            if IssueBuild(crew, c, sp, "nano") then crew.leadNanos = (crew.leadNanos or 0) + 1; return true end
+            sp.state = "dead"
+        end
+    end
+    c.lane.lead = nil
+    return false
+end
+LC.LeadNano = LeadNano
+
+-- FRONT_NANO: the front of the strip beside c, chained from the last strip, before the band's cells go on
+local function FrontNano(crew, c, x, z, reach)
+    local F = BC("FRONT_NANO")
+    local spots = c.lane.nanoSpots
+    local S0 = crew.L.strips and crew.L.strips[BC("X_S0")]
+    if not (F and spots and S0) or spots == S0.spots or c.cmdr or crew.bandStall then return false end
+    local r = crew.lastRes
+    if ((r and (r.metalIncomeS or r.metalIncome)) or 0) < (F.INC or 0) or NanoPaced(crew) then return false end
+    local R2, have, best, bOut = 420 ^ 2, 0, nil, nil
+    for _, sp in ipairs(spots) do
+        if sp.m >= (F.ROWS or 2) then break end                    -- (spots are made front row first)
+        if sp.state == "ordered" or sp.state == "building" or sp.state == "nano" then have = have + 1 end
+    end
+    if have >= (F.N or 1) then return false end
+    for _, sp in ipairs(spots) do
+        if sp.m >= (F.ROWS or 2) then break end
+        if sp.state == "free" and Dist(x, z, sp.wx, sp.wz) <= reach + (F.WALK or 0) then
+            local out = math.abs(sp.bx - BC("X_S0")) - 8 * sp.m
+            if not bOut or out > bOut then
+                for _, o in ipairs(crew.L.nanos) do
+                    if o.band and (o.state == "ordered" or o.state == "building" or o.state == "nano") and (o.wx - sp.wx) ^ 2 + (o.wz - sp.wz) ^ 2 <= R2 then
+                        best, bOut = sp, out; break
+                    end
+                end
+            end
+        end
+    end
+    if not best then return false end
+    if not IssueBuild(crew, c, best, "nano") then best.state = "dead"; return false end
+    crew.frontNanos = (crew.frontNanos or 0) + 1
+    Spring.Echo(string.format("[BND] %d:%02d front nano %d at (%d, %d) by con %d (lane %d, %s)", math.floor(crew.frame / 1800),
+        math.floor(crew.frame / 30) % 60, crew.frontNanos, best.wx, best.wz, c.id, c.lane.id, c.lane.name or ""))
+    return true
+end
+
 function LC.BandNano(crew, c, x, z, reach, slot)
+    if GuardNano(crew, c, x, z, reach) then return true end
     -- EARLY_FOCUS = n (user 2026-12-21: "I do want to Concentrate the first few nanos"): the first n band nanos go on strip S0 (beside lab #1 and the
     -- commander, where the first lanes meet), front spots first, whatever the budget says, one going up at a time; only the cons beside S0 build them
     local nf = BC("EARLY_FOCUS")
@@ -1365,7 +1678,14 @@ function LC.BandNano(crew, c, x, z, reach, slot)
     if nf and nf > 0 and (crew.bandFocus or 0) < nf and S0 and c.lane.nanoSpots == S0.spots and LC.BandFocus(crew, c, x, z, reach, S0, nf) then
         return true
     end
-    if (crew.bandTokens or 0) <= 0 then return false end
+    if nf and nf > 0 and BC("FIRST_COVER") and (crew.bandFocus or 0) == 0 then return false end      -- (the first band nano is the focus rule's, the budget waits for it)
+    if FrontNano(crew, c, x, z, reach) then return true end
+    local t = slot or FirstFree(c.lane)
+    if NeedsCover(crew, c, t) and LC.BandNanoNormal(crew, c, x, z, reach, t, t) then
+        crew.bandCoverNanos = (crew.bandCoverNanos or 0) + 1
+        return true
+    end
+    if (crew.bandTokens or 0) <= 0 or (BC("NANO_PACE") and NanoPaced(crew)) then return false end
     if crew.bandEligible and not crew.bandEligible[c.id] then return false end     -- (SPREAD: the least-covered cons first)
     return LC.BandNanoNormal(crew, c, x, z, reach, slot)
 end
@@ -1375,7 +1695,7 @@ function LC.BandFocus(crew, c, x, z, reach, S0, nf)
         -- (eco_sim bndF2n: focus nanos at 1:21 on ~7 m/s stalled energy 26% of 0-2 min, and beside lab #1 their BP went 36% to army; so not before
         -- EARLY_FOCUS_INC m/s, and only on S0 spots out of lab #1's reach)
         local inc = crew.lastRes and (crew.lastRes.metalIncomeS or crew.lastRes.metalIncome) or 0
-        if inc < (BC("EARLY_FOCUS_INC") or 0) then return false end
+        if inc < (BC("EARLY_FOCUS_INC") or 0) or NanoPaced(crew) then return false end
         for _, s in ipairs(S0.spots) do if s.state == "ordered" or s.state == "building" then return false end end
         -- the spot: the band rule's (chained first, the least walk, the most free cells covered) on S0 -- not the front (eco_sim bndF: front spots stand
         -- beside lab #1, the starter and the held lab cells, nothing to build; 12:00 income 609 against 1278)
@@ -1384,7 +1704,22 @@ function LC.BandFocus(crew, c, x, z, reach, S0, nf)
         for _, sp in ipairs(S0.spots) do
             if sp.state == "free" and (sp.wx - lx) ^ 2 + (sp.wz - lz) ^ 2 < (BC("EARLY_FOCUS_LAB_R") or 0) ^ 2 then keep[#keep + 1] = sp; sp.state = "focusskip" end
         end
-        local best = LC.BandNanoSpot(crew, c, x, z, reach)
+        local best
+        local FC = (crew.bandFocus or 0) == 0 and BC("FIRST_COVER")
+        if FC then
+            local R2, bn, bd = BC("NANO_R") ^ 2, 0, 0
+            for _, sp in ipairs(S0.spots) do
+                local d = Dist(x, z, sp.wx, sp.wz)
+                if sp.state == "free" and d <= reach + (FC.WALK or 0) then
+                    local n = 0
+                    for _, s in ipairs(crew.L.slots) do
+                        if s.state == "free" and s.col < FC.COLS and (s.wx - sp.wx) ^ 2 + (s.wz - sp.wz) ^ 2 <= R2 then n = n + 1 end
+                    end
+                    if n > bn or (n == bn and best and d < bd) then best, bn, bd = sp, n, d end
+                end
+            end
+        end
+        best = best or LC.BandNanoSpot(crew, c, x, z, reach)
         for _, sp in ipairs(keep) do sp.state = "free" end
         if not best then return false end
         if IssueBuild(crew, c, best, "nano") then
@@ -1408,10 +1743,16 @@ end
 -- reach (nano_broker FOCUS); with none in reach it is left to the default (the lab).  The broker's army priority (ARMY, RAID_FOCUS) beats FOCUS.
 function LC.DirectFocus(crew)
     local NANO = crew.BP and crew.BP.NANO
-    if not (NANO and NANO.Assist and crew.focusSpots) then return end
+    local all = BC("FOCUS_ALL_INC") and ((crew.lastRes and (crew.lastRes.metalIncomeS or crew.lastRes.metalIncome)) or 0) < BC("FOCUS_ALL_INC")
+    if not (NANO and NANO.Assist and (crew.focusSpots or all)) then return end
     local frames = {}
     for fid, s in pairs(crew.byFrame) do
         if s.kind == "slot" and (s.cls == "mex" or s.cls == "wind" or s.cls == "estor") and Spring.GetUnitDefID(fid) and Spring.GetUnitIsBeingBuilt(fid) then
+            crew.frameSeen = crew.frameSeen or {}
+            crew.frameSeen[fid] = crew.frameSeen[fid] or crew.frame
+            local old = all and BC("FOCUS_OLD_S") and crew.frame - crew.frameSeen[fid] >= BC("FOCUS_OLD_S") * 30
+            frames[#frames + 1] = { id = fid, x = s.wx, z = s.wz, old = old }
+        elseif all and s.kind == "nano" and Spring.GetUnitDefID(fid) and Spring.GetUnitIsBeingBuilt(fid) then
             frames[#frames + 1] = { id = fid, x = s.wx, z = s.wz }
         end
     end
@@ -1419,7 +1760,16 @@ function LC.DirectFocus(crew)
     local eco = {}
     for _, f in ipairs(frames) do eco[f.id] = true end
     local R2 = (BC("NANO_R") + 24) ^ 2
-    for _, sp in ipairs(crew.focusSpots) do
+    local list = crew.focusSpots or {}
+    if all then                      -- (few nanos stand below FOCUS_ALL_INC: the starter's and the first band nanos)
+        list = {}
+        local nd = UnitDefNames and UnitDefNames.cornanotc
+        for _, id in ipairs(nd and Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), { nd.id }) or {}) do
+            local x, _, z = Spring.GetUnitPosition(id)
+            if x then list[#list + 1] = { unitID = id, wx = x, wz = z } end
+        end
+    end
+    for _, sp in ipairs(list) do
         local id = sp.unitID
         if id and Spring.GetUnitDefID(id) and not Spring.GetUnitIsBeingBuilt(id) then
             local cur = Spring.GetUnitIsBuilding(id)
@@ -1427,7 +1777,10 @@ function LC.DirectFocus(crew)
                 local best, bd
                 for _, f in ipairs(frames) do
                     local d = (f.x - sp.wx) ^ 2 + (f.z - sp.wz) ^ 2
-                    if d <= R2 and (not bd or d < bd) then best, bd = f.id, d end
+                    if d <= R2 then
+                        if f.old then d = d - 1e9 end
+                        if not bd or d < bd then best, bd = f.id, d end
+                    end
                 end
                 if best and NANO.Assist(NANO.PRIO.FOCUS, id, best) then crew.focusDirected = (crew.focusDirected or 0) + 1 end
             end
@@ -1435,15 +1788,15 @@ function LC.DirectFocus(crew)
     end
 end
 
-function LC.BandNanoNormal(crew, c, x, z, reach, slot)
+function LC.BandNanoNormal(crew, c, x, z, reach, slot, must)
     local t = slot or FirstFree(c.lane)
     if not t then return false end
     local cover = BandCover(crew, t.wx, t.wz)
     if cover >= BC("REACH_MAX") then return false end
-    local sp = LC.BandNanoSpot(crew, c, x, z, reach)
+    local sp = LC.BandNanoSpot(crew, c, x, z, reach, must)
     if not sp then return false end
     if IssueBuild(crew, c, sp, "nano") then
-        crew.bandTokens = crew.bandTokens - 1
+        crew.bandTokens = (crew.bandTokens or 0) - 1
         crew.bandNanos = (crew.bandNanos or 0) + 1
         if BC("LOG") then
             Spring.Echo(string.format("[BND] %d:%02d con %d (lane %d) nano at (%d, %d): %d in reach of its next cell, budget %d of %d (surplus %.0f)",
@@ -1498,6 +1851,7 @@ local function Decide(crew, c, res)
 
     if c.lane.band and LC.BandHelp(crew, c, x, z, reach) then return true end                          -- BANDS: help a nano frame in reach first
     if c.lane.band and LC.BandRadar(crew, c, x, z, reach) then return true end                         -- BANDS: a radar where none covers
+    if c.lane.band and LC.BandAA(crew, c, x, z, reach) then return true end                            -- BANDS: a Thistle where none covers
     if c.lane.band and not c.cmdr and LC.BandNano(crew, c, x, z, reach, slot) then return true end     -- BANDS: the nano interrupt
     if slot and slot.reserve == "estor" then
         if IssueBuild(crew, c, slot, "estor") then return true end
@@ -1519,7 +1873,7 @@ local function Decide(crew, c, res)
         end
         local first, second = "mex", "wind"
         if wantWind then first, second = "wind", "mex" end
-        if IssueBuild(crew, c, slot, first) or IssueBuild(crew, c, slot, second) then return true end
+        if IssueBuild(crew, c, slot, first) or IssueBuild(crew, c, slot, second) then CountBare(crew, c, slot); return true end
         slot.state = "dead"            -- blocked terrain: never offer it again
         return Decide(crew, c, res)
     end
@@ -1629,7 +1983,19 @@ function LC.QueueJob(crew, builderID, job)
     if not c then return false end
     job.state, job.tries = "queued", 0
     c.jobs = c.jobs or {}
-    c.jobs[#c.jobs + 1] = job
+    -- job.first (2026-12-23, game match1: the extra T2 lab waited 40 s three times behind its con's other jobs and was given up, 94k banked by 18:00):
+    -- before the con's other jobs; a job it is only walking to goes back on the list behind it
+    if job.first then
+        table.insert(c.jobs, 1, job)
+        local cj = c.curJob
+        if cj and cj.state == "ordered" and c.phase == "job" then
+            cj.state, cj.unitID, c.curJob, c.phase = "queued", nil, nil, "idle"
+            table.insert(c.jobs, 2, cj)
+            Spring.GiveOrderToUnit(c.id, CMD_STOP, {}, {})
+        end
+    else
+        c.jobs[#c.jobs + 1] = job
+    end
     if job.urgent then c.preempt = true end
     return true
 end
@@ -1723,9 +2089,11 @@ local function Step(crew, c, res)
             still = c.stillSince ~= nil and crew.frame - c.stillSince >= 20 and crew.frame - c.moveFrame >= 45
         end
         local t = c.lane.ordered and c.orderTarget        -- (ORDERED LANES: close enough to build the target counts as there)
-        if x and (d <= ARRIVE or (shared and (d <= 64 or (still and d <= 150)))
+        local exact = c.exact == c.stop.idx               -- (sent here again: 64 away was not near enough to place anything)
+        if x and (d <= ARRIVE or (shared and ((d <= 64 and not exact) or (still and d <= 150)))
                   or (t and t.state == "free" and LC.CanBuildFrom(c, t, x, z))) then
             c.phase, c.stillSince = "idle", nil
+            c.lastStop, c.lastStopF = c.stop.idx, crew.frame
         elseif x and crew.frame - c.moveFrame > (c.moveTimeout or MOVE_TIMEOUT) then
             -- Never arrived (blocked path, cliff, wreck in the corridor).  Retrying the same stop forever left builders
             -- "walking" for minutes without placing anything; after two timeouts the stop is skipped and the builder
@@ -1806,6 +2174,7 @@ local function Step(crew, c, res)
     if StepJob(crew, c) then return end
     if LC.PAUSED and not c.cmdr and c.phase == "idle" then return end      -- LC.PAUSED (share governor): no new slot until the army has its share
     if LC.CAP_FULL and c.phase == "idle" then return end                   -- LC.CAP_FULL (cap_mode ECO_ONLY): T1 eco is being culled, build none
+    if c.lane.lead and c.phase == "idle" and LeadNano(crew, c) then return end
     if Decide(crew, c, res) then
         -- (2026-12-15, user: "how much walk time"): a con's first build order on a lane, how long after it joined it -- the walk
         if not c.firstF and not c.cmdr then
@@ -1838,7 +2207,12 @@ local function Step(crew, c, res)
             Spring.Echo(string.format("[LN] builder %d: %s slot %d cannot be placed from its stop (%d, %d): given up", c.id, c.lane.name or "?", t.k, t.wx, t.wz))
             return
         end
-        if d <= ARRIVE or ((LC.LANE_CONS[c.lane.id] or 1) > 1 and d <= 64) then
+        -- EXACT (2026-12-23, game 012616: lane 9's con stood 58 from its stop from 9:15 to 14:00, two more like it): with HELP_LANES a con has arrived
+        -- at 64, but a lane with one con skips a stop only within ARRIVE -- so the same stop was ordered again, reached at once from where it stood, and
+        -- so on.  Ordered again to the stop it just came to, it goes all the way; nothing to place from there either, it skips the stop.
+        local again = c.lastStop == stop.idx and c.lastStopF and crew.frame - c.lastStopF < 90
+        if d <= ARRIVE or ((LC.LANE_CONS[c.lane.id] or 1) > 1 and d <= 64) or (again and c.exact == stop.idx) then
+            c.exact, c.lastStop = nil, nil
             -- Standing on the stop and Decide found nothing in reach.  Nano lane with the nano rule gated
             -- off: wait.  Otherwise the stop has nothing this builder can place (a slot Nearest sees from
             -- the stop but not from here): skip the stop for good instead of waiting on it forever.
@@ -1852,6 +2226,8 @@ local function Step(crew, c, res)
             end
             return
         end
+        c.exact = again and stop.idx or nil
+        if again then crew.exactN = (crew.exactN or 0) + 1 end
         c.stop, c.phase, c.moveFrame, c.ptr, c.stillSince = stop, "move", crew.frame, stop.idx, nil
         c.moveTimeout = MOVE_TIMEOUT + 2 * d            -- a con's first walk to a far lane of the long line takes minutes, not 20 s
         c.walks = (c.walks or 0) + 1
@@ -1895,14 +2271,15 @@ function LC.Update(crew, frame, res)
     if frame % 30 == 0 then FocusNanosOnWind(crew, res) end
     if crew.L.isBands and res and (frame % 30 == 0 or not crew.bandTokens) then
         BandBudget(crew, res)      -- (no nano in a real energy stall: E_STALL_FRAC)
-        if BC("EARLY_FOCUS_ECO") then LC.DirectFocus(crew) end
+        if BC("EARLY_FOCUS_ECO") or BC("FOCUS_ALL_INC") then LC.DirectFocus(crew) end
         if BC("LOG") and frame % 1800 == 0 then
             local nb, nl = 0, 0
             for _, c in pairs(crew.cons) do if c.lane.band then nb = nb + 1 end end
             for _, s in ipairs(crew.L.nanos) do if s.band and s.state == "nano" then nl = nl + 1 end end
-            Spring.Echo(string.format("[BND] %d:00 status: %d band builders, band nanos standing %d going up %d (ordered %d in all), budget %d (metal %.1f energy %.1f), helps %d (commander %d), placed-and-left %d, chained %d of %d (%d with a walk)",
+            Spring.Echo(string.format("[BND] %d:00 status: %d band builders, band nanos standing %d going up %d (ordered %d in all), budget %d (metal %.1f energy %.1f), helps %d (commander %d), placed-and-left %d, chained %d of %d (%d with a walk), stops walked to twice %d, cover nanos %d, cells started with no nano in reach %d of %d",
                 frame / 1800, nb, nl, crew.bandRising or 0, crew.bandNanos or 0, crew.bandAllow or 0, crew.bandAllowM or 0, crew.bandAllowE or 0,
-                crew.bandHelps or 0, crew.bandCmdrHelps or 0, crew.bandPlaced or 0, crew.bandChained or 0, crew.bandNanos or 0, crew.bandNanoWalks or 0))
+                crew.bandHelps or 0, crew.bandCmdrHelps or 0, crew.bandPlaced or 0, crew.bandChained or 0, crew.bandNanos or 0, crew.bandNanoWalks or 0, crew.exactN or 0,
+                crew.bandCoverNanos or 0, crew.bandBare or 0, crew.bandCells or 0))
         end
     end
     for id, c in pairs(crew.cons) do
@@ -1955,12 +2332,13 @@ function LC.OnUnitFinished(crew, unitID, defID)
     local s = crew.byFrame[unitID]
     if not s then return end
     crew.byFrame[unitID] = nil
-    s.state = (s.cls == "mex" and "mex") or (s.cls == "wind" and "wind") or (s.cls == "estor" and "estor") or (s.cls == "radar" and "radar") or "nano"
+    s.state = (s.cls == "mex" and "mex") or (s.cls == "wind" and "wind") or (s.cls == "estor" and "estor") or ((s.cls == "radar" or s.cls == "aa") and s.cls) or "nano"
     s.unitID = unitID
     if s.cls == "mex" then crew.nMex = crew.nMex + 1
     elseif s.cls == "wind" then crew.nWind = crew.nWind + 1
     elseif s.cls == "estor" then crew.nEstor = crew.nEstor + 1
     elseif s.cls == "radar" then crew.nRadar = (crew.nRadar or 0) + 1
+    elseif s.cls == "aa" then                                                -- (counted by LC.BandAA from the units)
     else crew.nNano = crew.nNano + 1 end
     for _, c in pairs(crew.cons) do
         if c.target == s then
@@ -1977,7 +2355,15 @@ function LC.MarkCulled(crew, unitID)
     return false
 end
 
-function LC.OnUnitDestroyed(crew, unitID)
+function LC.OnUnitDestroyed(crew, unitID, attackerID)
+    local AA = BC("AA")
+    if AA and AA.LOSS and not (attackerID and Spring.GetUnitTeam(attackerID) == Spring.GetMyTeamID()) then      -- (an air con shot down, not eaten by ours: LC.BandAA)
+        local d = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
+        if d and d.canFly and d.isBuilder then
+            local px, _, pz = Spring.GetUnitPosition(unitID)
+            if px then crew.airLost = crew.airLost or {}; crew.airLost[#crew.airLost + 1] = { x = px, z = pz, f = crew.frame or 0 } end
+        end
+    end
     for _, c in pairs(crew.cons) do
         local j = c.curJob
         if j and j.unitID == unitID and j.state == "building" then RetryJob(crew, c, j) end
@@ -1993,9 +2379,10 @@ function LC.OnUnitDestroyed(crew, unitID)
     end
     for _, list in ipairs({ crew.L.slots, crew.L.nanos }) do
         for _, o in ipairs(list) do
-            if o.unitID == unitID and (o.state == "mex" or o.state == "wind" or o.state == "nano" or o.state == "estor" or o.state == "radar") then
+            if o.unitID == unitID and (o.state == "mex" or o.state == "wind" or o.state == "nano" or o.state == "estor" or o.state == "radar" or o.state == "aa") then
                 if o.state == "mex" then crew.nMex = crew.nMex - 1
                 elseif o.state == "radar" then crew.nRadar = (crew.nRadar or 1) - 1
+                elseif o.state == "aa" then
                 elseif o.state == "estor" then crew.nEstor = crew.nEstor - 1
                 elseif o.state == "wind" then crew.nWind = crew.nWind - 1
                 else crew.nNano = crew.nNano - 1 end

@@ -20,6 +20,8 @@ end
 function BPR.SetLow(uid)
     if not uid then return end
     pending[uid] = nil
+    -- (band_high.lua: a band nano's rest state is HIGH; whoever borrowed it gives it back to that)
+    if WG and WG.PrioHome and WG.PrioHome[uid] then return end
     Spring.GiveOrderToUnit(uid, CmdPriority(), { 0 }, {})
 end
 

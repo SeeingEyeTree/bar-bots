@@ -208,3 +208,15 @@ The user reviews new concepts: "Sometimes a bad abstraction might be created but
 - **Status.**  `candidate` (arena only, one map, one faction pair).
 - **Sources.**  User 2026-12-17 ("how to win a reclaim field ... diving to try and kill or force enemy rez bots off the field"); the study above;
   the user's Mariposa game (principles.md, Reclaim).
+
+## Critical mass
+
+- **Definition.**  Some forces work only above a number set by the target.  Below it they are lost for nothing; a little above it they lose almost
+  nothing; far above it more adds little.  The number comes from how much must be disabled before it can shoot back.
+- **Why it matters.**  The right amount is a threshold to compute from what was scouted, not a share of income.  Sending part of it early is worse
+  than sending none.
+- **How it shows.**  Shurikens on a raid without AA: at 0.5-0.75 of the needed number 85% die, at 1-1.25 14%, at 1.25-1.5 9%.
+- **How to measure.**  Sweep the number against a fixed target; plot success and loss against number / need.
+- **Where it might break.**  Arena only; a target that spreads or retreats changes the need.  AA takes a near fixed toll whatever the number.
+- **Status.**  `candidate`.
+- **Sources.**  `studies/2026-12-22_shuriken_stun.md`.

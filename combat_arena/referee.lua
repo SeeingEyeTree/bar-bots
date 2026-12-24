@@ -57,6 +57,8 @@ local STICKY_K = { sticky2 = 2, sticky6 = 6, sticky_nocap = 1e9, sticky_near = 6
 local MODES = { move_through = true, move_stop = true, ring_hold = true, move_far_st = true, fight_st = true,
                 fight_switch = true, fight_nofocus = true, spread_line = true, holdfire = true, dyn_concave = true, sticky2 = true, sticky6 = true, sticky_nocap = true,
                 sticky_near = true }
+local STUN                    -- Shurikens against a raid (combat_arena/stun.lua), assigned where __STUN__ is injected below
+local SKIRM                   -- small Rascal fights (combat_arena/skirm.lua), assigned where __SKIRM__ is injected below
 local FIELD                   -- the reclaim-field contest (combat_arena/field.lua), assigned where __FIELD__ is injected below
 local POWER = { corafus = 4, coruwadves = 1 }
 local power = {}              -- [uid] = true
@@ -324,6 +326,16 @@ local function Spawn(c, sc)
         ax = bx - dir * sep
         GiveGrid(sb, 1, bx, c.cz, dir, 150)
         GiveGrid(eco, 1, bx + dir * 700, c.cz, dir, 170)
+    end
+    if sc.kind == "stun" then
+        c.sc, c.comp = sc, { a = ca, b = cb, sa = sa, sb = sb, eco = eco }
+        STUN.Spawn(c, sc, ca, cb)
+        return true
+    end
+    if sc.kind == "skirm" then
+        c.sc, c.comp = sc, { a = ca, b = cb, sa = sa, sb = sb, eco = eco }
+        SKIRM.Spawn(c, sc, ca, cb)
+        return true
     end
     GiveSide(ca, 0, ax, c.cz)
     GiveSide(cb, 1, bx + ((sc.kind == "eco" or sc.kind == "static") and dir * 250 or 0), c.cz)
@@ -1517,6 +1529,22 @@ local function Level2(c, f, aliveA, aliveB, hostTick)
     else
         for _, H in pairs(hs) do H.host:Update(f, H.ctx, true) end
     end
+    if f % 8 == 0 then                                             -- cfg.focus 5: bar_framework/shot_share.lua (2026-12-23, questions #130)
+        for _, side in ipairs({ "a", "b" }) do
+            local ct = c.sc.ctl and c.sc.ctl[side]
+            if type(ct) == "table" and ct.cfg and (ct.cfg.focus == 5 or ct.cfg.focus == 6) then        -- (6: 5 with our own units in the blast counted, OWN = 2)
+                c.share = c.share or {}
+                if not c.share[side] then
+                    c.share[side] = VFS.Include("LuaUI/Widgets/bar_framework/shot_share.lua").New(ct.cfg.focus == 6 and { OWN = ct.cfg.own or 2 } or nil)
+                    local _, _, _, _, _, ally = Spring.GetTeamInfo(SIDE_TEAM[side], false)
+                    c.share[side].ally = ally
+                end
+                local ids = {}
+                for _, r in ipairs(side == "a" and aliveA or aliveB) do if r.s.armed and not r.s.static then ids[#ids + 1] = r.uid end end
+                c.share[side].Step(f, ids)
+            end
+        end
+    end
     if f % FOCUS_EVERY == 0 then
         local noF = { holdfire = true, move_far_st = true, fight_switch = true, fight_nofocus = true, sticky2 = true, sticky6 = true, sticky_nocap = true, sticky_near = true }
         -- cfg.focus on a mode side (2026-12-17, aiming study): 0 none (engine targeting), 1 sticky weakest (the bot's contest focus), 2 sticky
@@ -1529,7 +1557,7 @@ local function Level2(c, f, aliveA, aliveB, hostTick)
                 if fc == 1 then FocusSticky(c, f, mine, foes, "sticky_nocap")
                 elseif fc == 2 then FocusSticky(c, f, mine, foes, "sticky_near")
                 elseif fc == 3 then FocusTurret(c, f, mine, foes)
-                elseif fc == 4 then FocusCross(c, f, mine, foes) end
+                elseif fc == 4 then FocusCross(c, f, mine, foes) end      -- (5: shot_share, below; 0: engine targeting)
             elseif not noF[modeOf[side] or ""] then Focus(c, f, mine, foes) end
         end
     end
@@ -1545,6 +1573,8 @@ local function EndFight(c, f, reason)
     for _, k in ipairs({ "set", "tool_a", "tool_b", "ref", "claim", "variant", "mult", "flak", "rep", "mix" }) do row[k] = c.sc[k] end
     if c.sead then row.sead = SEAD.Row(c, f); SEAD.Stop(c) end
     if c.field then row.field = FIELD.Row(c, f) end
+    if c.skirm then row.skirm = SKIRM.Row(c, f); c.skirm = nil end
+    if c.stun then row.stun = STUN.Row(c, f); c.stun = nil end
     if c.claimed then
         for _, side in ipairs({ "a", "b" }) do
             local bc = {}
@@ -1560,6 +1590,8 @@ local function EndFight(c, f, reason)
         end
     end
     Row(row)
+    for side, S in pairs(c.share or {}) do Spring.Echo(string.format("[SHARE1] %s side %s shots %d at a doomed target %d orders %d", tostring(c.sc.id), side, S.shots, S.dup, S.given)) end
+    c.share = nil
     c.hosts, c.claimed = nil, nil
     nFights = nFights + 1
     for _, side in ipairs({ "a", "b" }) do
@@ -1586,14 +1618,17 @@ local function StepFight(c, f)
         elseif c.sc.kind == "eco" and not ecoLeft and not armedB then reason = "b_dead"
         elseif not AnyHurts(aliveA, aliveB) and not AnyHurts(aliveB, aliveA) then reason = "stalemate"
         elseif f - c.t0 >= (c.sc.fight_s or ARENA.fight_s) * 30 then reason = "timeout"
-        elseif c.sead then reason = SEAD.Done(c, f) end
+        elseif c.sead then reason = SEAD.Done(c, f)
+        elseif c.stun then reason = STUN.Done(c, f) end
         if reason then EndFight(c, f, reason); return end
-        if c.sc.kind ~= "sead" then
+        if c.sc.kind ~= "sead" and c.sc.kind ~= "stun" and c.sc.kind ~= "skirm" then
             Leash(c, aliveA, f)
             Leash(c, aliveB, f)
         end
     end
     if (f - c.t0) % FIRE_EVERY == 0 then SampleFire(c, f, aliveA, "a"); SampleFire(c, f, aliveB, "b") end
+    if c.stun then STUN.Step(c, f); return end
+    if c.skirm then SKIRM.Step(c, f); return end
     if c.sead then SEAD.Step(c, f) end
     if c.sead and c.sead.active then
         -- side a is the SEAD controller's; side b is static
@@ -1605,6 +1640,8 @@ local function StepFight(c, f)
 end
 
 FIELD = nil --[[__FIELD__]]
+STUN = nil --[[__STUN__]]
+SKIRM = nil --[[__SKIRM__]]
 
 local function StepClear(c, f)
     local dt = f - c.t0
@@ -1730,8 +1767,10 @@ function widget:GameFrame(f)
                 c.state, c.t0 = "fight", f
                 c.fire, c.lineAt, c.shotStat, c.orders, c.dyn, c.dynStat, c.res = nil, nil, nil, nil, nil, nil, nil   -- per fight (2026-12-16: c.fire was per CELL, so every fight's fire stats included the earlier fights in that cell)
                 if SEAD and c.sc.kind == "sead" then SEAD.Start(c, f) end
+                if c.sc.kind == "stun" then STUN.Start(c, f) end
+                if c.sc.kind == "skirm" then SKIRM.Start(c, f) end
                 local aliveA, aliveB = Alive(c, "a"), Alive(c, "b")
-                if (c.sc.level or 1) == 1 and not (c.sead and c.sead.active) then Level1(c, f, aliveA, aliveB) end
+                if (c.sc.level or 1) == 1 and not c.stun and not c.skirm and not (c.sead and c.sead.active) then Level1(c, f, aliveA, aliveB) end
             end
         elseif c.state == "fight" then if c.field then FIELD.Step(c, f) else StepFight(c, f) end
         elseif c.state == "clear" then StepClear(c, f) end
@@ -1754,6 +1793,10 @@ function widget:GameFrame(f)
     end
 end
 
+function widget:UnitCommand(uid, defID, team, cmdID)
+    if SKIRM then SKIRM.Command(uid, cmdID) end
+end
+
 function widget:UnitDestroyed(uid, defID, team)
     if SEAD then SEAD.Destroyed(uid) end
     if power[uid] then
@@ -1772,6 +1815,7 @@ function widget:UnitDamaged(uid, defID, team, damage, paralyzer, weaponDefID, pr
     -- attacker's shell damage (the other side's first unit's best weapon, s.shot -- single-unit sides) = a shell that landed on this unit,
     -- smaller = splash (or a grazing hit).  Units hit per shell ~ hits / full.  eff = damage that counted (capped at the hp left).
     local c, vSide = unitCell[uid], unitSide[uid]
+    if c and c.skirm then SKIRM.Damaged(c, vSide, damage or 0, attackerID) end
     if c and (damage or 0) > 0 and c.units then
         local att = c.units[vSide == "a" and "b" or "a"][1]
         local shot = att and att.s.shot or 0

@@ -19,6 +19,10 @@ M.CFG = {
     AA_NAMES  = { cormist = true, corsent = true, coraak = true, corcrash = true, armsam = true, armyork = true, armaak = true, armjeth = true },   -- AA first, as well as UQ.is_dedicated_aa
     KEEP_R    = false,    -- (air_micro keepR / holdFrac, 2026-11-24: a keeper stays on its stunned unit; false = off)  e.g. 2400 / 0.6
     HOLD_FRAC = false,
+    -- WING (user 2026-12-22: "they can never go in 1 at a time"; false = off, true or a table of defence/stun_wing.lua's M.CFG keys): the Shurikens
+    -- fly as one force -- saved up at home until there are enough for a raid, in side by side, AA first.  Wasps stay as they were.
+    WING      = false,
+    WING_HOME_R = 220,    -- the waiting Shurikens' orbit (tight: they leave together)
 }
 
 function M.New(o)
@@ -35,6 +39,11 @@ function M.New(o)
         base = function() return o.centre() end,
         groupOf = function(uid) local ow = owner[uid]; return ow and A.byId and A.byId[ow.threat] or nil end }
 
+    local SW = C.WING and VFS.Include("LuaUI/Widgets/bar_framework/defence/stun_wing.lua").New{ ARMY = ARMY, UQ = UQ, EI = o.EI, allyID = o.allyID, tookScout = o.tookScout, raidAt = o.raidAt,
+        cfg = type(C.WING) == "table" and C.WING or nil } or nil
+    A.wing = SW
+    local function Winged(ow) return SW ~= nil and AM.STUN.NAMES[(UnitDefs[ow.defID] or {}).name or ""] == true end
+
     local function Value(defID)
         local d = UnitDefs[defID]
         return d and ((d.metalCost or 0) + (d.energyCost or 0) / 70) or 0
@@ -48,9 +57,18 @@ function M.New(o)
     function A.Owns(uid) return owner[uid] ~= nil end
     function A.SetArea(uid, id) local ow = owner[uid]; if ow and ow.area ~= id then ow.area = id; A.Release(uid) end end
     function A.AreaOf(uid) local ow = owner[uid]; return ow and ow.area end
-    function A.OnDestroyed(uid) owner[uid] = nil; AM.STUN.target[uid] = nil; AM.SPLIT_WASP.target[uid] = nil end
+    function A.OnDestroyed(uid, by) if SW and owner[uid] and Winged(owner[uid]) then SW.Dead(uid, by) end; owner[uid] = nil; AM.STUN.target[uid] = nil; AM.SPLIT_WASP.target[uid] = nil end
     function A.Count() local n = 0; for _ in pairs(owner) do n = n + 1 end; return n end
     function A.Units() return owner end
+    -- the units area_defence hands out threat by threat (WING: not the Shurikens)
+    function A.Shared()
+        if not SW then return owner end
+        local out = {}
+        for uid, ow in pairs(owner) do if not Winged(ow) then out[uid] = ow end end
+        return out
+    end
+    function A.Fly(frame) if SW then SW.Fly(frame) end end
+    function A.Stunners() local n = 0; for _, ow in pairs(owner) do if AM.STUN.NAMES[(UnitDefs[ow.defID] or {}).name or ""] then n = n + 1 end end; return n end
 
     local function Rec(uid, ow)
         local x, _, z = Spring.GetUnitPosition(uid)
@@ -74,7 +92,7 @@ function M.New(o)
     function A.Free()
         local out = {}
         for uid, ow in pairs(owner) do
-            if not ow.threat and ARMY.RoleOf(uid) ~= "RETREAT" then local u = Rec(uid, ow); if u then out[#out + 1] = u end end
+            if not ow.threat and not Winged(ow) and ARMY.RoleOf(uid) ~= "RETREAT" then local u = Rec(uid, ow); if u then out[#out + 1] = u end end
         end
         return out
     end
@@ -91,8 +109,27 @@ function M.New(o)
         A.byId = byId
         local per, idle = {}, {}
         spare = {}
+        if SW then
+            local ids, ths = {}, {}
+            for uid, ow in pairs(owner) do if Winged(ow) then ids[#ids + 1] = uid end end
+            for _, t in pairs(byId) do ths[#ths + 1] = t end
+            table.sort(ids)
+            local hx, hz = o.centre()
+            SW.Plan(frame, ids, ths, hx, hz)
+            local wx, wz, k, n = SW.waitX, SW.waitZ, 0, 0
+            for _, uid in ipairs(ids) do if not SW.Out(uid) then n = n + 1 end end
+            for _, uid in ipairs(ids) do
+                if wx and not SW.Out(uid) then
+                    k = k + 1
+                    local a, r = k * 2.4, C.WING_HOME_R * math.sqrt(k / n)
+                    local fo = SW.follow and SW.follow[uid]                       -- (STRIKE: along with the raid)
+                    ARMY.Claim(ARMY.PRIO.HOME_GUARD, uid, { role = "DEF_AIR", cmd = CMD_MOVE, x = fo and fo.x or wx + math.cos(a) * r, z = fo and fo.z or wz + math.sin(a) * r }, frame)
+                end
+            end
+        end
         for uid, ow in pairs(owner) do
-            if ow.threat and byId[ow.threat] then
+            if Winged(ow) then                                                    -- (ordered above)
+            elseif ow.threat and byId[ow.threat] then
                 local nm = (UnitDefs[ow.defID] or {}).name or ""
                 local P = AM.STUN.NAMES[nm] and AM.STUN or AM.SPLIT_WASP
                 local key = ow.threat .. ":" .. P.tag

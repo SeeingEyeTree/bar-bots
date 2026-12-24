@@ -204,6 +204,13 @@ LT.CFG = {
     -- units arrived at ~5:30); it is queued backwards from that deadline.  4 slots (2x2) on the other outer lane.
     VP_DONE_FRAME = 3 * 60 * 30 + 30 * 30,
     VP_MARGIN     = 10 * 30,
+    -- VP_MIN_INC (2026-12-22, user: "It is better to have 630 metal in eco when you only have ~1k invested total.  You want to add it on when the cost is
+    -- not very much"): the lab also waits for this metal income, or for VP_MIN_BANK metal banked.  false = the deadline alone
+    -- SPINE_OPEN_INC (2026-12-22, game 20261222_160131: SPINE_AT_VP tied the spine to that late air lab -- first block 6:01 vs 4:29, no army at
+    -- 8:00): the spine's first block opens at this metal income even if the line's lab does not stand yet.  false = off.
+    SPINE_OPEN_INC = false,
+    VP_MIN_INC    = false,
+    VP_MIN_BANK   = 600,
     VP_COLS       = 2,
     -- user 2026-10-26: the vehicle lab keeps its normal timing, but once its frame is placed every nano in reach builds it (NANO.PRIO.VP,
     -- re-checked each second) and, if an enemy was seen, its first units are VP_FIRST x VP_FIRST_UNIT (ahead of the spine's con).  false = old.
@@ -294,6 +301,14 @@ LT.CFG = {
     DECOY_LINE_GAP    = 1800,          -- frames between labs
     DECOY_LINE_HELPERS = 3,            -- spine cons that repair the frame
     DECOY_LINE_LAB    = ROLES.Get("lab_t2_bot"),
+    CONTAIN           = false,         -- (2026-12-22) one con goes forward: radars on the way, dragon's teeth on one side of the enemy base (line_transition/contain.lua)
+    FORWARD_CREW      = false,         -- (2026-12-23) three cons walk to 3k from the enemy base: radars, LLTs, lab frames as blocks, Twin Guards + a wall (line_transition/forward_crew.lua)
+    STRAT_BP          = false,         -- (2026-12-23) strategic build power: a pad with nanos round it that drops any lab and prints a play's units (line_transition/strat_bp.lua)
+    T2_DIRECT         = false,         -- (2026-12-22) the first T2 labs beside the line's band nanos (line_transition/t2_direct.lua): { { LAB, INC, AFTER_S, DOOR }, ... }
+    -- NANO_BRAKE = { PER, BANK_S, ON_S, OFF_S, FROM, AREA } (2026-12-23, #164, games e7 / r2: a nano per ~4 m/s with the metal bank empty, 25-30% of all metal from 8:00 to 12:00 into
+    -- nanos the income could not feed): from FROM m/s, under BANK_S seconds of income banked with the pull at the income for ON_S and more than a nano per PER m/s standing -> no NEW
+    -- nanos (mb.nanoHold): not from the bands' budget, a T2 area past AREA of its own, the strategic pad past its minimum, nor the spine.  Off after OFF_S of metal to spare.
+    NANO_BRAKE        = false,
     BAND_T2           = false,         -- (2026-12-21) the bands' T2 pass (line_transition/band_t2.lua): a table of its options
     LINE_LABS         = false,         -- (user 2026-12-15) T1 labs on lane-1 slots next to idle line nanos (line_transition/line_labs.lua): a table of its options
     CON_LAB2          = false,         -- (user 2026-12-15) a second T1 bot lab + 2 nanos for line cons after AFTER cons, at the start of the medoid fan row
@@ -333,6 +348,7 @@ LT.CFG = {
                                        -- round the base and rebuild lost ones (line_transition/radar_ring.lua)
     RADAR_RING_FRAME  = 5 * 60 * 30,
     RADAR_RING_CONS   = 2,
+    RADAR_RING_FORWARD = false,        -- (2026-12-23) { STEP = 1500, N = 2 }: towers further on toward the enemy too, and the ring runs in every phase (radar_ring.lua)
     RADAR_RING_N      = 6,             -- towers on the ring, the first toward the enemy
     RADAR_RING_OUT    = 900,           -- elmos outside our structures (90th-percentile radius round their centre)
     RADAR_RING_COVER  = 700,           -- a site with a tower of ours this close is done
@@ -524,7 +540,7 @@ local X = { LT = LT, CB = CB, BC = BC, CH = CH, Clock = Clock, Key = Key, jobs =
 -- a module reading an export that no earlier module made is an install-order mistake: fail at load, not 20 minutes into a game
 setmetatable(X, { __index = function(_, k) error("line_transition: X." .. tostring(k) .. " read before a module exported it (install order)", 2) end })
 for _, name in ipairs({ "con_orders", "grid_recovery", "grid_core", "grid_interrupts", "grid_helpers", "grid_retrofit",
-                        "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "con_lab", "line_labs", "spam_lab", "scout_lab", "lane_air_lab", "line_guard", "radar_ring", "line_decoy", "spine_cons", "band_t2",
+                        "energy", "nano_crew", "silo", "line_recovery", "second_lab", "t2bot_lab", "rez_lab", "con_lab", "strat_bp", "eco_ferry", "line_labs", "spam_lab", "scout_lab", "lane_air_lab", "line_guard", "radar_ring", "line_decoy", "spine_cons", "t2_direct", "contain", "forward_crew", "band_t2",
                         "nano_cols/nanos", "nano_cols/measure", "nano_cols/ferry", "nano_cols/plan", "nano_cols/fronts", "nano_cols/crews", "nano_cols/recovery" }) do
     VFS.Include(INC .. name .. ".lua").Install(X)
 end
@@ -1187,7 +1203,7 @@ local function SpineEnv(T, g)
             if not mb then return nil, 0 end
             return mb.urgency, mb.threats and #mb.threats or 0
         end,
-        Safe            = function(x, z, r) return not ThreatNear(T, x, z, r) end,    -- slot_spine REBUILD_NANOS
+        Safe            = function(x, z, r, minScore) return not ThreatNear(T, x, z, r, minScore) end,    -- slot_spine REBUILD_NANOS
         MexGridsReady   = function() return SpineMexGridsReady(T) end,
         GroundArmyValue = function() return SpineGroundArmyValue(T) end,
         -- slot_spine GRID (the forward spine, 2026-11-23): where home and the enemy are, what pulls the growth, ground it must keep off
@@ -1225,6 +1241,14 @@ local function SpineEnv(T, g)
         end,
         -- (bounded, OFFSHOOTS: only along the strip's predicted length -- an offshoot may stand past its far end)
         GridCellOK  = function(x, z, bounded) return not OnNanoCols(T, x, z, 336, bounded) end,
+        -- slot_spine GRID FRONT: the two ends of the bands' front edge (world), or nil
+        BandFront   = function()
+            if not (T.L and T.L.isBands) then return nil end
+            local x0, x1, _, z1 = T.LC.BandsBox()
+            local ax, az = T.LC.World(T.L, x0, z1)
+            local bx, bz = T.LC.World(T.L, x1, z1)
+            return ax, az, bx, bz
+        end,
         -- slot_spine GRID LEAP (2026-11-24): fly a spine nano to (x, z) with the unit side's air lift (WG.AirLift); false when there is none
         Lift        = function(uid, x, z, key)
             local L = T.WG and T.WG.AirLift
@@ -1395,7 +1419,7 @@ local function UpdateVehicleLab(T, frame, res)
     end
     local p = LT.LabPlan(T, res, x, z, site.builder, T.vpDefID)
     local fire = T.CFG.VP_DONE_FRAME - math.floor(p.t * 30) - T.CFG.VP_MARGIN
-    local nanosFirst = T.CFG.VP_NANOS_FIRST and not T.vpIsSecond
+    local nanosFirst = T.CFG.VP_NANOS_FIRST and not T.vpIsSecond and not T.vpGo      -- (OPENING_PACK: 12 band nanos stand by then; game 202756: 37 s lost)
     if nanosFirst then fire = fire - T.CFG.NANOS_FIRST_LEAD end
     if T.vpIsSecond then                         -- VP2: VP2_AFTER_S after the first stands, and once the bank covers it (or 60 s later regardless)
         fire = T.vp2Earliest and math.max(T.vp2Earliest, T.CFG.VP2_MIN_FRAME) or math.huge
@@ -1406,7 +1430,9 @@ local function UpdateVehicleLab(T, frame, res)
         Spring.Echo(string.format("[LT] %s vehicle lab plan: BP %.0f (%d nanos) -> %.0fs; start at %s for done by %s; bank %d",
             Clock(frame), p.bp, p.nanos, p.t, Clock(math.max(fire, 0)), Clock(T.CFG.VP_DONE_FRAME), res.metal))
     end
-    if frame < fire then return end
+    if T.packHold and not T.vpIsSecond then return end          -- (macro OPENING_PACK: the lab after the pack ...)
+    if frame < fire and not T.vpGo then return end
+    if T.CFG.VP_MIN_INC and not T.vpGo and not T.vpIsSecond and T.vpNanosPending == nil and res.metalIncome < T.CFG.VP_MIN_INC and res.metal < T.CFG.VP_MIN_BANK then return end
     if nanosFirst then      -- the lab's nanos first: the lane's con places them, the lab follows once they stand (or 40 s later)
         if T.vpNanosPending == nil then
             T.vpNanosPending, T.vpNanosFrame = 0, frame
@@ -1417,6 +1443,21 @@ local function UpdateVehicleLab(T, frame, res)
             Spring.Echo(string.format("[LT] %s vehicle lab: %d nanos first, then the lab", Clock(frame), T.vpNanosPending))
         end
         if T.vpNanosPending > 0 and frame - (T.vpNanosFrame or frame) < 1200 then return end
+    end
+    if T.vpGo and not T.vpIsSecond then          -- OPENING_PACK: the nearest free con, not the lane's (game 203556: it was 41 s down its lane)
+        local bid, bd
+        for id, c in pairs(T.crew.cons) do
+            local d, cx, _, cz = Spring.GetUnitDefID(id), Spring.GetUnitPosition(id)
+            local free = not c.curJob and not (c.jobs and #c.jobs > 0) and (c.phase == "idle" or c.phase == "move" or c.phase == "build")
+            if d and cx and free and not (UnitDefs[d].customParams or {}).iscommander and T.BP.CanBuild(d, ud.id) then
+                local dd = (cx - x) ^ 2 + (cz - z) ^ 2
+                if not bd or dd < bd or (dd == bd and id < bid) then bid, bd = id, dd end
+            end
+        end
+        if bid then
+            Spring.Echo(string.format("[LT] %s the nearest con %d places the lab (%d away)", Clock(frame), bid, math.sqrt(bd)))
+            site.builder = bid
+        end
     end
     -- urgent: the lane's con drops the slot it is on (it was seen stuck on one) and goes straight to the lab.
     LC.QueueJob(T.crew, site.builder, { name = ud.name, x = x, z = z, f = f, tag = T.vpTag or "vp", urgent = true })
@@ -1431,6 +1472,7 @@ end
 -- by its con alone while the nanos worked on other jobs).
 function LT.OnJobStarted(T, j)
     if j.tag == "vp2" then j.tag = "vp"; LT.OnJobStarted(Vp2(T), j); j.tag = "vp2"; return end
+    if X.IsT2DirectTag(j.tag) then X.T2DirectJobStarted(T, j); return end
     if j.tag == "t2bot" then T2BotJobStarted(T, j); return end
     if j.tag == "rezlab" then RezLabJobStarted(T, j); return end
     if j.tag == "conlab2" or j.tag == "cl2nano" then X.ConLab2JobStarted(T, j); return end
@@ -1457,6 +1499,7 @@ function LT.OnJobDone(T, j, state)
     if j.tag == "bt2nano" then return end      -- (BAND_T2: band_t2.lua watches its nano spots itself)
     if j.tag == "vp2" then j.tag = "vp"; LT.OnJobDone(Vp2(T), j, state); j.tag = "vp2"; return end
     if j.tag == "vp2nano" then j.tag = "vpnano"; LT.OnJobDone(Vp2(T), j, state); j.tag = "vp2nano"; return end
+    if X.IsT2DirectTag(j.tag) then X.T2DirectJobDone(T, j, state); return end
     if j.tag == "t2bot" or j.tag == "t2bnano" then T2BotJobDone(T, j, state); return end
     if j.tag == "rezlab" or j.tag == "rzlnano" then RezLabJobDone(T, j, state); return end
     if j.tag == "conlab2" or j.tag == "cl2nano" then X.ConLab2JobDone(T, j, state); return end
@@ -1517,7 +1560,7 @@ function LT.OnJobDone(T, j, state)
         T.vpDoneFrame = T.frame
         if not T.vpIsSecond then T.vp2Earliest = T.frame + T.CFG.VP2_AFTER_S * 30 end
         local gd = T.CFG.VP_RUSH and T.CFG.VP_FIRST_UNIT and UnitDefNames[T.CFG.VP_FIRST_UNIT]
-        if gd and T.threatFrame then
+        if gd and T.threatFrame and T.BP.CanBuild(Spring.GetUnitDefID(j.unitID), gd.id) then      -- (VP_NAME may be an air lab)
             for _ = 1, T.CFG.VP_FIRST do LT.OrderCon(T.WG, j.unitID, gd.id, T.frame, true) end
             Spring.Echo(string.format("[LT] %s vehicle lab: %d %s first (enemy about)", Clock(T.frame), T.CFG.VP_FIRST, gd.name))
         end
@@ -1629,6 +1672,11 @@ local function UpdateSpineOpen(T, frame)
     local C = T.CFG
     -- safety: a vehicle lab that never stands must not keep the spine shut for ever
     if T.spineOn and not T.spineOpened and not T.spineOpenWanted and C.VP2 and frame >= C.VP2_MIN_FRAME + (C.VP2_WAIT_MAX_S + 60) * 30 then T.spineOpenWanted = true end
+    -- SPINE_OPEN_INC: the line's lab is late (an air lab behind VP_MIN_INC): the spine does not wait for it past this income
+    if C.SPINE_OPEN_INC and T.spineOn and not T.spineOpened and not T.spineOpenWanted and frame % 30 == 0 then
+        local _, _, _, inc = Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")
+        if (inc or 0) >= C.SPINE_OPEN_INC then T.spineOpenWanted = true end
+    end
     if not (T.spineOpenWanted and T.spineOn and not T.spineOpened and frame % 30 == 0) then return end
     local ref, delay = T.vpDoneFrame or frame, 0
     if C.VP2 and T.vp2Phase ~= "off" then
@@ -1738,6 +1786,11 @@ function LT.Update(T, frame, res)
     end
     if T.CFG.CON_LAB2 then X.UpdateConLab2(T, frame, res) end      -- (every phase: con #20 can come before the air lab)
     if T.CFG.LINE_LABS then X.UpdateLineLabs(T, frame, res) end
+    X.UpdateContain(T, frame, res)      -- CONTAIN (every phase)
+    if T.CFG.FORWARD_CREW then X.UpdateForwardCrew(T, frame) end
+    if T.CFG.RADAR_RING_FORWARD then X.UpdateRadarRing(T, frame, res) end      -- (every phase: a bot on bands never gets to "grids", its ring was never built)
+    if T.CFG.T2_DIRECT then X.UpdateT2Direct(T, frame, res) end
+    if T.CFG.STRAT_BP then X.UpdateStratBP(T, frame, res); X.UpdateEcoFerry(T, frame) end
     if T.CFG.BAND_T2 then X.UpdateBandT2(T, frame, res) end
     -- NC_EARLY (2026-12-15): the nano-column block opens at FROM, before the line's air lab (UpdateGrids only runs once that stands) -- the
     -- block's air lab then comes from NC_AIRLAB_RECOVER (a ground con), and NC_FROM_LINE sends it line cons
@@ -1809,12 +1862,18 @@ end
 
 function LT.OnUnitCreated(T, unitID, defID, builderID)
     X.RadarRingCreated(T, unitID, defID, builderID)
+    X.ContainCreated(T, unitID, defID, builderID)
+    if T.CFG.FORWARD_CREW then X.ForwardCrewCreated(T, unitID, defID, builderID) end
     if T.spineOn then T.spineMod.OnUnitCreated(unitID, defID, builderID) end
 end
 
 function LT.OnUnitFinished(T, unitID, defID, x, z)
     local d = UnitDefs[defID]
     X.RadarRingFinished(T, unitID)
+    X.ContainFinished(T, unitID)
+    if T.CFG.FORWARD_CREW then X.ForwardCrewFinished(T, unitID) end
+    if T.CFG.STRAT_BP and X.StratUnitFinished(T, unitID, defID) then return end
+    if T.CFG.T2_DIRECT and X.T2DirectUnitFinished(T, unitID, defID) then return end
     if T.sg then T.sgMod.OnUnitFinished(T.sg, unitID, defID) end
     -- A finished advanced air lab orders no T2 cons itself unless T2_CONS_UP_FRONT: they are built only when a job wants one
     -- (UpdateRetrofitCons / MakeEnergyT2Con).  Up front is what kept the old STANCE_BOT's retrofits and fusions supplied.
@@ -1869,7 +1928,9 @@ end
 local function IsGroundCon(d) return BT.IsGroundCon(d) end
 
 -- a T1 bot con the radar ring ordered (line_transition/radar_ring.lua): macro_runtime does not count it as a line con
-function LT.RadarRingOwns(T, unitID) return X.RadarRingOwns(T, unitID) end
+function LT.RadarRingOwns(T, unitID) return X.RadarRingOwns(T, unitID) or X.ContainOwns(T, unitID) or X.ForwardCrewOwns(T, unitID) end      -- (or the contain con: contain.lua)
+
+function LT.ReserveCon(T, unitID) CB.Reserve(T.CB, unitID) end      -- (the nuke silo's con)
 
 function LT.AdoptCon(T, unitID, owner)
     local defID = Spring.GetUnitDefID(unitID)

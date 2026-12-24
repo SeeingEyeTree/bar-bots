@@ -101,6 +101,11 @@ local function DumpDefs()
             end
             local ok, dm = pcall(function() return wd.damages and wd.damages[0] end)
             if ok and dm then o.damage0 = dm end
+            local cd = UnitDefNames and UnitDefNames["corcom"]                -- (what it does to a commander: its own armour class)
+            local ok2, dc = pcall(function() return wd.damages[cd.armorType] end)
+            if ok2 and dc then o.damageCom = dc end
+            local ok3, ao = pcall(function() return { wd.damageAreaOfEffect, wd.edgeEffectiveness } end)
+            if ok3 and ao then o.aoe, o.edge = ao[1], ao[2] end
             Spring.Echo("[UWDEF] " .. enc(o))
         end
     end

@@ -100,6 +100,7 @@ return function(args)
         return s
     end
     local snippet = args.vacuum and ReadFile(root .. "ecosim/vac_snippet.lua") or nil   -- (was runs_stance/, untracked in 448c754: the default vacuum run crashed)
+    if snippet and args.vac_frames then snippet = snippet:gsub("> 1350", "> " .. tostring(math.floor(args.vac_frames))) end   -- (--vac-s: the army's life)
     for _, name in ipairs(args.widgets) do
         local path = root .. args.bot .. "/" .. name
         local src = ReadFile(path)

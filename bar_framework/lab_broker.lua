@@ -57,11 +57,14 @@ local LB = {}
 -- UNIT_ALLOW (nil = off; 2026-11-23, CORE_T1G "T1 units only"): { unitname = true, ... } -- a COMBAT unit (mobile, armed, not a builder or a
 -- factory) whose name is not in the set is never ordered: the want's pick is treated as nil and the next want is tried (once-per-name
 -- "[LabCtrl] UNIT_ALLOW" row).  Cons, scouts without weapons, transports, rez bots are not combat units and always pass.
-LB.CFG = { ORDER_GRACE = 120, PENDING_TIMEOUT = 600, LOG_EVERY = 3600, PENDING_FIRST = false, UNIT_ALLOW = nil }
+-- UNIT_BAN (nil = off; user 2026-12-23: "Don't make pounders just turn that off for now"): { unitname = true, ... } -- never ordered, whoever asks.
+LB.CFG = { ORDER_GRACE = 120, PENDING_TIMEOUT = 600, LOG_EVERY = 3600, PENDING_FIRST = false, UNIT_ALLOW = nil, UNIT_BAN = nil }
 
 local allowMemo = {}
 -- true when lb's UNIT_ALLOW lets defID through
 local function Allowed(lb, defID)
+    local ban = lb.cfg.UNIT_BAN
+    if ban and defID and UnitDefs and UnitDefs[defID] and ban[UnitDefs[defID].name] then return false end
     local allow = lb.cfg.UNIT_ALLOW
     if not allow or not defID then return true end
     local m = allowMemo[defID]
@@ -75,6 +78,13 @@ local function Allowed(lb, defID)
     return m
 end
 LB.Allowed = Allowed
+
+-- LIVE_SWAP (nil = off; user 2026-12-23: "Once the t2 lab is up the t1 labs make brutes"; game plan1: 90 Gators after it stood, from the anti-rush rule): a function
+-- (defID, labDefID) -> the unit ordered instead, or nil
+local function Swapped(lb, defID, lab)
+    local f = defID and lb.cfg.LIVE_SWAP
+    return f and f(defID, lab and lab.defID) or defID
+end
 
 local CMD_OPT_ALT, CMD_OPT_CTRL, CMD_OPT_INTERNAL = 128, 64, 8
 
@@ -198,10 +208,16 @@ local function Give(lb, defID, lab, how, frame)
     if how == "ahead" then lb.insert(lab.id, defID) else lb.order(lab.id, defID) end
 end
 
+-- HOLD (2026-12-22, macro OPENING_PACK): until `untilF` (or LB.Release) no want orders in this lab and outside orders go to the tail, so the
+-- units already queued come out first (game 202756: the opening's 2 bombers sat 3 min behind raid-answer units inserted ahead of them).
+function LB.Hold(lb, labID, untilF) lb.hold = lb.hold or {}; lb.hold[labID] = untilF end
+function LB.Release(lb, labID) if lb.hold then lb.hold[labID] = nil end end
+function LB.Held(lb, labID, frame) local h = lb.hold and lb.hold[labID]; return h ~= nil and frame < h end
+
 -- One lab, once per tick: the first want (by priority) with something to order orders it.  Returns the want's name and the
 -- first unit ordered, or nil.
 function LB.Service(lb, lab, frame)
-    if lab.skip or not lab.id then return nil end
+    if lab.skip or not lab.id or LB.Held(lb, lab.id, frame) then return nil end
     if lb.dirty then Sort(lb) end
     local id = lab.id
     local len = lb.queueLen(id) or 0
@@ -218,6 +234,7 @@ function LB.Service(lb, lab, frame)
         if not gated and not (last and frame - last < grace) and (not w.applies or w.applies(lab))
            and ((w.mode ~= "topup" and w.mode ~= "flush") or flush or len < DepthOf(lb, w, lab)) then
             local defID, why = w.pick(lab, frame, flush and 1 or len + 1)
+            defID = Swapped(lb, defID, lab)
             if defID and not Allowed(lb, defID) then defID = nil end
             if defID and flush then
                 -- clear the queue (the unit in progress too), then fill it from slot 1
@@ -248,7 +265,7 @@ function LB.Service(lb, lab, frame)
                 Record(lb, w, defID, lab, "tail", frame, n)
                 LB.Announce(lb, w, defID, lab, label, "tail", frame, n)
                 for slot = len + 2, depth do
-                    local more = w.pick(lab, frame, slot)
+                    local more = Swapped(lb, w.pick(lab, frame, slot), lab)
                     if not more or not Allowed(lb, more) then break end
                     n = n + 1
                     Give(lb, more, lab, "tail", frame)
@@ -275,9 +292,10 @@ function LB.Order(lb, labID, defID, frame, opts)
     opts = opts or {}
     if not Allowed(lb, defID) then return end
     local lab = { id = labID, defID = Spring.GetUnitDefID and Spring.GetUnitDefID(labID), nOrdered = 0 }
+    defID = Swapped(lb, defID, lab)
     local w = lb.byName.external
     if not w then w = { name = "external", prio = 0, pick = function() end, mode = "ahead", seq = 0, log = false }; lb.byName.external = w; lb.stats.external = 0 end
-    local how = opts.ahead and (lb.queueLen(labID) or 0) > 0 and "ahead" or "tail"
+    local how = opts.ahead and not LB.Held(lb, labID, frame) and (lb.queueLen(labID) or 0) > 0 and "ahead" or "tail"
     Give(lb, defID, lab, how, frame)
     Record(lb, w, defID, lab, how, frame, 1)
 end

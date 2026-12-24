@@ -409,6 +409,15 @@ local CFG = {
     --   MAX_GROUP_AV (2026-11-24, the user's game vs DRAGON_ECO: squads of 6-11, new production sent out as new squads): a group whose core is
     --   worth this much takes no joins while there is room for another group (MAX_GROUPS + WAVE_OVER_MAX) -- the free units make a new squad.
     JOIN_SAFE          = nil,
+    -- BIG (user 2026-12-23: "don't fight command the tigers don't have them use heavy push have them use raid logic. Make sure there is aa with them"; false = off):
+    -- { NAMES = { correap = true }, MIN_N = 12, FORM_MIN = 8, WAIT_S = 45, MAX_N = 40, MAX = 3 }: these units raid in groups of their own, never mixed with the fast
+    -- raiders and not counted against MAX_GROUPS.  A group leaves the stage with MIN_N of them (FORM_MIN after WAIT_S); new ones join the smallest big group whose way is
+    -- safe until it has MAX_N; at most MAX big groups.  Everything else is the raid logic (targets, turning away, commits, MOVE + set target).  army_groups kind "big".
+    --   CLUMP = { R = 600, DIST = 3000, RATIO = 1.5, CMDR_R = 1800, WAY = 2 } (2026-12-23, game n56: from 12:15 to 17:30 two groups of 12-24 Tigers went after single mexes worth 57, each by a
+    --   5-8k way round FLANK_DIVE's side, and 35 Tigers were sent through the base at a commander that was never hit): a big group goes for the CLUSTER of eco / build power / labs worth
+    --   most (summed over the R cells round it) over 1 + distance / DIST, whatever its side, straight there (the leg steering still bends round armies); it needs RATIO x the defence
+    --   in time; the open commander only within CMDR_R of it.  nil = the raiders' targets.
+    BIG                = false,
     -- NO_FIGHT (2026-11-24, user: "units are fight commanding some times.  They should never do that while raiding.  They should only ever pull back
     -- or go in ... it does measurably help them trade vs the army but that does not actually progress the game"): every FIGHT click_army would give a
     -- unit of a fast attack group (an unseen target, a commit with no live target, the core wait) is a MOVE to the same point.  Slow groups keep FIGHT.
@@ -423,6 +432,13 @@ local CFG = {
     -- stands).  Its sight feeds enemy_intel, which the target pick / turn-aways / steering read.  Released when the group ends.
     --   { UNITS = { "corfav", "armfav" }, AHEAD = 350, TAKE_R = 6000 }.  nil = off.
     GROUP_SCOUT        = nil,
+    -- MOMENTUM (2026-12-22, user on replay 2026-12-22_07-53-36: "you want to keep moving in genrally the same direction so that chacing units can't
+    -- catuch up and you spend less time turning sinc that slows the unit down" -- "Add the momentum for sure that is very important"): a fast attack
+    -- group keeps a heading; every MOVE claimed for one of its units more than MIN_D from the group's core is turned toward the new direction by at
+    -- most TURN_DEG_S a second (every unit's point by the same angle about the core: the line keeps its shape, the group arcs instead of
+    -- reversing).  The point is then moved off a building (CLEAR_R: "you cannot move on top of them").  nil = off.
+    --   { TURN_DEG_S = 45, MIN_D = 200, CLEAR_R = 70 }
+    MOMENTUM           = nil,
     NO_ATTACK_BEYOND   = 400,
     COMMIT_NO_MOBILE   = false,
     -- DIRECT_DIVE (2026-11-23, CORE_T1G, user: "When a raid goes out to attack it needs to commit into whatever target it is going for.  The longer
@@ -613,7 +629,7 @@ for _, f in ipairs({
     "group #%d focus fire: %d of %d core unit(s) on %d enemies in reach",
 }) do FOLD[f] = true end
 
-M.NIL_OPTIONS = { "PUSH_AVOID", "GROUP_SCOUT", "JOIN_SAFE", "WAVE_OVER_MAX", "TIME_DEF", "MAX_WAIT_JOIN_R", "LAUNCH_MAX_WAIT_MIN_AV", "FLANK_DIVE", "LAUNCH_MAX_WAIT_S", "FOCUS_AIR", "RETREAT_AWAY", "EVADE_ALLY", "STATIC_W", "FOCUS_FIRE", "SLOW_MEMORY", "HURT_STAY_DEEP", "EARLY_LAUNCH", "LAUNCH_RATIO_EARLY", "LAUNCH_PROD_S", "SIDE_R", "LEG_LEAD", "FIGHTER_IDLE_FRAC", "SCREEN_SKIP" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
+M.NIL_OPTIONS = { "PUSH_AVOID", "GROUP_SCOUT", "JOIN_SAFE", "WAVE_OVER_MAX", "TIME_DEF", "MAX_WAIT_JOIN_R", "LAUNCH_MAX_WAIT_MIN_AV", "FLANK_DIVE", "LAUNCH_MAX_WAIT_S", "FOCUS_AIR", "RETREAT_AWAY", "EVADE_ALLY", "STATIC_W", "FOCUS_FIRE", "SLOW_MEMORY", "HURT_STAY_DEEP", "EARLY_LAUNCH", "LAUNCH_RATIO_EARLY", "LAUNCH_PROD_S", "SIDE_R", "LEG_LEAD", "FIGHTER_IDLE_FRAC", "SCREEN_SKIP", "MOMENTUM" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
 function M.Init(o)
     if M.prof and M.profFn and M.ProfWrap then M.ProfWrap() end      -- (profiling with "fn" only: the "ca/fn/..." timers)
     MM, UQ, EI, ARMY = o.MM, o.UQ, o.EI, o.ARMY
@@ -1149,6 +1165,42 @@ local function FlankBase(frame, F)
     flankBase = { v = EI.Version(), fx = fx, fz = fz, cap = F.LAB_CAP, scale = F.LAB_SCALE, list = list }
     return list
 end
+-- BIG CLUMP: one record per R cell with eco / build power / labs in it -- its most valuable building, worth what stands in the 3 x 3 cells round it (once per EI version)
+function M._ClumpBase(frame, R)
+    if M._clumpV == EI.Version() and M._clumpL then return M._clumpL end
+    local cells, order = {}, {}
+    for _, t in ipairs(EI.RaidTargets(frame)) do
+        if not t.mobile and (t.eco or (t.bp or 0) > 0 or t.factory) then
+            local i, j, v = math.floor(t.x / R), math.floor(t.z / R), DamageValue(t)
+            local k = i * 1000 + j
+            local c = cells[k]
+            if not c then c = { i = i, j = j, v = 0, bv = -1 }; cells[k] = c; order[#order + 1] = k end
+            c.v = c.v + v
+            if v > c.bv or (v == c.bv and (t.uid or 0) < (c.t.uid or 0)) then c.t, c.bv = t, v end
+        end
+    end
+    local list = {}
+    for _, k in ipairs(order) do
+        local c, s = cells[k], 0
+        for di = -1, 1 do for dj = -1, 1 do local n = cells[(c.i + di) * 1000 + c.j + dj]; if n then s = s + n.v end end end
+        list[#list + 1] = { t = c.t, base = s }
+    end
+    M._clumpV, M._clumpL = EI.Version(), list
+    return list
+end
+-- the CLUMP options when g is a big group and they are set; the group's RATIO over the defence in time
+function M._Clump(g) return g and g.big and CFG.BIG and CFG.BIG.CLUMP or nil end
+-- (CLUMP.FINISH = { K, RATIO }: our army K x theirs with the ground won -- it goes in at RATIO: game n62, 85k against 18k and 40 Tigers massing for more at 19:00)
+-- (CLUMP.HOLD_S / BOLD_S: a big group that held HOLD_S goes, and asks no odds of the target's "defence in time" for BOLD_S -- it still steers away from an army it sees)
+function M._Ratio(g)
+    local C = M._Clump(g)
+    if C and g.boldF and Spring.GetGameFrame() < g.boldF then return 0 end
+    if C and C.FINISH then
+        local mb = WG and WG.MetalBot
+        if mb and (mb.groundLead or 1) >= (C.FINISH.K or 3) and Spring.GetGameFrame() - (mb.groundLeadF or -1e9) < 600 then return C.FINISH.RATIO or 0.6 end
+    end
+    return C and C.RATIO or (CFG.TIME_DEF and CFG.TIME_DEF.RATIO) or 1.3
+end
 local function CopyTarget(t)
     return { uid = t.uid, x = t.x, z = t.z, value = t.value, factory = t.factory, builder = t.builder,
              bp = t.bp, eco = t.eco, mobile = t.mobile, defID = t.defID }
@@ -1209,12 +1261,14 @@ local function FlankTarget(frame, g, groupValue)
     local V = math.max(1, groupValue or g.coreValue or g.value or 1)
     -- the score before defence is an upper bound (every TIME_DEF factor is <= 1): best first, and stop once nothing left can win
     local cands = {}
-    for _, b in ipairs(FlankBase(frame, F)) do
+    local C = M._Clump(g)
+    local near = C and (C.DIST or 3000) or F.NEAR_SCALE
+    for _, b in ipairs(C and M._ClumpBase(frame, C.R or 600) or FlankBase(frame, F)) do
         local t = b.t
         local s = b.base
-        if F.NEAR_SCALE and g.cx then s = s / (1 + Dist(g.cx, g.cz, t.x, t.z) / F.NEAR_SCALE) end      -- (NEAR_SCALE: the nearer, the better)
+        if near and g.cx then s = s / (1 + Dist(g.cx, g.cz, t.x, t.z) / near) end      -- (NEAR_SCALE: the nearer, the better)
         local _, lat = AxisCoords(ax, t.x, t.z)
-        cands[#cands + 1] = { t = t, s = s, side = (not g.side or (lat >= 0) == (g.side > 0)) }
+        cands[#cands + 1] = { t = t, s = s, side = (C ~= nil or not g.side or (lat >= 0) == (g.side > 0)) }
     end
     Heapify(cands)
     local nEval, maxEval = 0, (T and T.MAX_EVAL) or 80
@@ -1231,7 +1285,9 @@ local function FlankTarget(frame, g, groupValue)
                 local eta = math.min(Dist(g.cx, g.cz, t.x, t.z) * 1.3, T.REACT_DIST or 1e9) / GroupSpeed(g)   -- (x1.3: the flank detour)
                 local def = DefenceInTime(frame, t.x, t.z, eta)
                 s = s / (1 + def / V)
-                if V < (T.RATIO or 1.3) * def then s = s * (T.LOW or 0.05) end
+                if V < M._Ratio(g) * def then s = s * (T.LOW or 0.05) end
+                -- WAY (n60: 40 Tigers lost 36k going down the middle into the army our Banishers were fighting): the worst enemy army on the straight way there counts WAY times too
+                if C and C.WAY and CFG.JOIN_SAFE then s = s / (1 + C.WAY * PathThreat(frame, g.cx, g.cz, t.x, t.z) / V) end
                 for _, o in ipairs(groups) do
                     if o ~= g and o.target and Dist(t.x, t.z, o.target.x, o.target.z) < (T.OTHER_R or 1500) then s = s * (T.NEAR_OTHER or 0.3); break end
                 end
@@ -1308,6 +1364,53 @@ end
 -- A unit a behaviour holds (o.isHeld: kite's step back) is left alone, except by `force` (commit / escape orders).
 local claimSpec, claimSpecF = {}, 0
 local CLAIM_SKIP_F, CLAIM_SKIP_EPS = 45, 100
+-- MOMENTUM: the group's heading turns at most TURN_DEG_S a second; the point is rotated about the group's core by what is left of the turn
+-- (a field of M, not a local: the main chunk is at Lua's 200-local limit -- "main function has more than 200 local variables", real game 2026-12-22)
+M.MomentumPoint = function(frame, g, x, z)
+    local Mo = CFG.MOMENTUM
+    local dx, dz = x - g.cx, z - g.cz
+    local d = math.sqrt(dx * dx + dz * dz)
+    if d < (Mo.MIN_D or 200) then return x, z end
+    local a = math.atan2(dz, dx)
+    if g.momF ~= frame then
+        g.momF = frame
+        if not g.head or frame - (g.headF or -1e9) > 300 then
+            g.head, g.headF, g.momRot = a, frame, 0
+        else
+            local dt = math.min(2, math.max(1 / 30, (frame - g.headF) / 30))
+            local diff = (a - g.head + math.pi) % (2 * math.pi) - math.pi
+            local maxT = math.rad(Mo.TURN_DEG_S or 45) * dt
+            local turn = math.max(-maxT, math.min(maxT, diff))
+            if math.abs(diff) > maxT then g.momLimited = (g.momLimited or 0) + 1 end
+            g.head, g.headF = g.head + turn, frame
+            g.momRot = turn - diff                          -- the point's angle a goes to a + momRot = the new heading
+        end
+    end
+    local r = g.momRot or 0
+    if r ~= 0 then
+        local c, s = math.cos(r), math.sin(r)
+        dx, dz = dx * c - dz * s, dx * s + dz * c
+        x, z = MM.Clamp(g.cx + dx, g.cz + dz, CFG.MARGIN)
+    end
+    -- off buildings: the nearest clear point on a ring round it
+    local R = Mo.CLEAR_R or 70
+    local function Clear(px, pz)
+        for _, u in ipairs(Spring.GetUnitsInCylinder(px, pz, R) or {}) do
+            local ud = UnitDefs[Spring.GetUnitDefID(u) or -1]
+            if ud and (ud.isBuilding or (ud.speed or 0) == 0) then return false end
+        end
+        return true
+    end
+    if not Clear(x, z) then
+        for k = 0, 7 do
+            local an = k * math.pi / 4
+            local px, pz = MM.Clamp(x + math.cos(an) * 2 * R, z + math.sin(an) * 2 * R, CFG.MARGIN)
+            if Clear(px, pz) then g.momCleared = (g.momCleared or 0) + 1; return px, pz end
+        end
+    end
+    return x, z
+end
+
 local function Claim(frame, uid, cmd, x, z, targetID, force)
     if not force and isHeld(uid, frame) then return end
     if cmd == CMD_FIGHT and CFG.NO_FIGHT then                     -- NO_FIGHT: a fast attack group's units only go in or pull back
@@ -1329,6 +1432,10 @@ local function Claim(frame, uid, cmd, x, z, targetID, force)
             end
             cmd, targetID = CMD_MOVE, nil
         end
+    end
+    if CFG.MOMENTUM and cmd == CMD_MOVE and x then
+        local g = byId[unitGroup[uid]]
+        if g and not g.slow and g.state == "attack" and g.cx then x, z = M.MomentumPoint(frame, g, x, z) end
     end
     -- (one spec table per unit, refilled: a fresh table per claim was most of click_army's garbage -- 2026-11-25 speed pass.  A spec the broker
     -- still holds for the unit's frame is never refilled: a new table then.)
@@ -1567,7 +1674,7 @@ end
 -- Fast groups are the MAX_GROUPS; the slow group is the one more, so at most MAX_GROUPS + 1 are out.
 local function FastCount()
     local n = 0
-    for _, g in ipairs(groups) do if not g.slow and g.state ~= "proxy" and not g.dive then n = n + 1 end end
+    for _, g in ipairs(groups) do if not g.slow and not g.big and g.state ~= "proxy" and not g.dive then n = n + 1 end end
     return n
 end
 
@@ -1628,6 +1735,9 @@ local function EndGroup(frame, g, reason, n)
     Log(frame, "group #%d end (%s): %d of peak %d left after %ds | totals kills=%d bp=%d value=%d lost=%d units/%d",
         g.id, reason, n, g.peakN, math.floor((frame - g.startF) / 30),
         totals.kills, totals.killBP, totals.killValue, totals.lostUnits, totals.lostValue)
+    if CFG.MOMENTUM and (g.momLimited or g.momCleared) then
+        Log(frame, "group #%d momentum: %d turns limited, %d move points moved off a building", g.id, g.momLimited or 0, g.momCleared or 0)
+    end
     g.state, g.fallFrame, g.target = "fall", frame, nil
     groupEnds[#groupEnds + 1] = { f = frame, killed = g.killV or 0, lost = g.lostV or 0, reason = reason }
     if #groupEnds > 50 then table.remove(groupEnds, 1) end
@@ -2440,7 +2550,7 @@ local function Engage(frame, g, list, cx, cz, fightV)
     if t and CFG.TIME_DEF and CFG.TIME_DEF.COMMIT_WIN then
         local TD = CFG.TIME_DEF
         local def = DefenceInTime(frame, cx, cz, 0, TD.SEEN_ONLY)
-        if fightV < (TD.RATIO or 1.3) * def then
+        if fightV < M._Ratio(g) * def then
             -- it cannot win here: no commit -- the spot is avoided and the group turns away (the target pick / HOLD_LOW take it from here)
             g.avoidPts = g.avoidPts or {}
             g.avoidPts[#g.avoidPts + 1] = { x = t.x, z = t.z, untilF = frame + (TD.AVOID_S or 60) * 30 }
@@ -2448,7 +2558,7 @@ local function Engage(frame, g, list, cx, cz, fightV)
             if frame - (g.noCommitLogF or -99999) >= 300 then
                 g.noCommitLogF = frame
                 Log(frame, "group #%d does NOT commit at (%d,%d): defence %d vs core %d (needs %.1fx) -- turns away", g.id, t.x, t.z, def, fightV,
-                    TD.RATIO or 1.3)
+                    M._Ratio(g))
             end
             return nil
         end
@@ -2737,6 +2847,13 @@ function ESC.Of(g, frame)
 end
 -- SAFE_ROUTE (unit_runtime): bar_framework/safe_route.lua; long marches head for its next corner
 function M.SetRouter(sr) ESC.router = sr end
+-- (SAFE_ROUTE.BIG_ONLY: only the big groups on their way to a cluster are routed)
+function M.SetBigRouter(sr) ESC.bigRouter = sr end
+function ESC.BigRoute(frame, g, cx, cz, tx, tz, v)
+    local sr = ESC.bigRouter
+    if sr and Dist(cx, cz, tx, tz) > sr.CFG.ROUTE_MIN then return sr.Next(frame, cx, cz, tx, tz, "ground", v, "big" .. g.id) end
+    return tx, tz, false
+end
 function ESC.Route(frame, key, cx, cz, tx, tz, v)
     local sr = ESC.router
     if sr and Dist(cx, cz, tx, tz) > sr.CFG.ROUTE_MIN then return sr.Next(frame, cx, cz, tx, tz, "ground", v, key) end
@@ -2991,9 +3108,11 @@ function ESC.SoftTarget(frame, g, fightV, cx, cz)
     local F, T = CFG.FLANK_DIVE, CFG.TIME_DEF
     if not F then return nil end
     local list = {}
-    for _, b in ipairs(FlankBase(frame, F)) do
+    local C = M._Clump(g)
+    local near = C and (C.DIST or 3000) or F.NEAR_SCALE
+    for _, b in ipairs(C and M._ClumpBase(frame, C.R or 600) or FlankBase(frame, F)) do
         local s = b.base
-        if F.NEAR_SCALE then s = s / (1 + Dist(cx, cz, b.t.x, b.t.z) / F.NEAR_SCALE) end
+        if near then s = s / (1 + Dist(cx, cz, b.t.x, b.t.z) / near) end
         list[#list + 1] = { t = b.t, s = s }
     end
     table.sort(list, function(a, b) if a.s ~= b.s then return a.s > b.s end return (a.t.uid or 0) < (b.t.uid or 0) end)
@@ -3003,7 +3122,7 @@ function ESC.SoftTarget(frame, g, fightV, cx, cz)
         local def = DefenceInTime(frame, t.x, t.z, math.min(dT * 1.3, T.REACT_DIST or 1e9) / GroupSpeed(g))
         local avoid = false
         for _, a in ipairs(g.avoidPts or {}) do if frame < a.untilF and Dist(t.x, t.z, a.x, a.z) < (T.AVOID_R or 1200) then avoid = true; break end end
-        if not avoid and fightV >= (T.RATIO or 1.3) * def then
+        if not avoid and fightV >= M._Ratio(g) * def then
             local r = CopyTarget(t); r.def = def
             return r
         end
@@ -3149,6 +3268,7 @@ local function UpdateAttackBody(frame, g, list)
 
     -- the enemy commander, when it is out in the open, beats everything and pulls every group
     local cmdr = CommanderTarget(frame, fightV, g.target and g.target.commander)
+    if cmdr and M._Clump(g) and Dist(cx, cz, cmdr.x, cmdr.z) > (M._Clump(g).CMDR_R or 1800) then cmdr = nil end
     if cmdr then
         if g.target and g.target.commander then
             g.target.x, g.target.z, g.target.picked = cmdr.x, cmdr.z, frame     -- it walks: follow it
@@ -3191,7 +3311,7 @@ local function UpdateAttackBody(frame, g, list)
             local dT = Dist(cx, cz, g.target.x, g.target.z)
             if dT > (T.COMMIT_R or 700) then
                 local def = DefenceInTime(frame, g.target.x, g.target.z, math.min(dT, T.REACT_DIST or 1e9) / GroupSpeed(g), T.SEEN_ONLY)
-                if fightV < (T.RATIO or 1.3) * def then
+                if fightV < M._Ratio(g) * def then
                     g.avoidPts = g.avoidPts or {}
                     g.avoidPts[#g.avoidPts + 1] = { x = g.target.x, z = g.target.z, untilF = frame + (T.AVOID_S or 60) * 30 }
                     Log(frame, "group #%d turns away from (%d,%d): defence in time %d vs core %d (%dm out) -- a softer target", g.id,
@@ -3229,7 +3349,13 @@ local function UpdateAttackBody(frame, g, list)
             g.holdCheckF = frame
             local dT = Dist(cx, cz, g.target.x, g.target.z)
             local def = DefenceInTime(frame, g.target.x, g.target.z, math.min(dT * 1.3, T.REACT_DIST or 1e9) / GroupSpeed(g), T.SEEN_ONLY)
-            local need = (T.RATIO or 1.3) * def
+            -- HOLD_S (user 2026-11-24: "never waiting more than 20 seconds to group up units"; games n79-n89: Tiger groups held 66-315 s for the enemy's whole army)
+            local BC = M._Clump(g)
+            if BC and BC.HOLD_S and g.hold and frame - g.hold.f >= BC.HOLD_S * 30 then
+                g.boldF = frame + (BC.BOLD_S or 60) * 30
+                Log(frame, "group #%d held %ds: it goes whatever the odds (defence in time %d vs core %d)", g.id, math.floor((frame - g.hold.f) / 30), def, fightV)
+            end
+            local need = M._Ratio(g) * def
             local airShort, ag = AirGateShort(frame)
             -- SOFT_SWITCH (2026-12-16, user: "What are those raid groups doing at 10:52.  They effectivly stand still for +20 seconds"; game t1g_47a:
             -- groups massed 12-150 s for a target they could not take): before holding, the best target the group CAN take now (2x the defence in
@@ -3244,7 +3370,8 @@ local function UpdateAttackBody(frame, g, list)
                     need = 0
                 end
             end
-            if fightV < need or airShort then
+            -- HOLD_ONCE (2026-12-23, game n91 15:15: a group at x 8,000 took a hold point 3,000 behind it, walked there and set out again): a big group that has set out holds no more
+            if (fightV < need or airShort) and not (BC and BC.HOLD_ONCE and g.wentF and not g.hold) then
                 if g.hold and airShort and not g.hold.air then
                     g.hold.air = true
                     Log(frame, "group #%d keeps massing: enemy air-to-ground %d seen, fighters %d (AIR_GATE)", g.id, ag, airGate.fighterV or 0)
@@ -3323,7 +3450,7 @@ local function UpdateAttackBody(frame, g, list)
         if g.hold and T.HOLD_MERGE then
             local big, bv
             for _, o in ipairs(groups) do
-                if o ~= g and o.state == "attack" and not o.slow and o.cx and Dist(o.cx, o.cz, cx, cz) <= T.HOLD_MERGE
+                if o ~= g and o.state == "attack" and not o.slow and (o.big or false) == (g.big or false) and o.cx and Dist(o.cx, o.cz, cx, cz) <= T.HOLD_MERGE
                    and (o.coreValue or o.value or 0) >= fightV and (not bv or (o.coreValue or 0) > bv) then big, bv = o, o.coreValue or 0 end
             end
             if big then
@@ -3515,7 +3642,7 @@ local function UpdateAttackBody(frame, g, list)
             if visible then Claim(frame, u.uid, CMD_ATTACK, tx, tz, g.target.uid)
             else Claim(frame, u.uid, CMD_FIGHT, tx, tz) end
         end
-    elseif CFG.FLANK_DIVE and g.side and g.target and not g.target.commander and g.flankFor ~= g.target.uid then
+    elseif CFG.FLANK_DIVE and g.side and g.target and not g.target.commander and g.flankFor ~= g.target.uid and not M._Clump(g) then
         -- FLANK_DIVE (two stages, 2026-11-24 after game D2: one flank point 45% along left a 5-7k straight "dive" through the middle):
         --   1. out to the side: LAT x the axis off it, ALONG of the way in;
         --   2. along the side to a point BESIDE the target, BESIDE_R from it on its outer side (away from the enemy labs, toward this group's side);
@@ -3586,6 +3713,18 @@ local function UpdateAttackBody(frame, g, list)
             end
         else
             for _, u in ipairs(core) do Claim(frame, u.uid, CMD_MOVE, tx, tz) end
+        end
+    elseif M._Clump(g) and g.target and not g.target.commander and Dist(cx, cz, tx, tz) > (M._Clump(g).DIVE or 1500) then
+        -- BIG CLUMP: straight for the cluster, the leg steering bends it round armies on the way; the dive from DIVE away
+        -- (SAFE_ROUTE.BIG_ONLY, 2026-12-23, game n85: 25 Tigers walked up to 24 Banishers in the middle and turned back, again and again, 15:42 to 18:06)
+        g.wentF = g.wentF or frame
+        local vx, vz, routed = ESC.BigRoute(frame, g, cx, cz, tx, tz, fightV)
+        local lx, lz = LegPoint(frame, cx, cz, vx, vz, fightV, g.target.uid, core)
+        for _, u in ipairs(core) do Claim(frame, u.uid, CMD_MOVE, lx, lz) end
+        if frame - (g.flankLogF or -99999) >= 600 then
+            g.flankLogF = frame
+            Log(frame, "group #%d goes %s for the cluster at (%d,%d), %dm from it, core av=%d", g.id, routed and string.format("round by (%d,%d)", vx, vz) or "straight",
+                tx, tz, Dist(cx, cz, tx, tz), fightV)
         end
     elseif CFG.DIRECT_DIVE and g.target then
         -- DIRECT_DIVE: straight at the target, whatever is on the way
@@ -3724,7 +3863,7 @@ end
 
 local function UpdateAttack(frame, g, list)
     if CFG.SPLIT then list = ESC.Split(frame, g, list) end
-    if CFG.DETACH then list = ESC.Detach(frame, g, list) end
+    if CFG.DETACH and not g.big then list = ESC.Detach(frame, g, list) end
     local P = M.prof
     if not P then return UpdateAttackBody(frame, g, list) end
     local t0, m0 = P.Begin()
@@ -3812,7 +3951,7 @@ end
 local function WeakestAttacker()
     local best
     for _, g in ipairs(groups) do
-        if not g.slow and g.state == "attack" and g.cx and (not best or g.value < best.value) then best = g end
+        if not g.slow and not g.big and g.state == "attack" and g.cx and (not best or g.value < best.value) then best = g end
     end
     return best
 end
@@ -3827,6 +3966,63 @@ local function JoinGroup(frame, g, u)
     if g.cx then Claim(frame, u.uid, CMD_MOVE, g.cx, g.cz) end
 end
 M._JoinGroup = JoinGroup
+
+-- BIG: the free big units (see CFG.BIG); returns the other free units
+function M.BigAlive() return M._bigN or 0 end
+-- a big unit goes out with its group: the defence does not borrow it
+function M.IsBig(defID)
+    local d = CFG.BIG and UnitDefs[defID or -1]
+    return d ~= nil and d ~= false and CFG.BIG.NAMES[d.name] == true
+end
+function M._BigFree(frame, rest, foeKnown)
+    local B = CFG.BIG
+    local keep, big = {}, {}
+    for _, u in ipairs(rest) do
+        local d = UnitDefs[u.defID or Spring.GetUnitDefID(u.uid) or -1]
+        if d and B.NAMES[d.name] then big[#big + 1] = u else keep[#keep + 1] = u end
+    end
+    local out, nOut = {}, 0
+    for _, g in ipairs(groups) do if g.big and g.state == "attack" then out[#out + 1] = g; nOut = nOut + 1 end end
+    local count = {}
+    for _, id in pairs(unitGroup) do count[id] = (count[id] or 0) + 1 end
+    M._bigN = #big
+    for _, g in ipairs(out) do M._bigN = M._bigN + (count[g.id] or 0) end
+    if #big == 0 then M._bigF = nil; return keep end
+    table.sort(out, function(a, b) local ca, cb = count[a.id] or 0, count[b.id] or 0; if ca ~= cb then return ca < cb end return a.id < b.id end)
+    -- the free ones by where they stand: the whole clump joins, or none of it
+    local wait, cells, order = {}, {}, {}
+    for _, u in ipairs(big) do
+        local k = math.floor(u.x / 800) .. ":" .. math.floor(u.z / 800)
+        local c = cells[k]
+        if not c then c = { v = 0, x = 0, z = 0, units = {} }; cells[k] = c; order[#order + 1] = k end
+        c.units[#c.units + 1] = u; c.v, c.x, c.z = c.v + u.v, c.x + u.x, c.z + u.z
+    end
+    table.sort(order)
+    local joined = 0
+    for _, k in ipairs(order) do
+        local c = cells[k]
+        local x, z, to = c.x / #c.units, c.z / #c.units, nil
+        for _, g in ipairs(out) do
+            if g.cx and (count[g.id] or 0) + #c.units <= (B.MAX_N or 40) and PathThreat(frame, x, z, g.cx, g.cz) <= 0.5 * c.v + 150 then to = g; break end
+        end
+        for _, u in ipairs(c.units) do if to then JoinGroup(frame, to, u); joined = joined + 1 else wait[#wait + 1] = u end end
+        if to then count[to.id] = (count[to.id] or 0) + #c.units end
+    end
+    if joined > 0 then Log(frame, "BIG: %d join a big group", joined) end
+    if #wait == 0 then M._bigF = nil; return keep end
+    SendToStage(frame, wait)
+    local at = {}
+    for _, u in ipairs(wait) do if Dist(u.x, u.z, stageX, stageZ) <= CFG.STAGE_JOIN_R then at[#at + 1] = u end end
+    if #at == 0 then M._bigF = nil elseif not M._bigF then M._bigF = frame end
+    if foeKnown and mode ~= "hold" and nOut < (B.MAX or 3)
+       and (#at >= (B.MIN_N or 12) or (#at >= (B.FORM_MIN or 8) and frame - (M._bigF or frame) >= (B.WAIT_S or 45) * 30)) then
+        local g = Launch(frame, at, false)
+        g.big = true
+        M._bigF = nil
+        Log(frame, "BIG group #%d of %d goes out (%d big group(s) out before it)", g.id, #at, nOut)
+    end
+    return keep
+end
 
 -- raid_response CONTACTS (user 2026-10-30): interceptors that met a contact far out are already close to the enemy, so they raid from
 -- where they stand -- a new group while one is free, else they join the weakest attacking group -- instead of walking back to the stage.
@@ -4329,13 +4525,18 @@ function M.Update(frame)
 
     --  holdHome (unit_runtime HOLD_HOME): a ground raid is on the base -- new production is not added to the groups or sent to the stage; it stays where it is (role nil), which
     --  raid_response answers with (units inside a group never respond)
-    if holdHomeFn and holdHomeFn() then rest = {} end
+    if holdHomeFn and holdHomeFn() then
+        local big = {}
+        if CFG.BIG then for _, u in ipairs(rest) do if M.IsBig(u.defID or Spring.GetUnitDefID(u.uid)) then big[#big + 1] = u end end end      -- (the big group forms and goes whatever is on at home)
+        rest = big
+    end
+    if CFG.BIG then rest = M._BigFree(frame, rest, foeKnown) end
 
     --  JOIN_SAFE: free units join the nearest attack group they can reach safely, at once; only the rest go to the stage (a new group)
     if CFG.JOIN_SAFE and #rest > 0 then
         local J = CFG.JOIN_SAFE
         local att = {}
-        for _, g in ipairs(groups) do if g.state == "attack" and g.cx and not g.slow then att[#att + 1] = g end end
+        for _, g in ipairs(groups) do if g.state == "attack" and g.cx and not g.slow and not g.big then att[#att + 1] = g end end
         if J.MIN_GROUPS and FastCount() < J.MIN_GROUPS then att = {} end          -- MIN_GROUPS: the free units make the next group
         if J.MAX_GROUP_AV and FastCount() < CFG.MAX_GROUPS + (CFG.WAVE_OVER_MAX or 0) then  -- MAX_GROUP_AV: a full squad takes no joins (room for a new one)
             local keepAtt = {}
@@ -4444,7 +4645,7 @@ function M.Update(frame)
             if not used[u.uid] then
                 local bg, bd
                 for _, g in ipairs(groups) do
-                    if g.state == "attack" and not g.slow and g.cx then
+                    if g.state == "attack" and not g.slow and not g.big and g.cx then
                         local d = Dist(u.x, u.z, g.cx, g.cz)
                         if d <= (FH.JOIN_R or 3000) and (not bd or d < bd) then bg, bd = g, d end
                     end

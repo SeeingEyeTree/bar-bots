@@ -40,6 +40,7 @@ do not see the widgets' `WG` automatically: `game_state.Collect{ MB = WG.MetalBo
 | `WG.ArmyGroups` | `unit_controller` (`army_groups.lua`, unit_runtime `SUPPORT`) | `line_transition` (`spam_lab.lua`), `defense_crew` | the army-group API: `Groups()` (the records: `{ id, kind, cx, cz, value, n, target, dx, dz, want }`, the stage last), `Owns(uid)` (a support element holds the unit: defense_crew does not move such a Savior), `Wants()`, `SpamWanted()` (a record opts into spam: the spam lab is built), `RecordOf(uid)` |
 | `WG.ScoutLabs` | `line_transition` (`scout_lab.lua`, a dead lab's id is dropped) | `lab_controller` (`lab_rules`: `scout-lab` owns their queues), `unit_controller` (`scout_wing`: their units are the wing's) | `{ air = id, ground = id }`: the scout labs. Only the `scout-lab` want orders them (`lab.only`), while `WG.MetalBot.scoutWing` is short Off in CORE_NEEDS (package C, 2026-11-29: lab-order requests instead). |
 | `WG.SpamLab` | `line_transition` (`spam_lab.lua`, cleared when the lab dies) | `lab_controller` (`lab_rules`), `unit_controller` (`army_groups`: its units are spam) | `{ id }`: the T1 bot lab for the spam element. Only the `spam-lab` want orders it (`lab.only`), and only while the element is short |
+| `WG.PrioHome` | `band_high.lua` (nil while outmatched) | `build_priority.lua` `SetLow` | `{ [uid] = true }`: builders whose rest state is HIGH priority (the band nanos) |
 | `WG.RezLab` | `line_transition` (`rez_lab.lua`, cleared when the lab dies) | `lab_controller` (`lab_rules`) | `{ id }`: the line's T1 bot lab for rez bots. While it stands, the `rez-lab` want is the only thing that orders it (`lab.only`); other T1 bot labs make rez bots only when the room is more than its queue + `REZ_OVERFLOW` (`rez-overflow`) Off in CORE_NEEDS (package C, 2026-11-29: lab-order requests instead). |
 | `WG.StarterLab` | `macro_controller` (`macro_runtime`) | `lab_controller` (`lab_rules`) | `function() -> labID or nil, conOpen`: the starter bot lab (held for the macro's cons) and whether a con order is waiting in it; `rez-starter` puts a rez bot into its empty queue between cons (2026-10-31) |
 | `WG.StatsTracker` | `metalbot_stats_tracker` | the tracker itself, bots (`DecodeSpeed`) | tracker API |
@@ -76,6 +77,13 @@ Published by `unit_controller.PublishState` unless noted. All are plain values o
 | `scoutWing` | `scout_wing.lua` (unit_runtime `SCOUT_WING`): `{ orders, air, ground, airHave, groundHave, airBuilding, groundBuilding, airShort, groundShort }` -- the wing's want, alive, in production and short per kind (its scouts are NOT in `scoutWant`'s count) | `lab_rules` (`scout-lab`) `orders` = true once the wing asks the labs itself (`ORDERS`, gates passed): lab_rules' generic `scout` / `scout-ahead` wants then stop. |
 | `ringRadarWant` | ring radar units the T2 labs should trickle | `lab_controller` |
 | `callScouts` | Hawks the attack groups have called | `lab_controller` |
+| `ecoBeat` | true during a beat of eco only (`macro_runtime` ECO_CUT BEAT): lab_rules holds the need orders the army budget does not refuse; urgent ones go through | `lab_rules` |
+| `mixThen` | true once a T2 vehicle lab stands (match_first MIX): lab_rules MIX_SWAP turns Gator orders into Brutes | `macro` |
+| `shivaSoon` | true from SHIVA.LEAD Banishers before the phase: `t2_direct` WHEN.PHASE may start a gantry | `needs` |
+| `shivaPhase` | true while the Shiva + Catapult phase is on (`needs.lua` SHIVA); `strat_bp` PHASE raises that play | `needs` |
+| `matchFirst` | `{ on, foe, ours, spent, ready }`: we are outmatched on the ground / the T2 lab may go up (`match_first.lua`) | `macro_runtime` |
+| `nanoHold` | true while all metal is being spent and the nanos that stand are more than the income feeds (`line_transition/band_t2.lua` NANO_BRAKE); bands, T2 areas, strategic pad and spine start no new nanos | `line_transition` |
+| `floodUnits` | [uid] = way points of a scout from a side lab (`line_transition/contain.lua` FLOOD), taken out by `unit_runtime` | `early_pair` |
 | `armyCount`, `armyValue`, `armyGround`, `armyAir` | our combat units, their metal value, split ground / air (ground AA counts) | `lab_controller`, `strategy_hooks`, `game_state` |
 | `avOwnRate`, `avEnemyRate`, `avProjRatio` | army-value derivatives (m/s, m/s, ratio 60 s ahead); nil until ~25 s of samples (`av_rates.lua`) | `unit_runtime` -> `game_state` / fsm signals |
 | `blobs` | the maneuver plan's blob posts `{ {x, z, n}, ... }` (nil under other plans) | `line_transition` (radar posts) |
@@ -88,4 +96,12 @@ Published by `unit_controller.PublishState` unless noted. All are plain values o
 | `support` | `army_groups.lua` (unit_runtime `SUPPORT`): per support element `{ want, have, made, picks }` -- want = n x group slots of each kind that opts in, have = units the element holds, made = ever taken, picks = unit names the labs build for it (best first) | `lab_rules` (`group-support`, `spam-lab`, the rez floor) |
 | `artyOn` | `support/arty.lua`: true once the arty element latched on (income >= `from_income`) | `support/aa.lua` (n_arty sizes), `air_lift` (`MIN` transports) |
 | `raidAir` | enemy air-to-ground units near one of our raid groups (click_army `AIR_PRESSURE`; nil when off): `{ active, near, lastF, checkF }`, active held 240 s after the last sighting | `support/aa.lua` (element on, n by tier), unit_runtime launch gate, `lab_rules` (`AIR_PRESSURE_FIGHTERS`), `nano_cols/fronts.lua` (`NC_T2_LAB_AIR_EXTRA`), signal `raid_air` |
+| `stunWant` | `{ n, frame }`: the Shurikens the raids near us and on their way need (area_defence `AIR.WING`, `defence/stun_wing.lua`) | `lab_rules` (the Shuriken floor, extra spine air labs) |
+| `escortWant` | `{ n, frame }`: the fighters the Shurikens need with them (area_defence `AIR.WING.ESCORT`) | `lab_rules` FighterWant (the floor, spine air labs) |
+| `stratLab` | the unit id of the strategic pad's lab, nil without one (strat_bp) | `lab_rules` WAR_BUDGET |
+| `stratPrint` | the pad's lab while it prints a play, else nil (strat_bp) | `lab_rules`: no other want may queue in it |
+| `bombWave` | the bomb_wave module (`At()`, `EnergyKnown()`), set each step | `strat_bp`, `fighter_screen` |
+| `playBomb` | `{ unit, x, z }` while a BOMBS play is the last one chosen: the T1 bombers finished on that pad are the wave's (`strat_bp`) | `bomb_wave` |
+| `bandEdge` | `{ [1] = { x, z, ox, oz }, [-1] = ..., frame }`: the outermost band nano on each side and the direction out (macro_runtime `STARTER_ARMY`) | `edge_guard` |
+| `edgeWant` / `edgeHave` | `{ n, frame }` guards wanted (macro_runtime `STARTER_ARMY`) / number alive (`edge_guard`) | `edge_guard` / `macro_runtime` |
 | `airRaid` | enemy bombers in our half (unit_runtime AIRDEF): `{ frame, n, value, x, z, tx, tz, seenMax, rush, since, defenders }`; `rush` = a large raid | `lab_rules` (AA floor, air-rush flush), `macro_runtime` (AIR_RUSH_SHARE) |

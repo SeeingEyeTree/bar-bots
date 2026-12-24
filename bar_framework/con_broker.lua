@@ -85,7 +85,11 @@ end
 -- ── registry ───────────────────────────────────────────────────────────────────
 
 -- A new (or returning) con joins the free pool.  Returns false when it is already known (no duplicates, ever).
+-- cb.reserved[id] = true (CB.Reserve): a con one system outside the broker owns outright, never adopted (2026-12-23, games n73 / n75 / n76: the T2 pass took the nuke silo's own
+-- con, so the silo came 6-7 minutes late or never)
+function CB.Reserve(cb, id) if cb.cons[id] then CB.Remove(cb, id) end; cb.reserved = cb.reserved or {}; cb.reserved[id] = true end
 function CB.Add(cb, id, defID)
+    if cb.reserved and cb.reserved[id] then return false end
     if cb.cons[id] then return false end
     defID = defID or Spring.GetUnitDefID(id)
     if not defID then return false end

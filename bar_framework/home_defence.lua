@@ -26,6 +26,7 @@ M.SCAN       = 20
 M.LOG_EVERY  = 900
 M.CONS       = true   -- cons reclaim too (not only nanos)
 M.REPAIR     = true
+M.REPAIR_LABS = false -- (2026-12-22, game 20261222_155438: 4 Grunts killed the only lab at 4:55 with nanos in reach of it) a lab under attack is repaired like a con
 M.DEBUG      = false
 M.DECOMMISSION = true -- reclaim our own units listed in WG.DefenceReclaim (area_defence's surplus); the list is empty unless a bot runs AREA_DEFENCE
 M.DECOM_NANOS  = 3
@@ -110,8 +111,9 @@ function M.Update(frame)
     frame_now = frame
     local snap = M.UQ and M.UQ.snapshot(S.team)
     if not snap then return end
-    local nanos, cons = {}, {}
+    local nanos, cons, labs = {}, {}, {}
     for _, uid in ipairs(snap.ids) do
+        if M.REPAIR_LABS and (UnitDefs[snap.defOf[uid]] or {}).isFactory and not Spring.GetUnitIsBeingBuilt(uid) then labs[#labs + 1] = uid end
         local k = Kind(snap.defOf[uid])
         if k ~= "other" and not Spring.GetUnitIsBeingBuilt(uid) then
             if k == "nano" then nanos[#nanos + 1] = uid else cons[#cons + 1] = uid end
@@ -173,6 +175,7 @@ function M.Update(frame)
             if hp < mx and frame - rec.hit <= M.HURT_S * 30 then hurt[#hurt + 1] = { uid = uid, rec = rec, mx = mx } end
         end
         for _, uid in ipairs(cons) do Watch(uid) end
+        for _, uid in ipairs(labs) do Watch(uid) end
         local cm = M.UQ.get_commander and M.UQ.get_commander(S.team)
         if cm then Watch(cm) end
         for uid in pairs(S.hp) do if not Spring.GetUnitDefID(uid) then S.hp[uid] = nil end end

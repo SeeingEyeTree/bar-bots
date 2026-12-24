@@ -1,0 +1,519 @@
+-- bar_framework/gator_group.lua  (early_pair's GROUP: the opening's Gators as ONE group; off by default)
+-- User 2026-12-23: "We want our army to fight as one group since it is so small and we want to fight slow ... The gators should join the things the scouts are actively
+-- killing ... avoid the commander at the start ... There would only be one target since the army is so small ... You pull units at the front of the reinforce line back if
+-- enemy units are engaging them.  You pull the front units back to the reinforce to group them up ... If they try and run by our units we go to attack their base on the side
+-- the commander is not on ... only use scouts and 1 gator to do the small attack from multiple angles."
+--   Until now every five Gators were a squad that circled the enemy base alone (early_pair TOUR), whatever side the commander stood on.
+--   clusters   the lead units (Gators) within LINK of each other.  The BODY = the one worth most; the others are the reinforcement line.
+--   target     one, for the body: an enemy building / con on the edge of their base (EDGE_IN), not within COM_R of the commander, with safe firing spots; one a scout
+--              squad is killing counts SCOUT_K x.  Never further in.  (user, same day: "The early gators can only trim around the edges of the enemy base but try not to
+--              let them expand all that much.  You want to find the least defended area and try and make them defend it"): what is known to defend a place (units,
+--              towers, within DEF_R) divides its score, a place the group cannot win is left for the next weakest, the newest ground (furthest out) and cons first.
+--   back off   known enemy units within FOE_R of the target or the body worth more than ours / START: BACK elmos off their base toward our reinforcements, never
+--              behind MID of the way.  On again when ours / GO of it.
+--   elsewhere  held off for ELSE_S at one place: everything within ELSE_R of it counts ELSE_K x for ELSE_FOR s, so the next weakest edge is tried (games vsa / spt1n:
+--              10-40 s in front of one defended mex).
+--   fight      in sight and ours >= START x theirs (kept to KEEP): the module's focus fire; the scout squads within LEND_R come and flank.  Enemies that are already
+--              past the body are left to the reinforcements.
+--   contested  weaker than what is in sight: back to the nearest cluster behind, else toward home.  The same for a reinforcement; with nothing in sight it goes to the body.
+--   regroup    a body of under FORM near their base with another group within FORM_R behind it drives back to that one (it comes on meanwhile), nobody stands and waits.
+--   spotters   SPOT scouts drive SPOT_AHEAD in front of the body, SPOT_SIDE apart (a Gator sees 330, a Pounder shoots 315, a Rascal sees 600).
+--   solo       one Gator goes with the scouts (a tour squad of its own).
+-- { LINK = 450, COM_R = 750, EDGE_IN = 450, SCOUT_K = 3, START = 1.2, KEEP = 0.85, GO = 1.5, FOE_R = 1500, FOE_S = 20, BACK = 900, MID = 0.55, LEND_R = 900, SOLO = 6 }
+-- User 2026-12-24 (game wr2n; all off by default):
+--   GROUP_FIGHT  "Only group up for fights": the regroup only while what is known near is not beaten GO x over (4:18: the last Grunt dead, nothing known, the body drove back 14 s; their next unit 4:37)
+--   SLOW_R       "try to go around them": slow units (Pounders, under 50) are known to defend only within this of a place, and in sight they count only near their range; KEEP_OFF keeps us outside it
+--   KEEP_CLEAR   a foe in a no-go circle, about even with us and nearly in range: back, not "hold off" (5:00: 27 v 27, neither rule fired, 4 Gators died there)
+--   SPOT_ONE     the first spotter comes before the scouts' own raids
+--   Brutes in it (user 2026-12-24: "Give the brutes to what ever raid logic you are using ... mostly the same logic as gators"): a PLAN squad with LEAD = "corraid" puts them in the same group.
+--   ROW_N        this many side by side at most, then the next row (60 apart, rows 90 apart)
+--   PER          this many units a target on a raid; the rest take the next ones within PER_R
+--   DEEP         a body worth this much (in Rascals; a Gator 7, a Brute 13) with DEEP_K x what is known at a target may go in past EDGE_IN
+--   WAY          (user 2026-12-24, #203: "look for whatever is easiest to kill and move units on a path that might get them there") targets are ranked by the way round the enemy (open_way.lua), not the
+--                straight line, and driven to over it; nanos count (early_pair NANOS); what is as good as undefended (known x OPEN under ours) may lie further in than the edge
+--   CHASE        a body of more units than this drives at no constructor that moves; none of any size at one that FLIES (game ow1n 12:00-14:30: 60-98 Brutes behind air cons, 19 of 240 s spent on buildings)
+--   DIVE         (user 2026-12-24, #208: "It has 15k av to 1.8k av and its units are on the other side of the map ... You need to find when to dive and go in"; ow1n 10:00: 21.3k ground v 1.0k, 22k of
+--                their eco with no tower within 700, 0.1k of ours in range of any) a body worth MIN and K x what is known at a place goes in there: the place (CELL) with the most worth for the way and the
+--                resistance, labs and nanos too; the commander counts COM_V for a body worth COM.  Nano and commander circles do not hold it, and it stops for nobody worth under 1 / PASS of it (they shoot
+--                on the move).  Over when it is under OFF x MIN or under OFF x K times what is known round it.
+--   TRACE        a lost Gator's last seconds, one row
+-- [EP] "body" rows.
+local M = {}
+M.DEFAULTS = { LINK = 450, COM_R = 750, EDGE_IN = 450, SCOUT_K = 3, START = 1.2, KEEP = 0.85, GO = 1.5, FOE_R = 1500, FOE_S = 20, BACK = 900, MID = 0.55, LEND_R = 900,
+               FORM = 4, FORM_R = 2500, DEF_R = 1100, DEF_K = 3, OUT_K = 1, SOLO = 6, SPOT = 2, SPOT_AHEAD = 420, SPOT_SIDE = 260, STICKY = 1.5, PAST = 500, SAY_S = 15, ELSE_S = 6, ELSE_R = 900, ELSE_FOR = 40, ELSE_K = 0.1,
+               GROUP_FIGHT = false, SLOW_R = false, KEEP_CLEAR = false, SPOT_ONE = false, TRACE = false, ROW_N = 14, PER = 8, PER_R = 900, DEEP = false, DEEP_K = 2, WAY = false, OPEN = 4, CHASE = false, DIVE = false }
+M.DIVE = { MIN = 150, K = 3, OFF = 0.6, PASS = 6, CELL = 500, DEF_R = 900, COM = 250, COM_V = 15000, COM_S = 30, NANO_W = 3, LAB_W = 1.5, STICKY = 1.6, REACH = 700, HIT_R = 900,
+           COME_R = 3500, COME_S = 90 }      -- COME_R: their moving units this near the place count too, less the further off (they come to meet us); COME_S: seen this lately
+
+-- X: early_pair's own helpers { C, EI, MM, Dist, Need, HpFrac, Weigh, FightStep, Move, SetTarget, SafeRing, Spread, TargetWeight, Ring, Log, squads, squadOf, guards }
+function M.New(X, cfg)
+    local G = {}
+    for k, v in pairs(M.DEFAULTS) do G[k] = v end
+    for k, v in pairs(type(cfg) == "table" and cfg or {}) do
+        if M.DEFAULTS[k] == nil then Spring.Echo("[EP] GROUP option '" .. tostring(k) .. "' is not one (typo?)") end
+        G[k] = v
+    end
+    if G.DIVE then local d = {}; for k, v in pairs(M.DIVE) do d[k] = v end; for k, v in pairs(type(G.DIVE) == "table" and G.DIVE or {}) do d[k] = v end; G.DIVE = d end
+    local C, EI, MM, Dist = X.C, X.EI, X.MM, X.Dist
+    local P = { lent = {}, inBody = {}, fights = {} }
+    local tried, offF = {}, nil                                         -- (elsewhere: places that made us hold off, { x, z, till })
+    P.trace = {}
+    function P.Lost(frame, uid)
+        local t = P.trace[uid]
+        if t then X.Log(frame, "lead %d lost, its last %d looks: %s", uid, #t, table.concat(t, " | ")); P.trace[uid] = nil end
+    end
+    local target, com, backing, sayF, mode0, solo = nil, nil, false, -1e9, nil, nil
+
+    local function Units()
+        local out = {}
+        for _, sq in ipairs(X.squads) do
+            if sq.lead and not sq.play and not sq.solo then
+                for uid in pairs(sq.units) do
+                    local x, _, z = Spring.GetUnitPosition(uid)
+                    if not x then sq.units[uid] = nil
+                    elseif not X.guards.units[uid] and X.LEADS[Spring.GetUnitDefID(uid)] then
+                        local d = Spring.GetUnitDefID(uid)
+                        out[#out + 1] = { uid = uid, x = x, z = z, d = d, v = X.Need(d) * X.HpFrac(uid), sq = sq }
+                    end
+                end
+            end
+        end
+        table.sort(out, function(p, q) return p.uid < q.uid end)
+        return out
+    end
+    local function Clusters(units)
+        local list, seen = {}, {}
+        for i, u in ipairs(units) do
+            if not seen[i] then
+                seen[i] = true
+                local c, open = { list = {}, x = 0, z = 0, v = 0, held = 0, lead = u.d }, { u }
+                while #open > 0 do
+                    local q = table.remove(open)
+                    c.list[#c.list + 1] = q; c.x, c.z, c.v = c.x + q.x, c.z + q.z, c.v + q.v
+                    if P.inBody[q.uid] then c.held = c.held + 1 end
+                    for j, w in ipairs(units) do
+                        if not seen[j] and Dist(q.x, q.z, w.x, w.z) <= G.LINK then seen[j] = true; open[#open + 1] = w end
+                    end
+                end
+                c.x, c.z = c.x / #c.list, c.z / #c.list
+                local over = 0
+                for _, q in ipairs(c.list) do if X.Outranges(q.d) then over = over + q.v end end
+                c.outrange = over >= 0.5 * c.v
+                list[#list + 1] = c
+            end
+        end
+        return list
+    end
+    local function Slow(defID) return ((UnitDefs[defID] or {}).speed or 0) > 0 and UnitDefs[defID].speed < 50 end
+    -- what is known of theirs round a place (no scouts, no commander: the zones keep us off it), in Need
+    local function Known(frame, x, z, r)
+        local n = 0
+        for _, rec in ipairs(EI.ArmedRecords()) do
+            local c = rec.c
+            if c.hitsGnd and not c.aaOnly and not c.scout and not c.commander and not (UnitDefs[rec.defID] or {}).canFly and (not c.mobile or frame - rec.frame <= G.FOE_S * 30)
+               and Dist(rec.x, rec.z, x, z) <= (G.SLOW_R and c.mobile and Slow(rec.defID) and math.min(r, G.SLOW_R) or r) then n = n + X.Need(rec.defID) end
+        end
+        return n
+    end
+    local OW = G.WAY and VFS.Include("LuaUI/Widgets/bar_framework/open_way.lua")
+    local fld
+    local function Pick(frame, body, ours, zones, blasts)
+        local way = G.WAY and X.Way()
+        if way and (not fld or frame - fld.f >= 60 or Dist(fld.x, fld.z, body.x, body.z) > 500) then fld = way.Field(frame, body.x, body.z, ours) end
+        local rg = X.Ring(frame, zones)
+        local cells = {}                                               -- (what defends a place, once per 400 x 400 cell)
+        local function Def(x, z)
+            local k = math.floor(x / 400) * 1000 + math.floor(z / 400)
+            if not cells[k] then cells[k] = Known(frame, (math.floor(x / 400) + 0.5) * 400, (math.floor(z / 400) + 0.5) * 400, G.DEF_R) end
+            return cells[k]
+        end
+        local fireR = 230 * C.FIRE_FRAC
+        local best, bs, bspots
+        for _, rec in ipairs(EI.EcoRecords()) do
+            local w = X.TargetWeight(rec.c, G.WAY)
+            if G.CHASE and rec.c.mobile and (#body.list > G.CHASE or (UnitDefs[rec.defID] or {}).canFly) then w = 0 end
+            if w > 0 and (not rec.c.mobile or frame - rec.frame <= 90) and Dist(rec.x, rec.z, rg.x, rg.z) <= 4000 and not (com and Dist(rec.x, rec.z, com.x, com.z) < G.COM_R) then
+                local i = math.floor((math.atan2(rec.z - rg.z, rec.x - rg.x) % (2 * math.pi)) / (2 * math.pi) * C.TOUR.SECT) % C.TOUR.SECT
+                local deep = rg[i] and Dist(rg[i].x, rg[i].z, rg.x, rg.z) - Dist(rec.x, rec.z, rg.x, rg.z) or 0
+                local def = Def(rec.x, rec.z)
+                local far = Dist(body.x, body.z, rec.x, rec.z)
+                if way then far = fld.Cost(rec.x, rec.z) or 4 * far + 6000 end
+                local s = w * rec.c.value / (far + 1500) / (1 + G.DEF_K * def / math.max(1, ours)) * (1 + G.OUT_K * math.max(0, Dist(rec.x, rec.z, rg.x, rg.z) - 700) / 1000)
+                if def * G.START > ours then s = s * 0.05 end
+                for _, sq in ipairs(X.squads) do                       -- what the scouts are killing
+                    if sq.aim and not sq.lead and next(sq.units) and Dist(sq.aim.x, sq.aim.z, rec.x, rec.z) <= 500 then s = s * G.SCOUT_K; break end
+                end
+                if com then s = s * math.max(0.2, math.min(1, (Dist(rec.x, rec.z, com.x, com.z) - 600) / 1600)) end
+                local shut = false
+                for _, t in ipairs(tried) do if Dist(rec.x, rec.z, t.x, t.z) < G.ELSE_R then shut = true; break end end
+                if shut then s = s * G.ELSE_K
+                elseif target and target.uid == rec.uid then s = s * G.STICKY elseif target and Dist(rec.x, rec.z, target.x, target.z) < 500 then s = s * 1.2 end
+                if (not bs or s > bs) and (deep <= G.EDGE_IN + C.TOUR.OUT or G.DEEP and ours >= G.DEEP and ours >= G.DEEP_K * def or way and def * G.OPEN <= ours) then
+                    local spots = X.SafeRing(zones, blasts, rec.x, rec.z, fireR)
+                    if #spots > 0 then best, bs, bspots = rec, s, spots end
+                end
+            end
+        end
+        return best, bspots
+    end
+    -- DIVE: what of theirs can come to meet us at a place: { x, z, need } of every moving unit known (Known counts those within DEF_R)
+    local function Movers(frame)
+        local out = {}
+        for _, rec in ipairs(EI.ArmedRecords()) do
+            local c = rec.c
+            if c.mobile and c.hitsGnd and not c.aaOnly and not c.scout and not c.commander and not (UnitDefs[rec.defID] or {}).canFly and frame - rec.frame <= G.DIVE.COME_S * 30 then
+                out[#out + 1] = { x = rec.x, z = rec.z, need = X.Need(rec.defID) }
+            end
+        end
+        return out
+    end
+    local function Come(movers, x, z)
+        local D, n = G.DIVE, 0
+        for _, m in ipairs(movers) do
+            local d = Dist(m.x, m.z, x, z)
+            if d > D.DEF_R and d < D.COME_R then n = n + m.need * (D.COME_R - d) / (D.COME_R - D.DEF_R) end
+        end
+        return n
+    end
+    -- DIVE: the place to go in at, or nil: { x, z, v, def, name, com }
+    local dfld
+    local function DiveAt(frame, body, ours)
+        local D, way = G.DIVE, X.Way()
+        if not way or ours < D.MIN * (P.dive and D.OFF or 1) then return end
+        local k = D.K * (P.dive and D.OFF or 1)
+        if Known(frame, body.x, body.z, D.DEF_R) * k > ours then return end
+        if not dfld or frame - dfld.f >= 60 or Dist(dfld.x, dfld.z, body.x, body.z) > 500 then dfld = way.Field(frame, body.x, body.z, ours, true) end
+        local cells = {}
+        for _, rec in ipairs(EI.EcoRecords()) do
+            local c = rec.c
+            if not c.mobile then
+                local key = math.floor(rec.x / D.CELL) * 1000 + math.floor(rec.z / D.CELL)
+                local q = cells[key]
+                if not q then q = { x = 0, z = 0, n = 0, v = 0, key = key }; cells[key] = q end
+                q.x, q.z, q.n = q.x + rec.x, q.z + rec.z, q.n + 1
+                q.v = q.v + (c.value or 0) * (c.factory and D.LAB_W or c.builder and D.NANO_W or 1)
+            end
+        end
+        local list = {}
+        for _, q in pairs(cells) do q.x, q.z = q.x / q.n, q.z / q.n; list[#list + 1] = q end
+        if ours >= D.COM and com and frame - com.f <= D.COM_S * 30 then list[#list + 1] = { x = com.x, z = com.z, n = 1, v = D.COM_V, key = -1, com = com.uid } end
+        table.sort(list, function(p, q) return p.key < q.key end)
+        local best, bs
+        local movers = Movers(frame)
+        for _, q in ipairs(list) do
+            local cost = dfld.Cost(q.x, q.z)
+            if cost then
+                local def = Known(frame, q.x, q.z, D.DEF_R) + Come(movers, q.x, q.z)
+                if def * k <= ours then
+                    local s = q.v / (cost + 1500) / (1 + G.DEF_K * def / ours) * (P.dive and P.dive.key == q.key and D.STICKY or 1)
+                    if not bs or s > bs then best, bs, q.def = q, s, def end
+                end
+            end
+        end
+        return best
+    end
+    -- in there: every building round the body, PER units each, the nearest first (nanos before the rest: they reclaim us)
+    local function DiveHit(frame, c, at)
+        local D, jobs = G.DIVE, {}
+        if at.com and Spring.GetUnitPosition(at.com) then local x, _, z = Spring.GetUnitPosition(at.com); jobs[1] = { uid = at.com, x = x, z = z, d = -1e9 } end
+        for _, r in ipairs(EI.EcoRecords()) do
+            if not r.c.mobile then
+                local d = math.min(Dist(r.x, r.z, c.x, c.z), Dist(r.x, r.z, at.x, at.z))
+                if d <= D.HIT_R then jobs[#jobs + 1] = { uid = r.uid, x = r.x, z = r.z, d = Dist(r.x, r.z, c.x, c.z) - (r.c.builder and not r.c.factory and 250 or 0) } end
+            end
+        end
+        table.sort(jobs, function(p, q) if p.d ~= q.d then return p.d < q.d end return p.uid < q.uid end)
+        local n = math.min(#jobs, math.ceil(#c.list / G.PER))
+        if n == 0 then return false end
+        local cap = math.ceil(#c.list / n)
+        if at.com and jobs[1].uid == at.com then cap = math.max(cap, math.ceil(#c.list / 2)) end
+        for i = 1, n do jobs[i].list = {} end
+        for _, u in ipairs(c.list) do
+            local b, bd
+            for i = 1, n do local j = jobs[i]; local d = Dist(u.x, u.z, j.x, j.z) - (at.com == j.uid and 1500 or 0); if #j.list < cap and (not b or d < bd) then b, bd = j, d end end
+            b = b or jobs[1]
+            b.list[#b.list + 1] = u
+        end
+        for i = 1, n do
+            local j = jobs[i]
+            local assign = X.Spread(j.list, X.SafeRing({}, {}, j.x, j.z, j.uid == at.com and 300 or 230 * C.FIRE_FRAC))
+            for _, u in ipairs(j.list) do
+                local p = assign and assign[u.uid] or j
+                X.Move(frame, u.uid, p.x, p.z)
+                X.SetTarget(u.uid, Spring.GetUnitPosition(j.uid) and j.uid or nil)
+            end
+        end
+        return true
+    end
+    local function Row(frame, list, x, z, fx, fz)                      -- side by side at (x, z), facing (fx, fz)
+        local dx, dz = fx - x, fz - z
+        local d = math.max(1, math.sqrt(dx * dx + dz * dz)); dx, dz = dx / d, dz / d
+        table.sort(list, function(p, q) local a, b = -p.x * dz + p.z * dx, -q.x * dz + q.z * dx; if a ~= b then return a < b end return p.uid < q.uid end)
+        for i, u in ipairs(list) do
+            local rows = math.ceil(#list / G.ROW_N)                    -- (neighbours of the row above each other, so nobody crosses)
+            local col, r = math.floor((i - 1) / rows), (i - 1) % rows
+            local s = (col - (math.ceil(#list / rows) - 1) / 2) * 60
+            X.Move(frame, u.uid, x - dz * s - dx * r * 90, z + dx * s - dz * r * 90)
+            X.SetTarget(u.uid, nil)
+        end
+    end
+    -- away from (ex, ez): to the nearest other cluster that is not on the enemy's side, else toward home
+    local function FallBack(frame, c, all, ex, ez, hx, hz)
+        local ax, az = c.x - ex, c.z - ez
+        local best, bd
+        for _, o in ipairs(all) do
+            if o ~= c and (o.x - c.x) * ax + (o.z - c.z) * az > 0 then
+                local d = Dist(c.x, c.z, o.x, o.z)
+                if not bd or d < bd then best, bd = o, d end
+            end
+        end
+        local gx, gz = best and best.x or hx, best and best.z or hz
+        local l, e = math.max(1, Dist(c.x, c.z, gx, gz)), math.max(1, math.sqrt(ax * ax + az * az))
+        local tx, tz = (gx - c.x) / l + 0.7 * ax / e, (gz - c.z) / l + 0.7 * az / e
+        for _, u in ipairs(c.list) do X.Move(frame, u.uid, u.x + tx * 350, u.z + tz * 350); X.SetTarget(u.uid, nil) end
+        return best
+    end
+
+    -- the scout squads near a fight flank for it; they are its own again when it is over
+    local function Lend(frame, body, T)
+        for _, sq in ipairs(X.squads) do
+            if sq.tour and not sq.find then
+                for uid in pairs(sq.units) do
+                    local x, _, z = Spring.GetUnitPosition(uid)
+                    if x and Dist(x, z, T.x, T.z) <= G.LEND_R then
+                        P.lent[uid] = frame
+                        body.list[#body.list + 1] = { uid = uid, x = x, z = z, d = Spring.GetUnitDefID(uid) }
+                    end
+                end
+            end
+        end
+    end
+    local function Solo(body)                                           -- one Gator with the scouts
+        if solo and Spring.GetUnitDefID(solo) and not Spring.GetUnitIsDead(solo) then return end
+        if not G.SOLO or #body.list < G.SOLO then return end
+        local u = table.remove(body.list)
+        u.sq.units[u.uid] = nil
+        local sq = { id = #X.squads + 1, units = { [u.uid] = true }, n = 1, left = {}, lead = u.d, tour = true, solo = true, dir = 1 }
+        X.squads[#X.squads + 1] = sq; X.squadOf[u.uid] = sq
+        solo = u.uid
+    end
+
+    -- the way the body looks: the scouts nearest to it that are not on their first way in, the same ones while they live
+    local spot = {}
+    local function Spot(frame, c, gx, gz)
+        for uid in pairs(spot) do if not Spring.GetUnitDefID(uid) or Spring.GetUnitIsDead(uid) or not X.squadOf[uid] then spot[uid] = nil end end
+        local n = 0
+        for _ in pairs(spot) do n = n + 1 end
+        if n < G.SPOT then
+            local pool = {}
+            for _, sq in ipairs(X.squads) do
+                if sq.tour and not sq.solo and not sq.flood then
+                    for uid in pairs(sq.units) do
+                        local x, _, z = Spring.GetUnitPosition(uid)
+                        if x and not spot[uid] then pool[#pool + 1] = { uid = uid, d = Dist(x, z, c.x, c.z) } end
+                    end
+                end
+            end
+            table.sort(pool, function(p, q) if p.d ~= q.d then return p.d < q.d end return p.uid < q.uid end)
+            for i = 1, math.max(G.SPOT_ONE and n == 0 and math.min(1, #pool) or 0, math.min(G.SPOT - n, #pool - 2)) do spot[pool[i].uid] = true end          -- (two at least stay on their raids)
+        end
+        local dx, dz = gx - c.x, gz - c.z
+        local d = math.max(1, math.sqrt(dx * dx + dz * dz)); dx, dz = dx / d, dz / d
+        local ids = {}
+        for uid in pairs(spot) do ids[#ids + 1] = uid end
+        table.sort(ids)
+        for i, uid in ipairs(ids) do
+            if not P.lent[uid] then
+                P.lent[uid] = frame
+                local s = (i - (#ids + 1) / 2) * G.SPOT_SIDE
+                X.Move(frame, uid, c.x + dx * G.SPOT_AHEAD - dz * s, c.z + dz * G.SPOT_AHEAD + dx * s)
+                X.SetTarget(uid, nil)
+            end
+        end
+    end
+
+    function P.Main() local b = P.body; if b and b.n >= 5 then return { x = b.x, z = b.z, tx = target and target.x or b.x, tz = target and target.z or b.z } end end
+    function P.Body() return P.body and P.body.x, P.body and P.body.z, P.body and P.body.n or 0 end
+
+    function P.Step(frame, zones, blasts)
+        P.lent, P.fights = {}, {}
+        local fx, fz = MM.Foe()
+        local hx, hz = MM.Base()
+        if not (hx and fx) then return end
+        for _, rec in ipairs(EI.ArmedRecords()) do if rec.c.commander then com = { x = rec.x, z = rec.z, f = rec.frame, uid = rec.uid } end end
+        local all = Clusters(Units())
+        if #all == 0 then P.body, P.inBody = nil, {}; return end
+        local body, bv
+        for _, c in ipairs(all) do
+            local v = c.v * (1 + 0.5 * c.held / #c.list) + 0.0005 * Dist(c.x, c.z, hx, hz)      -- (the one it was, then the one further on)
+            if not bv or v > bv then body, bv = c, v end
+        end
+        Solo(body)
+        P.inBody = {}
+        for _, u in ipairs(body.list) do P.inBody[u.uid] = true end
+        P.body = { x = body.x, z = body.z, n = #body.list }
+        for _, sq in ipairs(X.squads) do if sq.lead == body.lead and not sq.solo and not sq.play then sq.fx, sq.fz, sq.leadN = body.x, body.z, #body.list end end
+        local L = Dist(hx, hz, fx, fz)
+        for _, c in ipairs(all) do
+            local isBody = c == body
+            local foes, need, ours = X.Weigh({ allHalf = true, body = isBody, outrange = c.outrange }, c.list, c.x, c.z, isBody and P.dive and {} or zones)
+            if isBody then
+                P.worth = ours
+                local was = P.dive
+                P.dive = G.DIVE and DiveAt(frame, c, ours) or nil
+                if P.dive and (not was or was.key ~= P.dive.key and frame - (P.diveF or -1e9) >= 150) then
+                    P.diveF = frame
+                    X.Log(frame, "body DIVES at %.0f,%.0f: %d buildings%s worth %.0f, %.0f known there or near enough to come, ours %.0f (%d units), %.0f away", P.dive.x, P.dive.z, P.dive.n, P.dive.com and " (their COMMANDER)" or "", P.dive.v, P.dive.def or 0,
+                        ours, #c.list, Dist(c.x, c.z, P.dive.x, P.dive.z))
+                elseif was and not P.dive then X.Log(frame, "body's dive is over: ours %.0f, %.0f known round it", ours, Known(frame, c.x, c.z, G.DIVE.DEF_R)) end
+            end
+            local dc = Dist(c.x, c.z, hx, hz)
+            if isBody then                                              -- who has run past is the reinforcements'
+                local keep = {}
+                need = 0
+                for _, e in ipairs(foes) do
+                    if Dist(e.x, e.z, hx, hz) > dc - G.PAST and not (G.SLOW_R and Slow(e.def) and e.covered and e.d > e.r + 230) then keep[#keep + 1] = e; need = need + X.Need(e.def) * X.HpFrac(e.uid) end
+                end
+                foes = keep
+            end
+            local was = P.was and P.was[c.list[1].uid]
+            local mode
+            if isBody and P.dive and need * G.DIVE.PASS <= ours then
+                local at = P.dive
+                mode = "dive"
+                if Dist(c.x, c.z, at.x, at.z) > G.DIVE.REACH or not DiveHit(frame, c, at) then
+                    local wx, wz = at.x, at.z
+                    local pts = dfld and dfld.Way(at.x, at.z)
+                    if pts then local ax, az, last = OW.Ahead(pts, c.x, c.z, 900); if not last then wx, wz = ax, az end end
+                    Row(frame, c.list, wx, wz, 2 * wx - c.x, 2 * wz - c.z)
+                end
+                if mode ~= mode0 or frame - sayF >= G.SAY_S * 30 then
+                    sayF = frame
+                    X.Log(frame, "body dive (%d units worth %.0f, %d groups behind): %d buildings at %.0f,%.0f, theirs known there %.0f, commander %s", #c.list, ours, #all - 1, at.n, at.x, at.z, at.def or 0,
+                        com and string.format("%.0f,%.0f", com.x, com.z) or "not seen")
+                end
+            elseif #foes > 0 then
+                local T
+                for _, e in ipairs(foes) do if not e.covered then T = e; break end end
+                if T and ours >= need * (was == "fight" and G.KEEP or G.START) then
+                    mode = "fight"
+                    if isBody then Lend(frame, c, T) end
+                    c.target, c.mode = T.uid, "fight"
+                    X.FightStep(frame, c, c.list)
+                    P.fights[#P.fights + 1] = c
+                elseif T or need > ours or foes[1].d < 0 or G.KEEP_CLEAR and need * G.START > ours and foes[1].d < foes[1].r + 150 then
+                    mode = "back"
+                    FallBack(frame, c, all, foes[1].x, foes[1].z, hx, hz)
+                end
+            end
+            if not mode and not isBody then
+                mode = "join"
+                for _, u in ipairs(c.list) do X.Move(frame, u.uid, body.x, body.z); X.SetTarget(u.uid, nil) end
+            elseif not mode then
+                for i = #tried, 1, -1 do if frame > tried[i].till then table.remove(tried, i) end end
+                local rec, spots = Pick(frame, body, ours, X.Soft(zones, ours), blasts)
+                if rec and (not target or target.uid ~= rec.uid) then target = { uid = rec.uid, x = rec.x, z = rec.z, name = (UnitDefs[rec.defID] or {}).name } end
+                if not rec then target = nil end
+                local gx, gz = target and target.x or fx, target and target.z or fz
+                local known = math.max(Known(frame, gx, gz, G.FOE_R), Known(frame, c.x, c.z, G.FOE_R))
+                if backing then backing = known * G.GO > ours else backing = known * G.START > ours end
+                local mate, md                                          -- (regroup)
+                if #c.list < G.FORM and (not G.GROUP_FIGHT or known * G.GO > ours) and Dist(c.x, c.z, gx, gz) < 2500 + 1000 then
+                    for _, o in ipairs(all) do
+                        local d = o ~= c and Dist(o.x, o.z, c.x, c.z)
+                        if d and d <= G.FORM_R and Dist(o.x, o.z, hx, hz) < dc and (not md or d < md) then mate, md = o, d end
+                    end
+                end
+                if mate then
+                    mode = "regroup"
+                    for _, u in ipairs(c.list) do X.Move(frame, u.uid, mate.x, mate.z); X.SetTarget(u.uid, nil) end
+                elseif backing or not target then
+                    mode = backing and "hold off" or "go"
+                    if backing and target then
+                        offF = offF or frame
+                        if frame - offF >= G.ELSE_S * 30 then
+                            tried[#tried + 1] = { x = target.x, z = target.z, till = frame + G.ELSE_FOR * 30 }
+                            X.Log(frame, "body tries elsewhere: %s at %.0f,%.0f is defended (%.0f known, ours %.0f), %d places left alone", target.name or "?", target.x, target.z, known, ours, #tried)
+                            offF = nil
+                        end
+                    end
+                    local rg = X.Ring(frame, zones)                     -- (off the edge of their base on the target's side; before anything is known: on the way there)
+                    local d = Dist(gx, gz, hx, hz)
+                    local k = math.max(G.MID * L, d - (target and G.BACK or 1400 + (rg.R or 0))) / math.max(1, d)
+                    Row(frame, c.list, hx + (gx - hx) * k, hz + (gz - hz) * k, gx, gz)
+                elseif Dist(c.x, c.z, gx, gz) > 900 then
+                    mode = "to"
+                    local wx, wz = gx, gz
+                    local pts = fld and fld.Way(gx, gz)
+                    if pts then local ax, az, last = OW.Ahead(pts, c.x, c.z, 900); if not last then wx, wz = ax, az end end
+                    Row(frame, c.list, wx, wz, 2 * wx - c.x, 2 * wz - c.z)
+                else
+                    mode = "raid"
+                    local jobs = { { uid = target.uid, x = target.x, z = target.z, spots = spots, list = {} } }
+                    if #c.list > G.PER then                             -- (a big body: the next targets round this one, PER units each, the nearest units to each)
+                        local more = {}
+                        for _, r in ipairs(EI.EcoRecords()) do
+                            local d = r.uid ~= target.uid and X.TargetWeight(r.c, G.WAY) > 0 and Dist(r.x, r.z, target.x, target.z)
+                            if d and d <= G.PER_R and (not r.c.mobile or frame - r.frame <= 90) and not (com and Dist(r.x, r.z, com.x, com.z) < G.COM_R) then more[#more + 1] = { r = r, d = d } end
+                        end
+                        table.sort(more, function(p, q) if p.d ~= q.d then return p.d < q.d end return p.r.uid < q.r.uid end)
+                        for _, m in ipairs(more) do
+                            if #jobs >= math.ceil(#c.list / G.PER) then break end
+                            local sp = X.SafeRing(X.Soft(zones, ours), blasts, m.r.x, m.r.z, 230 * C.FIRE_FRAC)
+                            if #sp > 0 then jobs[#jobs + 1] = { uid = m.r.uid, x = m.r.x, z = m.r.z, spots = sp, list = {} } end
+                        end
+                    end
+                    local cap = math.ceil(#c.list / #jobs)
+                    for _, u in ipairs(c.list) do
+                        local b, bd
+                        for _, j in ipairs(jobs) do local d = Dist(u.x, u.z, j.x, j.z); if #j.list < cap and (not b or d < bd) then b, bd = j, d end end
+                        b.list[#b.list + 1] = u
+                    end
+                    for _, j in ipairs(jobs) do
+                        local assign = X.Spread(j.list, j.spots)
+                        for _, u in ipairs(j.list) do
+                            local p = assign[u.uid]
+                            X.Move(frame, u.uid, p.x, p.z)
+                            X.SetTarget(u.uid, Spring.GetUnitPosition(j.uid) and j.uid or nil)
+                        end
+                    end
+                end
+                if mode ~= mode0 or frame - sayF >= G.SAY_S * 30 then
+                    X.Log(frame, "body %s (%d units worth %.0f, %d groups behind): %s at %.0f,%.0f, theirs known there %.0f, commander %s", mode, #c.list, ours, #all - 1,
+                        target and target.name or "their base", gx, gz, known, com and string.format("%.0f,%.0f (%.0f off)", com.x, com.z, Dist(com.x, com.z, gx, gz)) or "not seen")
+                    sayF = frame
+                end
+            end
+            if isBody and (mode == "fight" or mode == "back") and mode ~= mode0 then
+                X.Log(frame, "body %s (%d units worth %.0f, %d groups behind): %d armed in sight worth %.0f at %.0f,%.0f", mode, #c.list, ours, #all - 1, #foes, need, c.x, c.z)
+            end
+            if isBody then P.mode, P.needNow = mode, need; mode0 = mode; if mode ~= "hold off" then offF = nil end end
+            c.now = mode
+            if G.TRACE then
+                for _, u in ipairs(c.list) do
+                    local t = P.trace[u.uid] or {}; P.trace[u.uid] = t
+                    local near, what
+                    for _, e in ipairs(foes) do local d = Dist(u.x, u.z, e.x, e.z); if not near or d < near then near, what = d, (UnitDefs[e.def] or {}).name end end
+                    t[#t + 1] = string.format("%.0f,%.0f %s%s%s", u.x, u.z, mode, Spring.GetUnitIsStunned and Spring.GetUnitIsStunned(u.uid) and " STUNNED" or "", near and string.format(" %s %.0f", what, near) or "")
+                    if #t > 10 then table.remove(t, 1) end
+                end
+            end
+        end
+        if G.SPOT and G.SPOT > 0 then Spot(frame, body, target and target.x or fx, target and target.z or fz) end
+        P.was = {}
+        for _, c in ipairs(all) do for _, u in ipairs(c.list) do P.was[u.uid] = c.now end end
+    end
+    -- between the steps: the fights go on with fresh positions
+    function P.Fights(frame)
+        for _, c in ipairs(P.fights) do
+            for i = #c.list, 1, -1 do
+                local u = c.list[i]
+                local x, _, z = Spring.GetUnitPosition(u.uid)
+                if x then u.x, u.z = x, z else table.remove(c.list, i) end
+            end
+            if #c.list > 0 then X.FightStep(frame, c, c.list) end
+        end
+    end
+    return P
+end
+return M

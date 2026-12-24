@@ -44,8 +44,8 @@ def main():
         print("FAIL: no RESULT row")
         return 1
     p, f = map(int, m[-1])
-    print(f"{'PASS' if p == 4 and f == 0 else 'FAIL'}: {p} cases as expected, {f} not  (log: {log})")
-    return 0 if p == 4 and f == 0 else 1
+    print(f"{'PASS' if p == 6 and f == 0 else 'FAIL'}: {p} cases as expected, {f} not  (log: {log})")
+    return 0 if p == 6 and f == 0 else 1
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
 
 function M.Install(X)
     local LT, Clock = X.LT, X.Clock
+    local ReleaseHelpers      -- (defined below its first use: without this the use read a nil global, 2026-12-23)
 
     -- the medoid of the fan rows still to open
     local function PickRow(T)
@@ -147,7 +148,7 @@ function M.Install(X)
     -- HELPERS (user 2026-12-15: "Don't build a nano with one con have ~3 build the same one"): when the lab's or a nano's frame goes up, the
     -- HELPERS nearest free line cons (no job, not building, within HELP_R) are taken off their lanes (LC.Suspend) to REPAIR it, and handed
     -- back (LC.Resume) when the job ends or the frame is gone
-    local function ReleaseHelpers(T, key)
+    function ReleaseHelpers(T, key)
         local S = T.cl2
         local h = S and S.helpers and S.helpers[key]
         if not h then return end

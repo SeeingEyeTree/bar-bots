@@ -160,6 +160,7 @@ function M.New(o)
             end
         end
         local incV, incN = 0, 0
+        local slowest = C.OUTBOUND and C.OUTBOUND.SLOW or 0      -- OUTBOUND.SLOW: slower ones are not "incoming" (user 2026-12-24: Pounders "can't quickly create a threat"); on our half they count as ever
         for cid, c in pairs(all) do
             local age = frame - c.frame
             if (age <= C.TTL or (C.MEMORY and mem[cid])) and not c.air then
@@ -184,7 +185,7 @@ function M.New(o)
                 if gone and C.MEMORY then mem[cid] = nil end      -- MEMORY: its spot is in sight and it is not there -> cleared
                 local hOut
                 if not ours and C.OUTBOUND and v and v > 0 and not gone and age <= C.TTL and MM.Ready() and defID and Armed(defID)
-                   and NearEco(c.x, c.z, C.OUTBOUND.R or 6500) then
+                   and Speed(defID) >= slowest and NearEco(c.x, c.z, C.OUTBOUND.R or 6500) then
                     -- OUTBOUND: moving toward our base -> counted as incoming (not a threat)
                     hOut = Track(cid, c.x, c.z, c.frame)
                     local hx, hz = MM.Home()

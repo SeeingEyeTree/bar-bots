@@ -106,7 +106,7 @@ end
 
 -- Does this claim require an order to actually be sent?
 local function NeedsOrder(d, spec, unitID, frame)
-    if not d.lastOrderFrame then return true end
+    if not d.lastOrderFrame or spec.resend then return true end     -- (resend: defence/stun_wing.lua, an ATTACK the engine dropped)
     if d.lastCmd ~= spec.cmd then return true end
     if d.targetID ~= spec.targetID then return true end
     if (spec.qkey or false) ~= (d.issuedQKey or false) then return true end   -- the queued tail (spec.queue) changed
@@ -199,6 +199,12 @@ end
 
 function M.Claim(prio, unitID, spec, frame)
     if not Alive(unitID) or not spec then return false end
+    -- NO_FIGHT { [defID] = true } (unit_runtime NO_FIGHT_UNITS; user 2026-12-23: "don't fight command the tigers"): whoever asks, these units MOVE (they shoot while moving)
+    if M.NO_FIGHT and spec.cmd == M.CMD_FIGHT and M.NO_FIGHT[Spring.GetUnitDefID(unitID)] then
+        local r = {}
+        for k, v in pairs(spec) do r[k] = v end
+        r.cmd, spec = M.CMD_MOVE, r
+    end
     if M.mm and (spec.cmd == M.CMD_MOVE or spec.cmd == M.CMD_FIGHT) and spec.x then
         local d0 = Spring.GetUnitDefID(unitID)
         local ud = d0 and UnitDefs[d0]
@@ -266,6 +272,7 @@ function M.Claim(prio, unitID, spec, frame)
         elseif t == CLK.HIGH then interval = M.ORDER_URGENT_INTERVAL
         elseif t == CLK.LOW and prio > M.PRIO.RESPOND and not spec.urgent then interval = M.ORDER_LOW_INTERVAL end
     end
+    interval = spec.interval or interval                    -- (defence/stun_wing.lua: a new target goes out at once)
     local needs = NeedsOrder(d, spec, unitID, frame)
     local rateOK = (not d.lastOrderFrame) or (frame - d.lastOrderFrame) >= interval
 

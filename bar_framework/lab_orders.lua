@@ -107,6 +107,7 @@ function M.Request(key, spec)
     r.require = spec.require                   -- false: never makes the spine plan a lab for it (Wanted); a function: asked each time
     if r.require == nil then r.require = true end
     r.free_labs = spec.free_labs
+    r.over_cons = spec.over_cons
     r.renewed = Spring.GetGameFrame()
     return r
 end
@@ -175,7 +176,7 @@ end
 
 local function Excluded(lab, r)
     if lab.skip or lab.isSink or lab.isRezLab or lab.isSpamLab or lab.isScoutLab then return true end
-    if lab.held and (not r.held_ok or lab.consFirst) then return true end     -- (consFirst: lab_rules AIR_CONS_FIRST)
+    if lab.held and (not r.held_ok or lab.consFirst) and not r.over_cons then return true end     -- (consFirst: lab_rules AIR_CONS_FIRST; over_cons: Shurikens for a raid on its way)
     if r.where and not r.where(lab) then return true end
     return false
 end

@@ -64,6 +64,24 @@ M.CFG = {
     POSTS         = false,      -- ... = where our spot will be this many seconds on (the pace match: a fast scout is not sent past the group)
     OUT_BEND      = 260,
     FROM          = 0,        -- frame
+    -- 2026-12-21 (studies/2026-12-21_scouting.md, user: "did the bot get the information it needs"): two games, 17 of 20 shadows died, most
+    -- 0-2.5 min after taking a group 4-9k away near the enemy base; a shadow went back to its standoff spot the tick after a break-off and
+    -- re-entered range again and again; the spot was measured from its own group only; five shadows sat inside one 12-Incisor blob.
+    -- SAFE_SPOT { WIDE_S, WIDE_R }: after a break-off the standoff is WIDE_R wider for WIDE_S; every target point is pushed out of the range
+    --   (+ RANGE_MARGIN) of every armed enemy we see, not just the shadowed group.  false = off.
+    SAFE_SPOT     = false,
+    -- BLOB_R: a group whose centre is this close to a shadowed group's is the same blob: no second shadow (an existing second one is freed).
+    BLOB_R        = false,
+    -- HOME_SKIP_R: a group this close to the enemy base is at home: not shadowed (the base walk sees it); a shadowed group that goes home
+    --   frees its shadow.
+    HOME_SKIP_R   = false,
+    -- FIGHT_FREE { R_EXTRA, FRAC }: our armed units (not scouts) within the group's range + R_EXTRA worth FRAC x its value = our army has
+    --   engaged it: the shadow's job is done, it is freed.
+    FIGHT_FREE    = false,
+    -- WALK { N, MARGIN, MIN_R, MAX_R, STEP }: N free scouts walk round the enemy base (first claim on free scouts, before the posts), outside
+    --   every known enemy building (+ its weapon range) by MARGIN, so each lap counts their eco, labs and radar (enemy_intel remembers them).
+    --   STEP = radians of bearing ahead of the walker's own.
+    WALK          = false,
 }
 local C = M.CFG
 
@@ -139,6 +157,61 @@ local function Danger(x, z)
     return worst
 end
 
+-- SAFE_SPOT: (x, z) moved out of the range + RANGE_MARGIN of every armed ground enemy we see (two passes)
+local function PushOut(x, z)
+    for _ = 1, 2 do
+        local moved = false
+        for _, eid in ipairs(Spring.GetUnitsInCylinder(x, z, 900) or {}) do
+            if Spring.GetUnitAllyTeam(eid) ~= allyID then
+                local defID = Spring.GetUnitDefID(eid)
+                local d = defID and UnitDefs[defID]
+                if d and not d.canFly and UQ.can_hit_ground and UQ.can_hit_ground(defID) then
+                    local ex, _, ez = Spring.GetUnitPosition(eid)
+                    local need = Range(defID) + C.RANGE_MARGIN
+                    local dd = ex and Dist(x, z, ex, ez)
+                    if dd and dd < need then
+                        if dd < 1 then x = x + need else x, z = ex + (x - ex) / dd * need, ez + (z - ez) / dd * need end
+                        moved = true
+                    end
+                end
+            end
+        end
+        if not moved then break end
+    end
+    return x, z
+end
+
+-- FIGHT_FREE: our armed (non-scout) value within r of (x, z)
+local function OurArmedNear(x, z, r)
+    local v = 0
+    for _, uid in ipairs(Spring.GetUnitsInCylinder(x, z, r, teamID) or {}) do
+        local defID = Spring.GetUnitDefID(uid)
+        local d = defID and UnitDefs[defID]
+        if d and d.weapons and #d.weapons > 0 and not d.isBuilding and not d.canFly and not (UQ.is_scout and UQ.is_scout(defID))
+           and not unitDefs[defID] then v = v + (d.metalCost or 0) end
+    end
+    return v
+end
+
+-- WALK: how far out the base walk goes -- the farthest known enemy building from their base (+ its weapon range) + MARGIN, cached 2 s
+local walkR, walkRF = nil, -1e9
+local function WalkRadius(frame, fx, fz)
+    local W = C.WALK
+    if walkR and frame - walkRF < 60 then return walkR end
+    local far = 0
+    for _, rec in pairs(EI.Records and EI.Records() or {}) do
+        local c = rec.c
+        if c and not c.mobile and rec.x then
+            local d = Dist(rec.x, rec.z, fx, fz)
+            if d < (W.MAX_R or 3500) then far = math.max(far, d + (c.armed and (c.range or 0) or 0)) end
+        end
+    end
+    walkR, walkRF = math.max(W.MIN_R or 1200, math.min(W.MAX_R or 3500, far + (W.MARGIN or 500))), frame
+    return walkR
+end
+local walkers = {}        -- WALK: [i] = uid
+local eligibleN = 0       -- groups seen last tick that a shadow may take (M.Want)
+
 local function Order(frame, uid, x, z)
     x, z = MM.Clamp(x, z, 60)
     ARMY.Claim(ARMY.PRIO.SCOUT, uid, { role = "SHADOW", cmd = CMD_MOVE, x = x, z = z, urgent = true, route = false }, frame)
@@ -178,6 +251,32 @@ function M.Step(frame)
             elseif not sh.lostF then sh.lostF = frame; Log(frame, "scout %d lost its group at (%d, %d): follows its heading", uid, sh.g.x, sh.g.z) end
         end
     end
+    -- BLOB_R / HOME_SKIP_R / FIGHT_FREE: shadows whose job is over
+    local fx0, fz0 = MM.Foe()
+    local kept = {}
+    for uid, sh in pairs(shadows) do
+        if not sh.lostF then
+            local g, why = sh.g, nil
+            if C.HOME_SKIP_R and fx0 and Dist(g.x, g.z, fx0, fz0) < C.HOME_SKIP_R then why = "group at their base"
+            elseif C.FIGHT_FREE and OurArmedNear(g.x, g.z, (g.range or 0) + (C.FIGHT_FREE.R_EXTRA or 250)) >= (C.FIGHT_FREE.FRAC or 0.5) * (g.value or 0)
+                   and (g.value or 0) > 0 then
+                -- KEEP (2026-12-21, games 154030 / 154048: 67-73 frees a game, nobody on the group after the fight): the shadow keeps the
+                -- group and stands KEEP_R wider while our army is on it
+                if C.FIGHT_FREE.KEEP then sh.fightF = frame + 90 else why = "our army engaged it" end
+            elseif C.BLOB_R then
+                for ouid, og in pairs(kept) do if ouid ~= uid and Dist(g.x, g.z, og.x, og.z) < C.BLOB_R then why = "same blob as " .. ouid end end
+            end
+            if why then
+                for i, tuid in pairs(taken) do if tuid == uid then taken[i] = nil end end
+                Free(uid, frame, why)
+            else kept[uid] = g end
+        end
+    end
+    -- (M.Want) the groups a shadow may take: seen, not at their base
+    eligibleN = 0
+    for _, g in ipairs(groups) do
+        if not (C.HOME_SKIP_R and fx0 and Dist(g.x, g.z, fx0, fz0) < C.HOME_SKIP_R) then eligibleN = eligibleN + 1 end
+    end
     -- free groups get the nearest free scout
     local n = 0
     for _ in pairs(shadows) do n = n + 1 end
@@ -185,7 +284,15 @@ function M.Step(frame)
         local pool
         for i, g in ipairs(groups) do
             if n >= C.MAX then break end
-            if not taken[i] then
+            local skip = false
+            if C.HOME_SKIP_R and fx0 and Dist(g.x, g.z, fx0, fz0) < C.HOME_SKIP_R then skip = true end
+            if not skip and C.BLOB_R then
+                for _, og in pairs(kept) do if Dist(g.x, g.z, og.x, og.z) < C.BLOB_R then skip = true end end
+                for j, tu in pairs(taken) do if j ~= i and shadows[tu] and Dist(g.x, g.z, groups[j].x, groups[j].z) < C.BLOB_R then skip = true end end
+            end
+            if C.FIGHT_FREE and not C.FIGHT_FREE.KEEP and not skip and (g.value or 0) > 0
+               and OurArmedNear(g.x, g.z, (g.range or 0) + (C.FIGHT_FREE.R_EXTRA or 250)) >= (C.FIGHT_FREE.FRAC or 0.5) * g.value then skip = true end
+            if not taken[i] and not skip then
                 if not pool then
                     pool = {}
                     for _, puid in pairs(posts) do                 -- POSTS: the post scouts first in line for a group near them
@@ -197,7 +304,9 @@ function M.Step(frame)
                     for defID in pairs(unitDefs) do
                         for _, uid in ipairs(Spring.GetTeamUnitsByDefs(teamID, { defID }) or {}) do
                             local role = ARMY.RoleOf(uid)
-                            if not shadows[uid] and (role == nil or C.TAKE[role]) and not (ARMY.Reserved and ARMY.Reserved(uid))
+                            local isWalker = false
+                            for _, wu in pairs(walkers) do if wu == uid then isWalker = true end end
+                            if not shadows[uid] and not isWalker and (role == nil or C.TAKE[role]) and not (ARMY.Reserved and ARMY.Reserved(uid))
                                and not Spring.GetUnitIsBeingBuilt(uid) then
                                 local x, _, z = Spring.GetUnitPosition(uid)
                                 if x then pool[#pool + 1] = { uid = uid, x = x, z = z } end
@@ -224,6 +333,47 @@ function M.Step(frame)
             end
         end
     end
+    -- WALK: free scouts walk round the enemy base (before the posts take them)
+    local W = C.WALK
+    if W and fx0 then
+        local R = WalkRadius(frame, fx0, fz0)
+        for i = 1, (W.N or 1) do
+            local uid = walkers[i]
+            if uid and (not Spring.GetUnitDefID(uid) or shadows[uid]) then walkers[i], uid = nil, nil end
+            if not uid then
+                local best, bd
+                for defID in pairs(unitDefs) do
+                    for _, cand in ipairs(Spring.GetTeamUnitsByDefs(teamID, { defID }) or {}) do
+                        local role = ARMY.RoleOf(cand)
+                        local busy = shadows[cand]
+                        for _, wu in pairs(walkers) do if wu == cand then busy = true end end
+                        for _, pu in pairs(posts) do if pu == cand then busy = true end end
+                        if not busy and (role == nil or C.TAKE[role]) and not (ARMY.Reserved and ARMY.Reserved(cand)) and not Spring.GetUnitIsBeingBuilt(cand) then
+                            local x, _, z = Spring.GetUnitPosition(cand)
+                            if x then local d = Dist(x, z, fx0, fz0); if not bd or d < bd then best, bd = cand, d end end
+                        end
+                    end
+                end
+                if best then
+                    walkers[i], uid = best, best
+                    if ARMY.Reserve then ARMY.Reserve(best, "SHADOW") end
+                    ARMY.Release(best)
+                    Log(frame, "scout %d walks round their base (r %d)", best, R)
+                end
+            end
+            if uid then
+                local x, _, z = Spring.GetUnitPosition(uid)
+                if x then
+                    local a = math.atan2(z - fz0, x - fx0) + ((i % 2 == 1) and 1 or -1) * (W.STEP or 0.35)
+                    local tx, tz = fx0 + math.cos(a) * R, fz0 + math.sin(a) * R
+                    tx, tz = PushOut(tx, tz)
+                    local dz = Danger(x, z)
+                    if dz then tx, tz = PushOut(x + (x - dz.x), z + (z - dz.z)) end
+                    Order(frame, uid, tx, tz)
+                end
+            end
+        end
+    end
     -- POSTS: free scouts hold the approach-lane posts
     local P = C.POSTS
     if P and MM.Home and MM.Axis and MM.Perp then
@@ -244,6 +394,7 @@ function M.Step(frame)
                         local role = ARMY.RoleOf(cand)
                         local isPost = false
                         for _, pu in pairs(posts) do if pu == cand then isPost = true end end
+                        for _, wu in pairs(walkers) do if wu == cand then isPost = true end end
                         if not shadows[cand] and not isPost and (role == nil or C.TAKE[role]) and not (ARMY.Reserved and ARMY.Reserved(cand))
                            and not Spring.GetUnitIsBeingBuilt(cand) then
                             local x, _, z = Spring.GetUnitPosition(cand)
@@ -312,6 +463,7 @@ function M.Step(frame)
                 best = best or cands[1]
                 local want = dz.r + C.RANGE_MARGIN + 160
                 Order(frame, uid, x + best[1] * want, z + best[2] * want)
+                if C.SAFE_SPOT then sh.wideF = frame + (C.SAFE_SPOT.WIDE_S or 5) * 30 end
                 if not sh.danger then sh.danger = true; Log(frame, "scout %d in range of an enemy (%d of %d): breaks off (turn %.0f deg)", uid, d,
                     dz.r, fx and math.deg(math.acos(math.max(-1, math.min(1, bs or 1)))) or -1) end
             elseif dz then
@@ -333,6 +485,8 @@ function M.Step(frame)
                     local px, pz = g.x + g.vx * t, g.z + g.vz * t
                     local R = math.max(g.range + C.RANGE_MARGIN, math.min(g.sight + C.SIGHT_MARGIN, mySight * C.VIEW_FRAC)) + g.spread
                     if C.PARALLEL and sh.lostF then R = R * (C.LOST_R_MULT or 1) end
+                    if C.SAFE_SPOT and sh.wideF and frame < sh.wideF then R = R + (C.SAFE_SPOT.WIDE_R or 250) end
+                    if C.FIGHT_FREE and C.FIGHT_FREE.KEEP and sh.fightF and frame < sh.fightF then R = R + (C.FIGHT_FREE.KEEP_R or 300) end
                     local gsp = math.sqrt(g.vx * g.vx + g.vz * g.vz)
                     if C.PARALLEL and gsp > 5 then
                         -- PARALLEL: beside the group, on our side of its heading, always moving along it
@@ -351,6 +505,7 @@ function M.Step(frame)
                         else
                             tx, tz = sx + hx * lead, sz + hz * lead
                         end
+                        if C.SAFE_SPOT then tx, tz = PushOut(tx, tz) end
                         Order(frame, uid, tx, tz)
                     else
                     local bx, bz = x - px, z - pz
@@ -361,6 +516,7 @@ function M.Step(frame)
                     -- the speed match: ahead of the spot along their heading -> wait
                     local sp = math.sqrt(g.vx * g.vx + g.vz * g.vz)
                     local ahead = sp > 5 and ((x - tx) * g.vx + (z - tz) * g.vz) / sp or 0
+                    if C.SAFE_SPOT then tx, tz = PushOut(tx, tz) end
                     if ahead > C.AHEAD_STOP then Order(frame, uid, x, z)
                     else Order(frame, uid, tx, tz) end
                     end
@@ -370,7 +526,20 @@ function M.Step(frame)
     end
 end
 
-function M.Lost(uid) shadows[uid] = nil end
+-- WANT (2026-12-21, games 153157 / 153231: the labs' scout count includes air scouts, so once the Finches were up no Rascal was built and the
+-- shadows that died were not replaced -- 0-3 Rascals from 8:00, the groups moving out unseen): the ground scouts the shadows still need -- one per
+-- group out (at most MAX, at least 1), the posts and the walk -- minus the ones we have (being built included).  lab_rules "shadow-scout".
+function M.Want()
+    local want = math.max(1, math.min(C.MAX, eligibleN)) + ((C.POSTS and (C.POSTS.N or 3)) or 0) + ((C.WALK and (C.WALK.N or 1)) or 0)
+    local have = 0
+    for defID in pairs(unitDefs) do have = have + #(Spring.GetTeamUnitsByDefs(teamID, { defID }) or {}) end
+    return math.max(0, want - have)
+end
+
+function M.Lost(uid)
+    shadows[uid] = nil
+    for i, wu in pairs(walkers) do if wu == uid then walkers[i] = nil end end
+end
 function M.Owns(uid) return shadows[uid] ~= nil end
 
 return M

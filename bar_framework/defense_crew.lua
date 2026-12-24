@@ -113,15 +113,98 @@ local function FindSite(defID, ax, az, minR, maxR, bearing, fails)
     end
 end
 
+-- NANO_SITE = { N, R, DOOR } (2026-12-23, games n33-n38, tracking_log #65; macro NUKE.NANOS; nil = off): a silo is 181,000 build work, its con alone needs ten minutes; ordered at 10:12-12:38 it
+-- stood at 14:50-15:45 and the first missile (3 min more) flew at 17:50-18:45, for 58-260k of buildings each.  The site is the legal spot with the most finished
+-- nanos in reach (DOOR away from any lab), and up to N of them build the frame, ahead of labs and eco.  BP = blueprint_placer (its NANO broker takes the claims).
+M.NANO_SITE = nil
+local function NanoSite(defID, fails)
+    local K = M.NANO_SITE
+    local nd = UnitDefNames["cornanotc"]
+    if not (K and nd) then return end
+    local cell, cnt = 64, {}
+    local R = K.R or 380
+    local facs = {}
+    for _, uid in ipairs(UQ.snapshot(myTeamID).ids) do
+        local bd = Spring.GetUnitDefID(uid)
+        local d = UnitDefs[bd or -1]
+        if d and d.isFactory then local x, _, z = Spring.GetUnitPosition(uid); facs[#facs + 1] = { x, z }
+        elseif bd == nd.id and IsDone(uid) then
+            local x, _, z = Spring.GetUnitPosition(uid)
+            for i = math.floor((x - R) / cell), math.ceil((x + R) / cell) do
+                for j = math.floor((z - R) / cell), math.ceil((z + R) / cell) do
+                    if (i * cell - x) ^ 2 + (j * cell - z) ^ 2 <= R * R then local k = i * 4096 + j; cnt[k] = (cnt[k] or 0) + 1 end
+                end
+            end
+        end
+    end
+    local list = {}
+    for k, n in pairs(cnt) do if n >= (K.MIN or 6) then list[#list + 1] = { k = k, n = math.min(n, K.N or 20) } end end
+    table.sort(list, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.k < b.k end)
+    local tests = 0
+    for _, c in ipairs(list) do
+        local x, z = math.floor(c.k / 4096) * cell, (c.k % 4096) * cell
+        local key = math.floor(x / 40) .. ":" .. math.floor(z / 40)
+        local ok = not fails[key]
+        if ok then for _, f in ipairs(facs) do if (f[1] - x) ^ 2 + (f[2] - z) ^ 2 < (K.DOOR or 240) ^ 2 then ok = false; break end end end
+        if ok then
+            tests = tests + 1
+            if tests > 500 then return end
+            local y = Spring.GetGroundHeight(x, z) or 0
+            local o = Spring.TestBuildOrder(defID, x, y, z, 0)
+            if o and o ~= 0 then return x, y, z, key, c.n end
+        end
+    end
+end
+-- up to N nanos in reach of an unfinished one work on it
+-- The helpers build at HIGH priority until the silo stands (n41 / n42: 132-196 s with 9-20 nanos on it, the bank empty: a new nano is LOW and shares what is left).
+local BPR
+local function NanoHelp(names, frame)
+    local K = M.NANO_SITE
+    local BP = K and K.BP
+    local NANO = BP and BP.NANO
+    if not (NANO and BP.NanosInRange) then return end
+    BPR = BPR or VFS.Include("LuaUI/Widgets/bar_framework/build_priority.lua")
+    K.high = K.high or {}                                        -- nano -> the frame it builds
+    for nid, uid in pairs(K.high) do
+        if not Spring.GetUnitDefID(uid) or IsDone(uid) then
+            K.high[nid] = nil
+            if Spring.GetUnitDefID(nid) then BPR.SetLow(nid) end
+        end
+    end
+    for _, uid in ipairs((select(2, CountOf(names))) or {}) do
+        if not IsDone(uid) then
+            local x, _, z = Spring.GetUnitPosition(uid)
+            local n, near = NANO.BuildAll(uid, K.N or 20, function(nid) if not K.high[nid] then K.high[nid] = uid; BPR.SetHigh(nid) end end)
+            K.sum, K.cnt, K.near = (K.sum or 0) + n, (K.cnt or 0) + 1, near
+            K.logged = K.logged or {}
+            if not K.logged[uid] then
+                K.logged[uid] = frame
+                Spring.Echo(string.format("[DC] %s silo frame %d up at (%.0f, %.0f): %d of %d nanos in reach on it", Clock(frame), uid, x, z, n, near))
+                K.sum, K.cnt = n, 1
+            end
+        elseif K.logged and K.logged[uid] then
+            Spring.Echo(string.format("[DC] %s silo %d STANDS, %.0f s after its frame (%.1f nanos on it on average, %d in reach)", Clock(frame), uid, (frame - K.logged[uid]) / 30,
+                (K.sum or 0) / math.max(1, K.cnt or 0), K.near or 0))
+            K.logged[uid] = nil
+        end
+    end
+end
+
 M.FindSite = FindSite         -- (the proxy base's crew uses it too: bar_framework/proxy/crew.lua)
 
 -- The nearest of our idle-or-busy constructors that can build defID.
+-- M.OWN_CON (macro NUKE): the silo's own con.  It is the silo's builder whatever it does, and the order replaces what it does (2026-12-23, games n77 / n78: BAR's
+-- auto-repair widget kept it repairing, the order went behind that and was dropped every 80 s: no silo all game)
 local function PickBuilder(defID, x, z)
+    local own = M.OWN_CON
+    if own and defID == DefID(M.SILO_NAME) and Spring.GetUnitDefID(own) and IsDone(own) and CanBuild(Spring.GetUnitDefID(own), defID) then return own end
+    -- (game n80: the T2 radar and the silo took the same con from each other every few seconds from 11:12 to 13:44: until the silo has its frame the con is the silo's alone)
+    local held = own and (M.SILO_WANT or 1) > 0 and CountOf({ M.SILO_NAME }) == 0 and own or nil
     local best, bestD, bestDef
     for _, uid in ipairs(UQ.snapshot(myTeamID).ids) do
         local bd = Spring.GetUnitDefID(uid)
         local d = bd and UnitDefs[bd]
-        if d and d.isBuilder and not d.isFactory and (d.speed or 0) > 0 and not (d.customParams and d.customParams.iscommander)
+        if d and uid ~= held and d.isBuilder and not d.isFactory and (d.speed or 0) > 0 and not (d.customParams and d.customParams.iscommander)
            and IsDone(uid) and CanBuild(bd, defID) and Usable(uid) then
             local ux, _, uz = Spring.GetUnitPosition(uid)
             if ux then
@@ -138,7 +221,7 @@ end
 
 local function OrderBuild(builder, defID, x, y, z)
     local q = Spring.GetUnitCommands(builder, 1)
-    if not q or #q == 0 then
+    if not q or #q == 0 or builder == M.OWN_CON then
         Spring.GiveOrderToUnit(builder, -defID, { x, y, z, 0 }, {})      -- idle: an ordinary build order
     else
         -- Busy: CMD.INSERT at the front was dropped in testing (the grids' placer rewrites its constructors'
@@ -191,8 +274,10 @@ local function Ensure(key, frame, names, want, anchors, minR, maxR)
         local defID = DefID(name)
         if defID then
             -- Start at a different anchor each time, and fall through to the next if this one is built up.
-            local x, y, z, skey
-            for i = 0, #anchors - 1 do
+            local x, y, z, skey, nn
+            if key == "silo" then x, y, z, skey, nn = NanoSite(defID, t.fails) end
+            if nn then Log("silo-nanosite", frame, string.format("silo: site at %d,%d with %d nanos in reach", x, z, nn)) end
+            for i = 0, x and -1 or #anchors - 1 do
                 local anchor = anchors[((have + i) % #anchors) + 1]
                 x, y, z, skey = FindSite(defID, anchor.x, anchor.z, minR, maxR, anchor.bearing, t.fails)
                 if x then break end
@@ -241,6 +326,13 @@ local function Stockpile(names, wanted)
     for _, uid in ipairs(units) do
         if IsDone(uid) and Spring.GetUnitStockpile then
             local have, queued = Spring.GetUnitStockpile(uid)
+            if names[2] and (have or 0) > 0 and not (M.loaded and M.loaded[uid]) then       -- (n70: four Saviors stood, one missile landed; were they loaded?)
+                M.loaded = M.loaded or {}
+                M.loaded[uid] = true
+                local n = 0
+                for _, u in ipairs(units) do if (Spring.GetUnitStockpile(u) or 0) > 0 then n = n + 1 end end
+                Spring.Echo(string.format("[DC] %s anti-nuke %d has its first missile (%d of %d loaded)", Clock(Spring.GetGameFrame()), uid, n, #units))
+            end
             local total = (have or 0) + (queued or 0)
             for _ = total + 1, wanted do
                 Spring.GiveOrderToUnit(uid, CMD_STOCKPILE, {}, {})
@@ -698,23 +790,71 @@ function M.Update(frame, mb)
         Assist({ M.ANTINUKE_NAME })
     end
 
+    -- RADAR2 (question #119; off): one T2 radar (corarad, 400 m) on the enemy's side of home from this income
+    if M.RADAR2 and income >= M.RADAR2 and mb.homeX then
+        Ensure("radar2", frame, { "corarad" }, 1, { { x = mb.homeX + 1200 * math.cos(bearing), z = mb.homeZ + 1200 * math.sin(bearing), bearing = bearing },
+            { x = mb.homeX + 500 * math.cos(bearing), z = mb.homeZ + 500 * math.sin(bearing), bearing = bearing } }, 0, 1600)
+    end
+
     -- Silos: a late-game option; the economy has to be far past needing the metal for something else.
     local wantSilo = 0
     if income >= M.SILO_INCOME then wantSilo = 1 end
     if income >= M.SILO_SECOND then wantSilo = 2 end
+    if M.SILO_WANT then wantSilo = M.SILO_WANT end             -- (macro NUKE.EACH counts them)
     if wantSilo > 0 then
         Ensure("silo", frame, { M.SILO_NAME }, wantSilo, Anchors(mb, bearing + math.pi), 300, 1500)
     end
     -- Silos that exist (grid capstones from line_transition, or the loose ones above) always get stockpiled and helped.
     Stockpile({ M.SILO_NAME }, M.SILO_STOCK)
+    if frame - (M.siloLogF or -1e9) >= 1800 then
+        M.siloLogF = frame
+        for _, uid in ipairs((select(2, CountOf({ M.SILO_NAME }))) or {}) do
+            if IsDone(uid) and Spring.GetUnitStockpile then
+                local have, queued, part = Spring.GetUnitStockpile(uid)
+                Spring.Echo(string.format("[DC] %s silo %d: %d missiles, %d queued, the next %.0f%% done", Clock(frame), uid, have or 0, queued or 0, 100 * (tonumber(part) or 0)))
+            end
+        end
+    end
     Assist({ M.SILO_NAME })
+    if M.NANO_SITE then NanoHelp({ M.SILO_NAME }, frame) end
 end
 
 -- â”€â”€ Firing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 -- targets: EI.RaidTargets(frame) -- {x, z, value, bp, eco, factory, builder}.  Picks the densest cluster of
 -- enemy build power / economy that no anti-nuke covers and is far from our own base, and fires one missile.
+-- Did the last missile land?  (2026-12-23, mirror n11: both sides' nukes were shot down by Saviors nobody had seen.)  It flies ~25 s; if buildings at the target are
+-- seen standing SHOT_S after the launch, there is an anti-nuke: its surroundings are no target for BLOCK_S and the macro orders no more silos (mb.nukesBlocked).
+M.SHOT_S, M.SHOT_R, M.BLOCK_S, M.BLOCK_R = 40, 450, 300, 2200
+local shot, blocked, hits = nil, {}, {}
+M.HIT_R = 600          -- our own missile landed this near: what stood there counts only once it is seen again (n21: the second missile went at 116 buildings the first had hit)
+local function Blocked(frame, x, z)
+    for _, b in ipairs(blocked) do if frame - b.frame < M.BLOCK_S * 30 and (b.x - x) ^ 2 + (b.z - z) ^ 2 <= M.BLOCK_R ^ 2 then return true end end
+    return false
+end
+local function CheckShot(frame, EI)
+    if not shot or frame - shot.frame < M.SHOT_S * 30 or not (EI and EI.EcoRecords) then return end
+    local n, after = 0, 0
+    for _, rec in ipairs(EI.EcoRecords()) do
+        if rec.x and not rec.c.mobile and (rec.firstFrame or 0) <= shot.frame and (rec.x - shot.x) ^ 2 + (rec.z - shot.z) ^ 2 <= M.SHOT_R ^ 2 then
+            n = n + 1
+            if rec.frame - shot.frame >= M.SHOT_S * 30 - 60 then after = after + 1 end
+        end
+    end
+    local mb = WG and WG.MetalBot
+    if after >= math.max(2, 0.3 * shot.n) then
+        blocked[#blocked + 1] = { x = shot.x, z = shot.z, frame = frame }
+        if mb then mb.nukesBlocked = (mb.nukesBlocked or 0) + 1 end
+        Spring.Echo(string.format("[REACT] %s the nuke at %d,%d was shot down: %d of %d buildings there still stand -- an anti-nuke we have not seen", Clock(frame), shot.x, shot.z, after, shot.n))
+        shot = nil
+    elseif frame - shot.frame > 150 * 30 then
+        Spring.Echo(string.format("[REACT] %s the nuke at %d,%d: %d of %d buildings there known, %d seen since", Clock(frame), shot.x, shot.z, n, shot.n, after))
+        shot = nil
+    end
+end
+
 function M.Fire(frame, targets, EI, homeX, homeZ)
+    CheckShot(frame, EI)
     if not myTeamID or frame - lastNuke < M.NUKE_INTERVAL or not targets or #targets == 0 then return end
     local silo
     for _, uid in ipairs((select(2, CountOf({ M.SILO_NAME }))) or {}) do
@@ -724,6 +864,17 @@ function M.Fire(frame, targets, EI, homeX, homeZ)
         end
     end
     if not silo then return end
+    if #hits > 0 then
+        local left = {}
+        for _, a in ipairs(targets) do
+            local gone = false
+            for _, h in ipairs(hits) do
+                if (a.frame or 0) <= h.frame + M.SHOT_S * 30 and (a.x - h.x) ^ 2 + (a.z - h.z) ^ 2 <= M.HIT_R ^ 2 then gone = true; break end
+            end
+            if not gone then left[#left + 1] = a end
+        end
+        targets = left
+    end
     local best, bestV
     for _, a in ipairs(targets) do
         if not a.mobile then
@@ -734,9 +885,46 @@ function M.Fire(frame, targets, EI, homeX, homeZ)
                 end
             end
             if v >= M.NUKE_MIN_VALUE and (not bestV or v > bestV)
-               and not (EI and EI.AntiNukeCovers(a.x, a.z))
+               and not (EI and EI.AntiNukeCovers(a.x, a.z)) and not Blocked(frame, a.x, a.z)
                and (not homeX or (a.x - homeX) ^ 2 + (a.z - homeZ) ^ 2 >= M.NUKE_MIN_HOME ^ 2) then
                 best, bestV = a, v
+            end
+        end
+    end
+    -- NUKE_COM { FRESH_S, FRAC } (2026-12-23): a missile does 15000 to a building and 3000 to a commander of 3700, fading to nothing 960 away -- two on him win the
+    -- game (n19: one landed ~100 off by chance, he was at half and died a minute later).  He stands still for minutes: aim at him while his last sighting is
+    -- FRESH_S old at most and no anti-nuke is known there, if what stands round him is worth FRAC of the best cluster, or always for the second one
+    local NC = M.NUKE_COM
+    if NC and EI and EI.Commander then
+        if type(NC) ~= "table" then NC = {} end
+        local cx, cz, cf = EI.Commander()
+        if cx and frame - cf <= (NC.FRESH_S or 90) * 30 and not (EI.AntiNukeCovers and EI.AntiNukeCovers(cx, cz)) and not Blocked(frame, cx, cz)
+           and (not homeX or (cx - homeX) ^ 2 + (cz - homeZ) ^ 2 >= M.NUKE_MIN_HOME ^ 2) then
+            local v = 0
+            for _, b in ipairs(targets) do if not b.mobile and (cx - b.x) ^ 2 + (cz - b.z) ^ 2 <= M.NUKE_CLUSTER_R ^ 2 then v = v + (b.value or 0) end end
+            if (M.comShots or 0) > 0 or v >= (NC.FRAC or 0.25) * (bestV or 0) then
+                -- PAIR = seconds (2026-12-23, game n27: one missile left him at 10% of his health; the next was ready three minutes later and he was whole again):
+                -- two missiles go together -- the first waits up to that long for the second.  PAIR = 0 (tracking_log #85: eight waits, not one commander killed):
+                -- no wait, a lone missile goes for the best cluster at once and only a stockpile of two goes for him
+                local since, go = frame - (M.comShotF or -1e9), true
+                if NC.PAIR and since > 60 * 30 then
+                    local stock = 0
+                    for _, uid in ipairs((select(2, CountOf({ M.SILO_NAME }))) or {}) do if IsDone(uid) then stock = stock + (Spring.GetUnitStockpile(uid) or 0) end end
+                    if stock < 2 and NC.PAIR <= 0 then go = false
+                    elseif stock < 2 then
+                        if not M.pairF then
+                            M.pairF = frame
+                            Spring.Echo(string.format("[REACT] %s the commander is known at %.0f,%.0f: the missile waits for a second one, %d s at most", Clock(frame), cx, cz, NC.PAIR))
+                        end
+                        if frame - M.pairF < NC.PAIR * 30 then return end
+                    end
+                end
+                if go then
+                M.pairF, M.comShotF = nil, since > 60 * 30 and frame or M.comShotF
+                best, bestV = { x = cx, z = cz }, v
+                M.comShots = (M.comShots or 0) + 1
+                Spring.Echo(string.format("[REACT] %s the nuke goes for the commander at %.0f,%.0f, seen %d s ago (shot %d at him)", Clock(frame), cx, cz, math.floor((frame - cf) / 30), M.comShots))
+                end
             end
         end
     end
@@ -744,6 +932,11 @@ function M.Fire(frame, targets, EI, homeX, homeZ)
     local y = Spring.GetGroundHeight(best.x, best.z) or 0
     Spring.GiveOrderToUnit(silo, CMD_ATTACK, { best.x, y, best.z }, {})
     lastNuke = frame
+    local nb = 0
+    for _, b in ipairs(targets) do if not b.mobile and (b.x - best.x) ^ 2 + (b.z - best.z) ^ 2 <= M.SHOT_R ^ 2 then nb = nb + 1 end end
+    shot = { x = best.x, z = best.z, frame = frame, n = nb }
+    hits[#hits + 1] = { x = best.x, z = best.z, frame = frame }
+    if WG and WG.MetalBot then WG.MetalBot.nukesFired = (WG.MetalBot.nukesFired or 0) + 1 end
     Spring.Echo(string.format("[DC] %s nuke launched at %d,%d (cluster value %.0f)", Clock(frame), best.x, best.z, bestV))
 end
 

@@ -30,10 +30,18 @@ M.CFG = {
     -- (enemy_intel ThreatAt air) is over AA_MAX x the fighters sent is left alone.  The rest stay on the posts.  { FRESH = 150, BASE_R = 2500,
     -- GROUP_R = 2000, CLUSTER_R = 700, RATIO = 1.5, TARGETS = 3, AA_MAX = 0.5 }
     AG_HUNT = false,
+    -- COVER { N, AA_MAX } (user 2026-12-23: Tigers need "aa with them or fighter coverage"): N of the fighters not on a hunt stay over each big raid group (click_army BIG)
+    -- while the enemy AA known there is under AA_MAX metal
+    COVER = false,
+    -- BODY (2026-12-24, question #202; game fp2: 103 of 269 Gators / Brutes died STUNNED by their Shurikens while we had 1 fighter at 8:00 of the 24 the labs' target asked for): fighters
+    -- over the raiders' group (early_pair GROUP).  Known enemy air-to-ground (seen in the last SEEN frames) worth v: ceil(v x K / a fighter) of them, MIN..MAX, first call on the free ones and an
+    -- urgent lab request for the rest.  They go for the air-to-ground within REACH of the group, else fly over it; BACK behind it while the AA known there is over AA_MAX x theirs.
+    -- { K = 1, MIN = 3, MAX = 12, SEEN = 1800, REACH = 1500, AA_MAX = 1.0, BACK = 900 }
+    BODY = false,
 }
 local CFG = M.CFG
 
-local ARMY, UQ, MM, EI, GroupsFn
+local ARMY, UQ, MM, EI, GroupsFn, BodyFn
 local teamID
 local S = { posts = nil, postsF = -1e9, nextLog = 0, on = {} }
 
@@ -42,6 +50,7 @@ local TAKE = { HOME_GUARD = true, AIR_SCREEN = true, MUSTER = true, LINE = true,
 
 function M.Init(o)
     ARMY, UQ, MM, teamID, EI, GroupsFn = o.ARMY, o.UQ, o.MM, o.teamID, o.EI, o.groups
+    BodyFn = o.body
     BC.Apply("fighter_screen", CFG, o.cfg, o.label)
 end
 
@@ -112,6 +121,58 @@ local function IsFighter(defID)
     return v
 end
 
+-- BODY: takes its fighters out of the front of `list` (claims them, marks them in `on`); returns the rest
+local function OverBody(frame, list, on, all)
+    local B = CFG.BODY
+    if type(B) ~= "table" then B = {} end
+    local LO = WG and WG.LabOrders
+    local bx, bz, bn = nil, nil, 0
+    if BodyFn then bx, bz, bn = BodyFn() end
+    local v, near, nx, nz = 0, nil, nil, nil
+    for _, rec in ipairs(EI.ArmedRecords()) do
+        local c = rec.c
+        if c.air and c.armed and c.hitsGnd ~= false and not c.scout and frame - rec.frame <= (B.SEEN or 1800) then
+            v = v + (c.value or 0)
+            if bx and frame - rec.frame <= 90 then
+                local d = math.sqrt((rec.x - bx) ^ 2 + (rec.z - bz) ^ 2)
+                if d <= (B.REACH or 1500) and (not near or d < near) then near, nx, nz = d, rec.x, rec.z end
+            end
+        end
+    end
+    local fd = UnitDefNames and UnitDefNames.corveng
+    local unit = fd and ((fd.metalCost or 0) + (fd.energyCost or 0) / 70) or 150
+    local want = (v > 0 and bx and (bn or 0) >= 4) and math.max(B.MIN or 3, math.min(B.MAX or 12, math.ceil(v * (B.K or 1) / unit))) or 0
+    if LO then
+        if fd and #list < want and all < want + 8 then LO.Request("bodyaa", { picks = { fd.name }, n = want - #list, tier = "urgent", held_ok = true, over_cons = true, budget = false, require = false }) else LO.Drop("bodyaa") end
+    end
+    local k = math.min(want, #list)
+    if frame - (S.bodyLogF or -1e9) >= 900 and want > 0 then
+        S.bodyLogF = frame
+        Spring.Echo(string.format("[FS] %d:%02d BODY: enemy air-to-ground %.0f known, %d fighters wanted over the group, %d alive, %d free for it, nearest enemy air %s", math.floor(frame / 1800),
+            math.floor(frame / 30) % 60, v, want, all, k, near and math.floor(near) or "none"))
+    end
+    if k == 0 then return list end
+    local gx, gz = nx or bx, nz or bz
+    if EI.ThreatAt and EI.ThreatAt(frame, gx, gz, "air") > (B.AA_MAX or 1) * k * unit then
+        local hx, hz = MM.Home()
+        local d = math.max(1, math.sqrt((hx - bx) ^ 2 + (hz - bz) ^ 2))
+        gx, gz = bx + (hx - bx) / d * (B.BACK or 900), bz + (hz - bz) / d * (B.BACK or 900)
+    end
+    S.body = S.body or {}
+    S.body.x, S.body.z = gx, gz
+    local rest = {}
+    for i, uid in ipairs(list) do
+        if i <= k then
+            local x, _, z = Spring.GetUnitPosition(uid)
+            if ARMY.RoleOf(uid) ~= "AIR_SCREEN" or S.on[uid] ~= S.body or x and (x - gx) ^ 2 + (z - gz) ^ 2 > 300 ^ 2 then
+                ARMY.Claim(ARMY.PRIO.HOME_GUARD, uid, { role = "AIR_SCREEN", cmd = CMD.FIGHT, x = gx, z = gz }, frame)
+            end
+            on[uid] = S.body
+        else rest[#rest + 1] = uid end
+    end
+    return rest
+end
+
 function M.Update(frame)
     if frame % CFG.EVERY ~= 0 then return end
     local posts = Posts(frame)
@@ -127,8 +188,13 @@ function M.Update(frame)
         end
     end
     table.sort(list)
-    local n = math.min(#list, CFG.MAX)
     local on = {}
+    if CFG.BODY and EI and EI.ArmedRecords then
+        local all = 0
+        for defID, uids in pairs(snap.byDef) do if IsFighter(defID) then all = all + #uids end end
+        list = OverBody(frame, list, on, all)
+    end
+    local n = math.min(#list, CFG.MAX)
     -- AG_HUNT: fighters to the air-to-ground clusters first (each until RATIO x its value), the rest on the posts
     local hunt, hunted = {}, 0
     local ag, H = AgTargets(frame)
@@ -153,7 +219,14 @@ function M.Update(frame)
             while k <= n and ((cap and #ids < cap) or (not cap and sent < (H.RATIO or 1.5) * t.v)) do
                 ids[#ids + 1] = list[k]; sent = sent + vOf(list[k]); k = k + 1
             end
-            if #ids > 0 and EI.ThreatAt and EI.ThreatAt(frame, t.x, t.z, "air") > (H.AA_MAX or 0.5) * sent then
+            -- WORTH { FRAC, DEEP } (2026-12-23, game n18: 47 fighters over the enemy's base for one 153 metal unit): far on their side only what is worth FRAC of the fighters sent
+            local W = H.WORTH
+            local hx, hz = MM.Home()
+            local ex, ez = MM.Foe()
+            local deep = W and hx and ex and ((t.x - hx) * (ex - hx) + (t.z - hz) * (ez - hz)) / math.max(1, (ex - hx) ^ 2 + (ez - hz) ^ 2) > (W.DEEP or 0.65)
+            if #ids > 0 and deep and t.v < (W.FRAC or 0.2) * sent then
+                k = k - #ids
+            elseif #ids > 0 and EI.ThreatAt and EI.ThreatAt(frame, t.x, t.z, "air") > (H.AA_MAX or 0.5) * sent then
                 k = k - #ids                                       -- too much AA there: these fighters stay for the next cluster / the posts
             elseif #ids > 0 then
                 for _, uid in ipairs(ids) do
@@ -174,9 +247,32 @@ function M.Update(frame)
         for i = 1, n do if not hunt[list[i]] then rest[#rest + 1] = list[i] end end
         list, n = rest, #rest
     end
+    local over, nOver = {}, 0
+    if CFG.COVER then
+        S.cover = S.cover or {}
+        for _, g in ipairs(GroupsFn and GroupsFn() or {}) do
+            if g.big and g.state == "attack" and g.cx and EI.ThreatAt(frame, g.cx, g.cz, "air") <= (CFG.COVER.AA_MAX or 600) then
+                local p = S.cover[g.id] or {}
+                S.cover[g.id] = p
+                p.x, p.z = g.cx, g.cz
+                for _ = 1, CFG.COVER.N or 6 do if nOver < n then nOver = nOver + 1; over[nOver] = p end end
+            end
+        end
+        if nOver > 0 and frame - (S.covLogF or -1e9) >= 900 then
+            S.covLogF = frame
+            Spring.Echo(string.format("[FS] %d:%02d COVER: %d of %d fighters over the big raid groups", math.floor(frame / 1800), math.floor(frame / 30) % 60, nOver, n))
+        end
+    end
+    local wx, wz                                                   -- a bomb wave is out (bomb_wave.lua): all but 4 fly just ahead of it
+    if WG and WG.MetalBot and WG.MetalBot.bombWave then wx, wz = WG.MetalBot.bombWave.At() end
+    if wx then
+        S.wave = S.wave or {}
+        S.wave.x, S.wave.z = wx, wz
+        for k = 1, n - 4 do over[k] = S.wave end
+    end
     for k = 1, n do
         local uid = list[k]
-        local p = posts[(k - 1) % #posts + 1]
+        local p = over[k] or posts[(k - 1) % #posts + 1]
         local x, _, z = Spring.GetUnitPosition(uid)
         local far = x and ((x - p.x) ^ 2 + (z - p.z) ^ 2 > CFG.REORDER_R ^ 2)
         if ARMY.RoleOf(uid) ~= "AIR_SCREEN" or far or S.on[uid] ~= p then

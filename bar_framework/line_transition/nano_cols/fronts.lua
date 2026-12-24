@@ -25,6 +25,7 @@ local M = {}
 
 function M.Install(X)
     local CB, Clock = X.CB, X.Clock
+    local Income              -- (defined below its first use)
     local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
     local UQ = VFS.Include("LuaUI/Widgets/bar_framework/unit_query.lua")
     local LAYOUT = VFS.Include("LuaUI/Widgets/bar_framework/line_transition/nano_cols/layout.lua")
@@ -126,7 +127,7 @@ function M.Install(X)
 
     -- ── projections ────────────────────────────────────────────────────────────────────────────────────
 
-    local function Income(res) return res.metalIncomeS or res.metalIncome or 0, res.energyIncomeS or res.energyIncome or 0 end
+    function Income(res) return res.metalIncomeS or res.metalIncome or 0, res.energyIncomeS or res.energyIncome or 0 end
     -- NC_ECO_FIRST (2026-12-20, STACK, user: "it should be eco first you just use com to boost out nanos to catch up ... At 3:45 we have 3 nanos
     -- that we spent 700 metal on that could ... have been 14 mexs"): below this metal income the block builds eco first -- block jobs outrank
     -- nano jobs, a block needs no nano in reach and no lead over the nano rows, and a nano row only on a real float (never the opening bank,

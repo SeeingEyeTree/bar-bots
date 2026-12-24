@@ -44,6 +44,11 @@ M.CFG = {
     FIGHTER_MEMORY = 900,    -- enemy air that hits air, seen this many frames ago or less, ...
     FIGHTER_R  = 1500,       -- ... within this of the route blocks the flight
     ARRIVE     = 250,
+    -- 2026-12-22 (user: "The transport should never fly over enemy units and it should always drop early if enemy figs are approching it.  The mammoth can
+    -- still move towards where it wants to go since the transport can pick it up while it is moving"); all off by default:
+    WALK       = false,      -- the unit keeps walking to its spot until it is picked up (was: STOP and wait)
+    AVOID_R    = nil,        -- no route within this of ANY enemy ground unit or building that shoots, seen in the last 60 s
+    DROP_R     = nil,        -- an enemy fighter in sight within this of a loaded transport: it sets its unit down right there
     TIMEOUT    = 90 * 30,
     MAX_FAILS  = 3,
     PARK_R     = 400,        -- idle transports wait this far behind the base centre
@@ -115,11 +120,19 @@ local function RouteClear(frame, ax, az, x, z)
             if c and c.air and c.armed and c.hitsAir and frame - rec.frame <= M.CFG.FIGHTER_MEMORY then fighters[#fighters + 1] = rec end
         end
     end
+    local av = {}
+    if M.CFG.AVOID_R and EI.ArmedRecords then
+        for _, rec in ipairs(EI.ArmedRecords()) do
+            if not rec.c.air and (not rec.c.mobile or frame - rec.frame <= 1800) then av[#av + 1] = rec end
+        end
+    end
+    local ar2 = (M.CFG.AVOID_R or 0) ^ 2
     local fr2 = M.CFG.FIGHTER_R * M.CFG.FIGHTER_R
     for i = 1, n do
         local t = i / n
         local px, pz = ax + (x - ax) * t, az + (z - az) * t
         if EI.ThreatAt(frame, px, pz, "air") >= M.CFG.AA_MIN then return false end
+        for _, rec in ipairs(av) do if (rec.x - px) ^ 2 + (rec.z - pz) ^ 2 <= ar2 then return false end end
         for _, rec in ipairs(fighters) do
             if (rec.x - px) ^ 2 + (rec.z - pz) ^ 2 <= fr2 then return false end
         end
@@ -185,8 +198,47 @@ local function Park(frame, tid)
     parked[tid] = true
 end
 
+-- DROP_R: fighters on the way to a transport with a job
+local function Fighters(frame)
+    local figs = {}
+    for _, rec in pairs(O.EI.Records()) do
+        local c = rec.c
+        if c and c.air and c.armed and c.hitsAir and frame - rec.frame <= 60 then figs[#figs + 1] = rec end
+    end
+    return figs
+end
+local function DropEarly(frame)
+    local r2 = M.CFG.DROP_R ^ 2
+    local figs = Fighters(frame)
+    if #figs == 0 then return end
+    for uid, j in pairs(jobs) do
+        local aj = j.state == "fly" and j.tid and AT.Job(j.tid)
+        local x, _, z = nil, nil, nil
+        if aj and not j.early then x, _, z = Spring.GetUnitPosition(j.tid) end
+        if x then
+            for _, rec in ipairs(figs) do
+                if (rec.x - x) ^ 2 + (rec.z - z) ^ 2 <= r2 then
+                    if aj.state == "carrying" then
+                        j.early = true
+                        aj.x, aj.z, aj.arrive, aj.reroute = x, z, 1200, nil
+                        Spring.GiveOrderToUnit(j.tid, AT.CMD_UNLOAD_UNIT, { x, Spring.GetGroundHeight(x, z) or 0, z }, {})
+                        LogLIFT(string.format("[LIFT] %s transport %d drops %d early at %.0f,%.0f: fighters", Clock(frame), j.tid, uid, x, z))
+                    else
+                        AT.Cancel(j.tid); parked[j.tid] = nil
+                        j.notBefore = frame + 240               -- (else asked for again every second: game 20261222_233044)
+                        j.state, j.tid = "wait", nil                    -- (RouteClear keeps it waiting while they are about; the unit walks on)
+                        LogLIFT(string.format("[LIFT] %s pickup of %d called off: fighters", Clock(frame), uid))
+                    end
+                    break
+                end
+            end
+        end
+    end
+end
+
 function M.Update(frame)
     Adopt(frame)
+    if M.CFG.DROP_R and O.EI and O.EI.Records then DropEarly(frame) end
     -- finished jobs
     for _, job in ipairs(AT.Update(frame)) do
         local j = job.uid and jobs[job.uid]
@@ -222,7 +274,7 @@ function M.Update(frame)
     -- compared with the spot the owner asked for last time (j.reqX), not the safe drop (game 8, 2026-11-02: the safe drop was always > 400 from the ask,
     -- so a transport re-routed every 2 s -- 748 times -- and a pickup restarted each time)
     for uid, j in pairs(jobs) do
-        if j.state == "fly" and j.tid and j.wantX and (j.wantX - (j.reqX or j.x)) ^ 2 + (j.wantZ - (j.reqZ or j.z)) ^ 2 > M.CFG.REROUTE_R ^ 2
+        if j.state == "fly" and j.tid and not j.early and j.wantX and (j.wantX - (j.reqX or j.x)) ^ 2 + (j.wantZ - (j.reqZ or j.z)) ^ 2 > M.CFG.REROUTE_R ^ 2
            and frame - (j.rerouteF or -1e9) >= 60 then
             j.rerouteF = frame
             j.reqX, j.reqZ = j.wantX, j.wantZ
@@ -251,14 +303,26 @@ function M.Update(frame)
     end
     -- assign: the waiting jobs, highest prio first, each to the nearest idle transport that can carry its unit
     local wait = {}
-    for _, j in pairs(jobs) do if j.state == "wait" then wait[#wait + 1] = j end end
+    for _, j in pairs(jobs) do if j.state == "wait" and frame >= (j.notBefore or 0) then wait[#wait + 1] = j end end
     table.sort(wait, function(a, b) if a.prio ~= b.prio then return a.prio > b.prio end if a.since ~= b.since then return a.since < b.since end return a.uid < b.uid end)
+    -- DROP_R: no pickup is started with a fighter that near the transport or its unit (game 20261223_002731: ~40 pickups in a minute, each called off 1 s later)
+    local figs = M.CFG.DROP_R and #wait > 0 and Fighters(frame) or {}
+    local function Hunted(x, z)
+        for _, rec in ipairs(figs) do if (rec.x - x) ^ 2 + (rec.z - z) ^ 2 <= M.CFG.DROP_R ^ 2 then return true end end
+        return false
+    end
+    local free = {}
+    for tid, tdef in pairs(trans) do
+        local tx, _, tz = Spring.GetUnitPosition(tid)
+        if #wait > 0 and tx and not AT.Job(tid) and not Hunted(tx, tz) then free[tid] = tdef end
+    end
     for _, j in ipairs(wait) do
         local ux, _, uz = Spring.GetUnitPosition(j.uid)
+        if ux and Hunted(ux, uz) then ux = nil end
         local best, bd
         if ux then
             local udef = Spring.GetUnitDefID(j.uid)
-            for tid, tdef in pairs(trans) do
+            for tid, tdef in pairs(free) do
                 if not AT.Job(tid) and udef and AT.CanCarry(tdef, udef) then
                     local tx, _, tz = Spring.GetUnitPosition(tid)
                     local d = tx and (tx - ux) ^ 2 + (tz - uz) ^ 2
@@ -276,7 +340,8 @@ function M.Update(frame)
             j.state, j.tid, j.x, j.z, j.reqX, j.reqZ = "fly", best, x, z, j.x, j.z
             parked[best] = nil
             if O.ARMY and O.ARMY.Release then O.ARMY.Release(j.uid) end
-            Spring.GiveOrderToUnit(j.uid, CMD.STOP, {}, {})       -- wait for the pickup
+            if M.CFG.WALK then Spring.GiveOrderToUnit(j.uid, CMD.MOVE, { x, Spring.GetGroundHeight(x, z) or 0, z }, {})
+            else Spring.GiveOrderToUnit(j.uid, CMD.STOP, {}, {}) end       -- wait for the pickup
             LogLIFT(string.format("[LIFT] %s transport %d lifts %s %d -> %.0f,%.0f (%s)", Clock(frame), best,
                 (UnitDefs[Spring.GetUnitDefID(j.uid) or -1] or { name = "?" }).name, j.uid, x, z, tostring(j.key)))
         elseif not x then

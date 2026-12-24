@@ -45,6 +45,7 @@ from pathlib import Path
 REPO_DIR     = Path(__file__).parent
 sys.path.insert(0, str(REPO_DIR.resolve()))
 import repo_layout as RL   # noqa: E402  where bots and their data live in the repo (bots/fmp/..., 2026-12-09)
+import side_boost as SB    # noqa: E402  --boost1 / --eco1 / --bp1: more income / build power for one side
 BAR_DATA_DIR = Path(os.environ.get(
     "BAR_DATA_DIR",
     r"C:\Users\malco\AppData\Local\Programs\Beyond-All-Reason\data"
@@ -132,6 +133,7 @@ class MatchResult:
     desync:             "dict | None" = None   # first "Sync error": {"player", "frame"}; numbers after it are suspect
     lua_failure:        "dict | None" = None   # first Lua OOM / removed bot widget: {"what", "frame"}; bots stopped there
     state_dump:         dict = field(default_factory=dict)  # {team: {defs, weapon_defs, map, snapshots}} (metalbot_state_dump.lua)
+    boost:              "dict | None" = None   # side_boost.py: {0: {eco, bp}, 1: {eco, bp}, "error": why bp was not applied / None}; None = an even game
     bot_echo:           dict = field(default_factory=dict)  # {team: [[LT]/[CB]/[AUDIT]... log lines]} -- the bot's decisions
 
     def crashed(self, team: int) -> bool:
@@ -165,6 +167,7 @@ class MatchResult:
             "phi_final":         self.phi_final,
             "desync":            self.desync,
             "lua_failure":       self.lua_failure,
+            "boost":             self.boost and {str(k): v for k, v in self.boost.items()},
             "state_dump":        {str(k): v for k, v in self.state_dump.items()},
             "bot_echo":          {str(k): v for k, v in self.bot_echo.items()},
         }
@@ -687,6 +690,22 @@ def tweakdefs_modoption() -> str:
         out.append(f"        tweakdefs{'' if i == 0 else i}={enc};\n")
     return "".join(out)
 
+def add_bot_tweakdefs(*bot_dirs) -> list:
+    """A bot that says "Needs METALBOT_TWEAKDEFS=<file>" in its macro_controller.lua gets that tweak without the caller setting it
+    (2026-12-23: 18 games against CORE_T1G_BLITZ ran without it, so that bot had no Blitz).  Returns the files in use."""
+    have = [x.strip() for x in os.environ.get("METALBOT_TWEAKDEFS", "").split(",") if x.strip()]
+    for d in bot_dirs:
+        f = Path(d) / "macro_controller.lua"
+        if f.is_file():
+            for t in re.findall(r"Needs METALBOT_TWEAKDEFS=(\S+?\.lua)", f.read_text(encoding="utf-8", errors="replace")):
+                if t not in have:
+                    have.append(t)
+    if have:
+        os.environ["METALBOT_TWEAKDEFS"] = ",".join(have)
+        print(f"Tweakdefs : {', '.join(have)}")
+    return have
+
+
 def write_script(path: Path, content: str) -> None:
     """Write a Spring start-script with LF line endings (CRLF breaks TdfParser)."""
     path.write_bytes(content.encode("utf-8"))
@@ -773,6 +792,13 @@ def copy_shared_deps(widgets_dir: Path, skip: set) -> None:
             vflag.write_text(vac_spec + chr(10), encoding="utf-8")
         elif vflag.exists():
             vflag.unlink()
+        # METALBOT_BLIND_START=1: the bots do not read the enemy's start position (map_model BLIND; they know the start boxes only)
+        blind_spec = os.environ.get("METALBOT_BLIND_START", "").strip()
+        bflag = fw_dst / "metalbot_blind.flag"
+        if blind_spec:
+            bflag.write_text(blind_spec + chr(10), encoding="utf-8")
+        elif bflag.exists():
+            bflag.unlink()
         log_spec = os.environ.get("METALBOT_LOG", "").strip()
         flag = fw_dst / "metalbot_log.flag"
         if log_spec:
@@ -1026,7 +1052,30 @@ CLOSE_STARTPOS = "3058,6431;9230,5857"
 DEFAULT_STARTPOS = "close"
 
 
+_RANDOM_STARTPOS = None
+
+
+def _random_startpos():
+    """METALBOT_STARTPOS=random (2026-12-21, user: "I want to test vs real people soon so it will be ~random"): each team at a random point of
+    its real start box (REAL_START_BOXES), 400 elmos in from the box edges; METALBOT_SEED=<n> repeats a draw.  Drawn once per process, printed."""
+    global _RANDOM_STARTPOS
+    if _RANDOM_STARTPOS is None:
+        import random
+        seed = os.environ.get("METALBOT_SEED", "").strip()
+        rng = random.Random(int(seed)) if seed else random.Random()
+        parts = []
+        for (l, t, r, b) in REAL_START_BOXES:
+            x = rng.uniform(l * MAP_SIZE + 400, r * MAP_SIZE - 400)
+            z = rng.uniform(t * MAP_SIZE + 400, b * MAP_SIZE - 400)
+            parts.append(f"{x:.0f},{z:.0f}")
+        _RANDOM_STARTPOS = ";".join(parts)
+        print(f"Random start positions: {_RANDOM_STARTPOS}  (METALBOT_STARTPOS=\"{_RANDOM_STARTPOS}\" repeats them)")
+    return _RANDOM_STARTPOS
+
+
 def _startpos_preset(v):
+    if v.lower() == "random":
+        return _random_startpos()
     if v.lower() in ("close", "paintkid"):
         return CLOSE_STARTPOS
     if v.lower() == "far":
@@ -1111,10 +1160,10 @@ def _common_script_body(game_type, map_name, save_replay,
         + start_boxes() +
         "    [TEAM0]\n    {\n"
         "        teamleader=0;\n        allyteam=0;\n"
-        "        side=Cortex;\n        rgbcolor=0.2 0.4 0.9;\n" + sp[0] + "    }\n"
+        "        side=Cortex;\n        rgbcolor=0.2 0.4 0.9;\n" + sp[0] + SB.team_lines(0) + "    }\n"
         "    [TEAM1]\n    {\n"
         "        teamleader=1;\n        allyteam=1;\n"
-        "        side=Cortex;\n        rgbcolor=0.9 0.2 0.2;\n" + sp[1] + "    }\n\n"
+        "        side=Cortex;\n        rgbcolor=0.9 0.2 0.2;\n" + sp[1] + SB.team_lines(1) + "    }\n\n"
         # fullview=1 on BOTH players, kept symmetric so neither bot plays fogged while the
         # other sees the map. It is NOT relied on for stats: it has been observed not to
         # give cross-team visibility headless, so every process scores only its own team.
@@ -1277,7 +1326,7 @@ def _parse_tracker(text: str, team: int) -> list:
     return rows
 
 
-BOT_ECHO_TAGS = ("[DTH]", "[DTHS]", "[LT]", "[CB]", "[AUDIT]", "[LN]", "[CFG]", "[LB]", "[NANO]", "[SW]", "[CK]", "[FSM]", "[HG]", "[IDLE]", "[INTERCEPT]", "[UC/", "[COVER]", "[LabCtrl]", "[LUAERR]", "[LED] spend", "[GOAL]", "[BR]", "[OFF]", "[COV]", "[HT]", "[NEED]", "[CP]", "[STRAT]", "[RB]", "[NC]", "[OFF]", "[SLOT]", "[PUSH]", "[GUARD]", "[NCBP]", "[GL]", "[EW]", "[RAIDPHASE]", "[FS]", "[LL]", "[CG]", "[PUSH]", "[CONTEST]", "[RETREAT]", "[FLD]", "[STK]", "[STKD]", "[BND]", "[BT2]", "[CAP]", "[UPG]")   # [UPG]: the spine's T2 / T3 upgrade jobs (slot_spine GRID.UPGRADE)   # [LUAERR]: a subsystem error the runtimes contained (unit_runtime NET.Safe; match_summary.py prints them)   # [SW]: the scout wing (bar_framework/scout_wing.lua)
+BOT_ECHO_TAGS = ("[WING]", "[BP2]", "[EDGE]", "[DTH]", "[DTHS]", "[LT]", "[CB]", "[AUDIT]", "[LN]", "[CFG]", "[LB]", "[NANO]", "[SW]", "[CK]", "[FSM]", "[HG]", "[IDLE]", "[INTERCEPT]", "[UC/", "[COVER]", "[LabCtrl]", "[LUAERR]", "[LED] spend", "[GOAL]", "[BR]", "[OFF]", "[COV]", "[HT]", "[NEED]", "[CP]", "[STRAT]", "[RB]", "[NC]", "[OFF]", "[SLOT]", "[PUSH]", "[GUARD]", "[NCBP]", "[GL]", "[EW]", "[RAIDPHASE]", "[FS]", "[LL]", "[CG]", "[PUSH]", "[CONTEST]", "[RETREAT]", "[FLD]", "[STK]", "[STKD]", "[BND]", "[BT2]", "[CAP]", "[SCT]", "[SHD]", "[EP]", "[SP]", "[UPG]")   # [UPG]: the spine's T2 / T3 upgrade jobs (slot_spine GRID.UPGRADE)   # [LUAERR]: a subsystem error the runtimes contained (unit_runtime NET.Safe; match_summary.py prints them)   # [SW]: the scout wing (bar_framework/scout_wing.lua)
 
 
 def _parse_state_dump(text: str, team: int) -> dict:
@@ -1560,6 +1609,15 @@ def _parse_logs(p0_text: str, p1_text: str, bot0_name: str, bot1_name: str,
     return result
 
 
+def note_boost(result: MatchResult, log_text: str, sides: "list | None" = None, verbose: bool = True) -> None:
+    """Record the match's side boost, and whether the build power half really ran (side_boost.check)."""
+    if not SB.active():
+        return
+    result.boost = {**SB.current(), "error": SB.check(log_text, sides)}
+    if result.boost["error"] and verbose:
+        print(f"\nWARNING: BUILD POWER BOOST NOT APPLIED -- {result.boost['error']}; do not count this game")
+
+
 _GOV_RE = re.compile(r"\[GOV\] frame=(\d+) speed=([\d.]+) lag=(-?\d+)")
 
 
@@ -1626,6 +1684,7 @@ def run_match(
     both pay the same network latency. server="host": P0 hosts in-process and only P1 pays
     it -- team 1 then acts later on every order (see DEFAULT_SERVER).
     """
+    add_bot_tweakdefs(bot0_dir, *([] if ai1 else [bot1_dir]))
     if server == "single":
         # One process runs both bots (single_client.py); its own governor holds the order round
         # trip near target_lag, up to max_speed.
@@ -1655,7 +1714,7 @@ def run_match(
         d.mkdir(parents=True, exist_ok=True)
 
     headless  = find_engine("spring-headless.exe")
-    game_type = get_game_type()
+    game_type = SB.game_type(get_game_type(), BAR_DATA_DIR)      # a mutator of it with a build power boost
 
     import random
     host_port   = random.randint(9000, 19000)
@@ -1669,6 +1728,8 @@ def run_match(
         print(f"Bot 0     : {Path(bot0_dir).name}  ({len(bot0_files)} files)")
         print(f"Bot 1     : {Path(bot1_dir).name}  ({len(bot1_files)} files)")
         print(f"Duration  : {duration}s real time")
+        if SB.active():
+            print(f"Boost     : {SB.describe()}")
         print(f"Host port : {host_port}")
 
     # The self-d/GameOver timer below only starts counting from widget:GameStart(),
@@ -1864,6 +1925,7 @@ def run_match(
         duration_secs,
         host_text=host_text,
     )
+    note_boost(result, host_text + p0_text + p1_text, verbose=verbose)
     # A desync makes every number after it come from diverged games (2026-10-08: the stats tracker's RequestPath
     # desynced nearly every match at 10-14 min).  Record the first "Sync error" so a result can be screened.
     m = None
@@ -1900,6 +1962,10 @@ def print_result(result: MatchResult) -> None:
         print(f"Winner  : Team {result.winner} ({wname})  [{result.winner_method}]")
     else:
         print(f"Result  : DRAW  [{result.winner_method}]")
+
+    if result.boost:
+        print("Boost   : " + "  ".join(f"Team {t} eco x{result.boost[t]['eco']:g} bp x{result.boost[t]['bp']:g}" for t in (0, 1))
+              + (f"  ** NOT APPLIED: {result.boost['error']} **" if result.boost["error"] else ""))
 
     print(f"\nNon-commander units built (cumulative):")
     print(f"  Team 0 ({result.bot0_name}): {result.units_built.get(0, 0)}")
@@ -2053,7 +2119,13 @@ def main() -> None:
     p.add_argument("--save-result", metavar="PATH",
                    help="Write result.json to this path after the match")
     p.add_argument("--no-weakness", action="store_true", help="do not print find_weakness.py's flags after the match")
+    SB.add_args(p)
     args = p.parse_args()
+    try:
+        SB.set_from_args(args)
+        SB.current()
+    except ValueError as e:
+        sys.exit(str(e))
     if args.per_side > 1:                          # team game (2026-12-09): one process, the team map
         args.server = args.server or "single"
         if args.server != "single":
@@ -2146,6 +2218,9 @@ def print_weakness_flags(path: Path, top: int = 5) -> None:
         p = path / "result.json" if path.is_dir() else path
         res = json.loads(p.read_text(encoding="utf-8"))
         print("\n" + "=" * 60 + "\nWEAKNESS FLAGS (find_weakness.py; read and act on these -- knowledge/tracking_log.md)\n" + "=" * 60)
+        for t, rows in sorted((res.get("bot_echo") or {}).items()):   # a bot module that crashes every step looks like bad play (2026-12-22, early_pair)
+            bad = sorted({m.group(1) for m in (re.search(r"\[LUAERR\] \S+ (\S+)", str(x)) for x in rows) if m})
+            if bad: print(f"  !!! Team {t}: bot module(s) CRASHED: {', '.join(bad)} -- this game does not test them; first: {next(str(x) for x in rows if '[LUAERR]' in str(x))[:200]}")
         # (2026-12-16: the stats tracker failed to load -- "main function has more than 200 local variables" -- for two games and nothing
         #  said so: every flag below then reads nothing)
         kinds = {}

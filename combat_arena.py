@@ -47,6 +47,8 @@ BOT = ROOT / "combat_arena" / "bot"
 REFEREE = ROOT / "combat_arena" / "referee.lua"
 SEAD_LUA = ROOT / "combat_arena" / "sead.lua"
 FIELD_LUA = ROOT / "combat_arena" / "field.lua"
+STUN_LUA = ROOT / "combat_arena" / "stun.lua"
+SKIRM_LUA = ROOT / "combat_arena" / "skirm.lua"
 OUT_DIR = ROOT / "knowledge" / "combat"
 RESULTS = OUT_DIR / "arena_results.jsonl"
 
@@ -221,13 +223,13 @@ def scenarios(kind, budgets, levels, seed=1, sample=None, units=None):
             for lv in levels:
                 add({"kind": "static", "a": att, "b": dfn, "fight_s": FIGHT_S * 1.5}, lv)
     if kind == "ctl":
-        # control tests: side a = the first unit of --units under each control variant (CTL_VARIANTS), side b = every --vs unit at plain FIGHT (+ focus fire)
-        for (name, cfg), vs, bud, mix, rep in itertools.product(CTL_VARIANTS, CTL_VS, budgets, CTL_MIX, range(CTL_REPEAT)):
+        # control tests: side a = each unit of --units under each control variant (CTL_VARIANTS), side b = every --vs unit at plain FIGHT (+ focus fire)
+        for unit, (name, cfg), vs, bud, mix, rep in itertools.product(units or pool[:1], CTL_VARIANTS, CTL_VS, budgets, CTL_MIX, range(CTL_REPEAT)):
             ctl = {"a": ({"name": name, "cfg": cfg} if cfg else name), "b": CTL_B}
-            side_a = {"budget": bud, "of": [pool[0]]}
+            side_a = {"budget": bud, "of": [unit]}
             if mix:
                 mu, ms = mix
-                side_a = {"budget": bud, "shares": {pool[0]: 1 - ms, mu: ms}}
+                side_a = {"budget": bud, "shares": {unit: 1 - ms, mu: ms}}
             add({"kind": "duel", "a": side_a, "b": {"budget": bud * CTL_BMULT, "of": [vs]}, "ctl": ctl, "mix": (f"{mix[0]}:{mix[1]}" if mix else "none"),
                  "variant": name + (json.dumps(cfg, sort_keys=True) if cfg else ""),
                  "vs_ctl": CTL_B if isinstance(CTL_B, str) else CTL_B["name"] + json.dumps(CTL_B["cfg"], sort_keys=True)}, 2)
@@ -248,6 +250,22 @@ def scenarios(kind, budgets, levels, seed=1, sample=None, units=None):
                 out.append({"kind": "field", "level": 5, "west": west, "fight_s": FIELD_S, "field_s": FIELD_S, "income": FIELD_INCOME,
                             "lab": FIELD_LAB, "spend": FIELD_SPEND, "pol": {"a": parse_policy(pols[la]), "b": parse_policy(pols[lb])},
                             "pol_label": f"{la} v {lb}", "rep": rep, "max_units_per": 500})
+    if kind == "stun":
+        # (2026-12-22, user: "how many shuriken does it take to stun X group of units without losing too many ... up to 3.5k metal") combat_arena/stun.lua:
+        # --budgets = Shuriken counts, --vs = raids 'armflash:30' / 'armflash:20+armsam:3', --ctl-a = 'fight;bot;wave:aa_over=2'
+        for foe, (name, cfg), n, rep in itertools.product(CTL_VS, CTL_VARIANTS, budgets, range(CTL_REPEAT)):
+            comp = {u: int(k) for u, k in (p.split(":") for p in foe.split("+"))}
+            add({"kind": "stun", "a": {"units": {"corbw": int(n)}}, "b": {"units": comp}, "foe": foe, "foe_ctl": CTL_B, "hold_s": 25, "fight_s": 90,
+                 "ctl": {"a": {"name": name, "cfg": cfg} if cfg else name}, "variant": name + (json.dumps(cfg, sort_keys=True) if cfg else ""), "rep": rep}, 1)
+    if kind == "skirm":
+        # (2026-12-22, user: "2 gators and 4 scouts vs 2 gators ... practise using scouts and getting flanking damage") combat_arena/skirm.lua:
+        # --units = side a's groups 'corgator:2+corfav:4' (comma list), --vs = side b's, --ctl-a = 'fight;ring;pincer:hz=3', --repeat = fights per side
+        for us, foe, (name, cfg), rep in itertools.product(units or ["corgator:2+corfav:4"], CTL_VS, CTL_VARIANTS, range(CTL_REPEAT)):
+            ca, cb = ({u: int(k) for u, k in (p.split(":") for p in g.split("+"))} for g in (us, foe))
+            out.append({"kind": "skirm", "level": 1, "west": rep % 2 == 0, "a": {"units": ca}, "b": {"units": cb}, "us": us, "foe": foe, "foe_ctl": CTL_B,
+                        "fight_s": (cfg or {}).get("fight_s", 60), "ctl": {"a": {"name": name, "cfg": cfg} if cfg else name},
+                        "variant": name + (json.dumps(cfg, sort_keys=True) if cfg else ""), "rep": rep})
+        rng.shuffle(out)
     if kind in ("tools", "counters"):
         out += tool_scenarios(kind, budgets, levels, sample=sample, rng=rng)
     for i, s in enumerate(out):
@@ -436,6 +454,8 @@ def referee_source(scen, cell, gap, fight_s, max_units):
            "scenarios": scen}
     src = src.replace("local SEAD --[[__SEAD__]]", "local SEAD = (function()\n" + SEAD_LUA.read_text(encoding="utf-8") + "\nend)()")
     src = src.replace("FIELD = nil --[[__FIELD__]]", "FIELD = (function()\n" + FIELD_LUA.read_text(encoding="utf-8") + "\nend)()")
+    src = src.replace("STUN = nil --[[__STUN__]]", "STUN = (function()\n" + STUN_LUA.read_text(encoding="utf-8") + "\nend)()")
+    src = src.replace("SKIRM = nil --[[__SKIRM__]]", "SKIRM = (function()\n" + SKIRM_LUA.read_text(encoding="utf-8") + "\nend)()")
     return src.replace("--[[__ARENA_CONFIG__]]", "local ARENA = " + lua(cfg))
 
 
@@ -511,7 +531,7 @@ def parse(text):
             except json.JSONDecodeError:
                 pass
             continue
-        if "[ARS]" in line or "[BH]" in line or ("Combat Arena" in line and ("rror" in line or "Removed" in line)):
+        if "[ARS]" in line or "[WING]" in line or "[BH]" in line or ("Combat Arena" in line and ("rror" in line or "Removed" in line)):
             other.append(line.strip())
     return fights, stats, other
 
@@ -529,7 +549,7 @@ def main():
     global SEAD_FIGHT_S, SEAD_FLAK, SEAD_CTL, SEAD_REPEAT, SEAD_SPACING
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["run", "list", "spike"])
-    ap.add_argument("--set", default="smoke", help="smoke | duels | mixed | eco | static | all | tools | counters | ctl | sead | comtest | field")
+    ap.add_argument("--set", default="smoke", help="smoke | duels | mixed | eco | static | all | tools | counters | ctl | sead | comtest | field | stun | skirm")
     ap.add_argument("--budgets", default=None, help=f"default {BUDGETS} ({TOOL_BUDGETS} for tools / counters)")
     ap.add_argument("--levels", default=None, help=f"default {LEVELS} ({TOOL_LEVELS} for tools / counters: 3 = the tools' behaviours)")
     ap.add_argument("--repeat", type=int, default=1, help="tools / counters: run every scenario this many times (x 2 sides)")
@@ -574,7 +594,7 @@ def main():
     if a.cmd == "spike":
         text = run_arena(Path(a.referee).read_text(encoding="utf-8"), duration=900, max_speed=a.max_speed)
         for line in text.splitlines():
-            if "[ARS]" in line or "rror" in line and "Combat Arena" in line:
+            if "[ARS]" in line or "[WING]" in line or "rror" in line and "Combat Arena" in line:
                 print(line)
         return 0
 
@@ -662,7 +682,7 @@ def main():
             done["fights"] += sum(1 for f in fights if f.get("kind") != "dirty")
             done["dirty"] += sum(1 for f in fights if f.get("kind") == "dirty")
             print(f"batch {bi + 1}/{len(batches)}: {len(fights)} rows of {len(batch)} scenarios")
-            for line in [x for x in other[:-15] if "tweak check" in x] + other[-15:]:   # the tweakdefs rows always
+            for line in [x for x in other[:-15] if "tweak check" in x  or "rror" in x] + other[-15:]:   # the tweakdefs rows always
                 print("   ", line[:220])
 
     pending = list(enumerate(batches))

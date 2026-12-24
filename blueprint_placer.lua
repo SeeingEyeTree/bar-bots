@@ -2060,13 +2060,18 @@ function M.UpdateDistributed(state, frame, resources)
             -- promote it straight to "claimed" instead of re-searching and
             -- re-issuing -- no new order needed, just start tracking its progress.
             local nextItem = state.shiftNext[bid]
-            if nextItem and nextItem.reservedBy == bid and nextItem.status == "pending" then
+            -- The builder can start it before this tick (OnUnitCreated: "started", nobody's claim).  It is still this builder's: it used to fall
+            -- through to a fresh, unqueued order for the item after it, which threw the new frame away (2026-12-22: the opening lost its second
+            -- mex or wind in 1 game of 4; tests/test_placer_promote.lua).
+            local up = nextItem and nextItem.status == "started" and nextItem.frameID and Spring.GetUnitDefID(nextItem.frameID)
+            if nextItem and nextItem.reservedBy == bid and (nextItem.status == "pending" or up) then
                 state.shiftNext[bid]   = nil
                 nextItem.reservedBy    = nil
                 nextItem.claimedBy     = bid
                 nextItem.orderFrame    = frame
-                nextItem.status        = "claimed"
+                nextItem.status        = up and "started" or "claimed"
                 state.claimOf[bid]     = nextItem
+                if up then state.promotedUp = (state.promotedUp or 0) + 1 end
                 if DEBUG then
                     Spring.Echo(string.format("[BP] promoted shift-queued item#%d %s for builder %d",
                         nextItem.idx or 0, tostring(nextItem.n), bid))

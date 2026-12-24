@@ -30,7 +30,10 @@ M.CFG = {
     AIR_MAX        = 6,
     ECO            = true,
     ECO_PICK       = "corgator",
+    ECO_PICK2      = "corraid",   -- ... while mb.shuriCover
     ECO_ASSIST     = 3,
+    ECO_ALIVE      = nil,      -- { N, WON } (2026-12-23, game n63: seven eco needs open at once, each up to ECO_MAX Brutes and none counting those alive; 117 of the 120 Brutes lost died in
+                               -- the contest group at the front): the eco needs together ask for no more raiders than N less those alive (WON of them once the ground is won)
     ECO_MAX        = 12,
     SHURI          = "corbw",
     SHURI_PER_V    = 150,      -- one Shuriken per this much uncovered threat value
@@ -39,6 +42,10 @@ M.CFG = {
     KEEP_S         = 60,       -- a guard is remembered this long after its threat is gone (the unit side releases its anchors then)
 }
 
+-- once the Shurikens cover (needs CONTEST.SHURI -> mb.shuriCover) the eco guards are the heavier unit too: game 20261222_232512 ordered up to 12 Gators
+-- per threat, 117 in minute 13, with the mass split at 80% Brutes
+local shuri = false
+local function EcoPick() return shuri and M.CFG.ECO_PICK2 or M.CFG.ECO_PICK end
 local guards = {}             -- [key] = { key, px, pz, bx, bz, tx, tz, labs = { [uid] = true }, picks = { [defID] = true }, seen = frame, deadline }
 local anchorOf                -- [lab name] = anchor unit name
 
@@ -65,6 +72,7 @@ end
 -- frame, N = needs.lua, SS = slot_spine (strat.slotSpine), CAT = categories, mb = WG.MetalBot
 function M.Step(frame, N, SS, CAT, mb)
     local C = M.CFG
+    shuri = mb ~= nil and mb.shuriCover == true
     local d = mb and mb.defence
     if not (d and d.frame and frame - d.frame <= C.FRESH and SS and SS.LabsNear) then return end
     local A = AnchorTable(CAT)
@@ -74,6 +82,12 @@ function M.Step(frame, N, SS, CAT, mb)
     -- the reinforce ... you want a constant stream of brutes coming to reinforce and a trickle of pounders"; game 10:34: 175 anchor orders "ahead of
     -- queue" in every vehicle plant): across all guards at most TOTAL_LABS labs make anchors in a step, a lab only for one guard; nil = no cap
     local usedLabs, nUsed = {}, 0
+    local ecoRoom = 1e9
+    if C.ECO_ALIVE then
+        local pd = UnitDefNames[EcoPick()]
+        local won = (mb.groundLead or 1) > 1 and frame - (mb.groundLeadF or -1e9) < 600
+        ecoRoom = (won and C.ECO_ALIVE.WON or C.ECO_ALIVE.N or 24) - (pd and #(UQ.snapshot(Spring.GetMyTeamID()).byDef[pd.id] or {}) or 0)
+    end
     for _, t in ipairs(d.list or {}) do
         local short = (t.need or 0) - (t.built or 0)
         local tx, tz = t.ex or t.x, t.ez or t.z
@@ -115,7 +129,7 @@ function M.Step(frame, N, SS, CAT, mb)
             elseif C.ECO then
                 -- ── eco: the labs that can deliver a raider in time, else Shurikens ──
                 local key = "eco:" .. tostring(t.id)
-                local pd = UnitDefNames[C.ECO_PICK]
+                local pd = UnitDefNames[EcoPick()]
                 local px, pz = t.px or tx, t.pz or tz
                 local inTime, nearest = {}, {}
                 if pd then
@@ -131,15 +145,19 @@ function M.Step(frame, N, SS, CAT, mb)
                         end
                     end
                 end
-                live[key] = true
-                if next(inTime) then
+                local nWant = pd and math.min(C.ECO_MAX, math.ceil(short / math.max(1, Cost(pd.id))), ecoRoom) or 0
+                live[key] = nWant > 0 or not next(inTime) or nil
+                if next(inTime) and nWant <= 0 then
+                    -- (ECO_ALIVE: enough raiders alive -- dropped below)
+                elseif next(inTime) then
+                    ecoRoom = ecoRoom - nWant
                     table.sort(nearest, function(a, b) return a.eta < b.eta end)
                     local set = {}
                     for k = 1, math.min(3, #nearest) do set[nearest[k].uid] = true end
-                    N.Set(key, { prio = 2, picks = { C.ECO_PICK }, want = math.min(C.ECO_MAX, math.ceil(short / math.max(1, Cost(pd.id)))), have = 0,
+                    N.Set(key, { prio = 2, picks = { EcoPick() }, want = nWant, have = 0,
                                  unit = "n", tier = "urgent", deadline = frame + math.floor((t.t or 30) * 30), ttl = 90, require = false,
                                  labFilter = function(lab) return set[lab.id] == true end, labs = set, kind = "eco", via = "build near" })
-                else
+                elseif not (mb.stunWant and frame - mb.stunWant.frame <= 300) then      -- (AIR.WING asks for them itself: these took every air-lab slot)
                     N.Set(key, { prio = 2, picks = { C.SHURI }, want = math.min(C.SHURI_MAX, math.ceil(short / C.SHURI_PER_V)), have = 0, unit = "n",
                                  tier = "urgent", deadline = frame + math.floor((t.t or 30) * 30), ttl = 90, require = false, kind = "eco",
                                  via = "shurikens (no lab in time)" })

@@ -57,6 +57,7 @@ M.CFG = {
     PRESS       = 3,       -- (PRESS) this x every known enemy army: wreck fields are not targets
     AHEAD_SLACK = nil,     -- (AHEAD) a target at most this much nearer our home than the group (beyond NEAR_R); nil = off
     NEAR_R      = 1500,
+    RANGE_MIN   = nil,     -- (2026-12-21) true: a front's standoff uses the shortest weapon range of its units (Tigers with Brutes), not the first unit's
 }
 local C = M.CFG
 
@@ -314,10 +315,16 @@ local function PickTarget(frame, cx, cz, V, press)
     local D = MM.Dist and MM.Dist() or 1e9
     for _, cd in ipairs(cands) do
         local ok = true
+        -- WRECK_FWD (nil = off; 2026-12-24, game fix1 11:19-14:19: 41-75 Brutes, 11-20k, stood in our own base with wreck fields there as their target): a wreck field nearer our home
+        -- than this part of the way is the rez bots', not the front's
+        if C.WRECK_FWD and cd.kind == "wrecks" and MM.Forward and MM.Forward(cd.x, cd.z) < C.WRECK_FWD * D then ok = false end
         if MM.Forward and C.AHEAD_SLACK then
             local f = MM.Forward(cd.x, cd.z)
             local near = Dist(cx, cz, cd.x, cd.z) <= (C.NEAR_R or 1500)
             if not near and (f < gF - C.AHEAD_SLACK or (cd.kind == "army" and f < 0.5 * D)) then ok = false end
+            -- CHASE_MIN (off by default; user 2026-12-23: "just defend with reinforce we don't want to chase to our side of the map"): an army cell on our own half worth less
+            -- than this x the group is the base's, near or not (game hi1, 8:29-9:24: 17-31 Brutes followed raiders worth 800-1200 from the middle into our base)
+            if C.CHASE_MIN and cd.kind == "army" and f < 0.5 * D and cd.v < C.CHASE_MIN * V then ok = false; G.left = (G.left or 0) + 1 end
         end
         if ok and not (G.ban[cd.key] and frame < G.ban[cd.key]) then
             local threat = C.TARGET_ODDS and DefenceAt(frame, cd.x, cd.z, Dist(cx, cz, cd.x, cd.z) / (C.SPEED or 60)) or GroundThreat(frame, cd.x, cd.z)
@@ -344,6 +351,8 @@ end
 -- ── rez bots ────────────────────────────────────────────────────────────────
 local t2Defs = nil
 local function ReclaimMode(frame, V, wMetal)
+    local fl = RB and RB.Floating and RB.Floating()        -- (rez_broker FLOAT: raise only while metal floats)
+    if fl ~= nil then return not fl end
     local K = C.REZ.RECLAIM
     if not K then return false end
     G.vh[#G.vh + 1] = { f = frame, v = V }
@@ -547,6 +556,19 @@ local function Core(us)
     return core, far, cx / #core, cz / #core, V, Vall
 end
 
+-- the shortest weapon range among the units (2026-12-21: Tigers 410 join Brutes 350 -- the standoff must keep the shorter guns in reach; it was
+-- the first core unit's range).  Opt-in: C.RANGE_MIN (nil = the first core unit's range, as before).
+local function MinRange(units)
+    if not C.RANGE_MIN then local d0 = units[1] and UnitDefs[units[1].defID]; return (d0 and d0.maxWeaponRange) or 300 end
+    local r
+    for _, u in ipairs(units) do
+        local d = UnitDefs[u.defID]
+        local w = d and d.maxWeaponRange
+        if w and w > 0 and (not r or w < r) then r = w end
+    end
+    return r or 300
+end
+
 local function ConcaveTo(frame, units, list, cx, cz, range, stand)
     local F = C.FRONTS
     local gap = G.gapNow or F.GAP or C.GAP
@@ -660,6 +682,23 @@ local function OpenTarget(frame, fromX, fromZ, V, avoid, ban)
         end
     end
     return best
+end
+
+-- LOCAL (FRONTS option, nil = off; user 2026-12-24: "take a look at the contest logic again ... it just loses the plot a little bit in the mid game"; questions #192): what each
+-- side has AT the fight: value within its own weapon range + S seconds of its own speed of the contact point (the enemy nearest the front).  The states weighed everything within
+-- CORE_R (2200) of our middle, 91% of the Brutes, while 56% were within 700 of it (9 games): "press at 1.7x" was about 1x where the shots fall
+local function LocalOdds(fr)
+    local S, at = C.FRONTS.LOCAL.S or 6, fr.near
+    local ours, foe = 0, 0
+    for _, u in ipairs(fr.core) do
+        local d = UnitDefs[u.defID] or {}
+        if Dist(u.x, u.z, at.x, at.z) <= (d.maxWeaponRange or 300) + S * (d.speed or 60) then ours = ours + Cost(u.defID) end
+    end
+    for _, rec in ipairs(fr.list) do
+        local d = UnitDefs[rec.defID or -1] or {}
+        if Dist(rec.x, rec.z, at.x, at.z) <= (rec.c.range or 0) + (rec.c.mobile and S * (d.speed or 60) or 0) then foe = foe + (rec.c.value or 0) * (rec.c.mobile and 1 or 2) end
+    end
+    return ours, foe
 end
 
 local function FrontsUpdate(frame, units)
@@ -835,8 +874,7 @@ local function FrontsUpdate(frame, units)
     local fx, fz = MM.Foe()
     for i, fr in ipairs(G.fr) do
         if fr.cx and #fr.core > 0 then
-            local d0 = UnitDefs[fr.core[1].defID]
-            local range = (d0 and d0.maxWeaponRange) or 300
+            local range = MinRange(fr.core)
             -- targets: front 1 = PickTarget (as the old approach); other fronts keep their eco target, re-picked once it is spent
             if i == 1 then
                 if not G.target or frame - (G.tf or -1e9) >= 150 then
@@ -844,10 +882,31 @@ local function FrontsUpdate(frame, units)
                     for _, rec in ipairs(EI.ArmedRecords()) do
                         if rec.c.mobile and not rec.c.air and rec.c.armed and frame - rec.frame <= 1800 then maxArmy = maxArmy + (rec.c.value or 0) end
                     end
-                    local t = PickTarget(frame, fr.cx, fr.cz, fr.V, fr.V >= (C.PRESS or 3) * maxArmy)
+                    local sk = WG and WG.MetalBot and WG.MetalBot.skirmishAtFront
+                    local V = fr.V + (sk and frame - sk.frame <= 150 and sk.v or 0)              -- (the Banishers with it count: skirmish.lua)
+                    local t = PickTarget(frame, fr.cx, fr.cz, V, V >= (C.PRESS or 3) * maxArmy)
                     if t.kind == "army" and MM.Forward and not G.lastResort and MM.Forward(t.x, t.z) < MM.Forward(fr.cx, fr.cz) - (F.BEHIND_SLACK or 300) then
                         G.ban[t.key] = frame + 30 * 30                  -- an enemy army cell behind the front: area defence's (BEHIND)
                         t = { kind = "hold", key = "hold", x = fr.cx, z = fr.cz, v = 0 }
+                    end
+                    -- LEAST (user 2026-12-24: "make sure units try and move towards the enemy base as much as they can get away with", 2026-12-23: "find the least defended area and
+                    -- try and make them defend it"): nothing passes the odds -> the enemy eco with the best odds for its worth.  It was the NEAREST ENEMY ARMY at any odds: 57% of
+                    -- the time in 9 games, and the worst trades but for buildings
+                    if F.LEAST and not G.lastResort and (t.kind == "hold" or t.kind == "start") then
+                        local bl, D = {}, MM.Dist and MM.Dist() or 0
+                        for _, rec in ipairs(EI.EcoRecords()) do local c = rec.c; if c and not c.mobile and rec.x then bl[#bl + 1] = { x = rec.x, z = rec.z, v = math.max(1, c.value or 0) } end end
+                        local best, bs, bo
+                        for _, e in ipairs(Grid(C.TARGET.CELL, bl)) do
+                            local key = "b" .. e.key
+                            if not (G.ban[key] and frame < G.ban[key]) and MM.Forward and MM.Forward(e.x, e.z) >= 0.5 * D then
+                                local d = Dist(fr.cx, fr.cz, e.x, e.z)
+                                local o = math.min(1, V / math.max(1, (C.TARGET_ODDS or 1) * DefenceAt(frame, e.x, e.z, d / (C.SPEED or 60))))
+                                local s = o * o * math.min(e.v, F.LEAST.CAP or 1500) / (1 + d / C.TARGET.DIST_SCALE)
+                                if G.target and G.target.key == key then s = s * C.TARGET.STICK end
+                                if not bs or s > bs then best, bs, bo = e, s, o end
+                            end
+                        end
+                        if best then t = { kind = "least", key = "b" .. best.key, x = best.x, z = best.z, v = best.v, odds = bo } end
                     end
                     if t.kind == "hold" or t.kind == "start" then
                         -- (user: "you push as far up as the enemy will let you"): nothing passes the odds -> advance on the nearest enemy army
@@ -862,6 +921,7 @@ local function FrontsUpdate(frame, units)
                         for _, e in ipairs(Grid(C.TARGET.CELL, pts)) do
                             local d = Dist(fr.cx, fr.cz, e.x, e.z)
                             local ahead = G.lastResort or not MM.Forward or MM.Forward(e.x, e.z) >= ff
+                            if C.CHASE_MIN and not G.lastResort and MM.Forward and e.v < C.CHASE_MIN * fr.V and MM.Forward(e.x, e.z) < 0.5 * (MM.Dist and MM.Dist() or 0) then ahead = false end
                             if ahead and (not bd or d < bd) then best, bd = e, d end
                         end
                         if best then t = { kind = "front", key = "front", x = best.x, z = best.z, v = best.v } end
@@ -932,10 +992,25 @@ local function FrontsUpdate(frame, units)
             local ccx, ccz, ccf, cuid                -- (not `EI.Commander and EI.Commander()`: `a and f()` keeps one return value)
             if EI.Commander then ccx, ccz, ccf, cuid = EI.Commander() end
             local cmdr = false
-            if ccx and frame - ccf <= (F.CMDR_FRESH or 20) * 30 and Dist(fr.cx, fr.cz, ccx, ccz) <= (F.CMDR_R or 2500) then
+            -- FINISH (2026-12-23, game n10: the enemy army was gone at 16:00 and the commander alive at 20:00): our fronts worth FINISH x (and 10k more than) every
+            -- enemy ground unit seen in the last 2 min -> any front goes for the commander from any distance, on a sighting up to 90 s old
+            if F.FINISH and frame - (G.finF or -1e9) >= 150 then
+                G.finF = frame
+                local a, us = 0, 0
+                for _, rec in ipairs(EI.ArmedRecords()) do local c = rec.c; if c.mobile and not c.air and c.armed and not c.scout and frame - rec.frame <= 3600 then a = a + (c.value or 0) end end
+                for _, o in ipairs(G.fr) do us = us + (o.Vall or o.V or 0) end
+                local fin = us >= F.FINISH * a and us >= a + 10000
+                if fin ~= (G.finish or false) then Echo(frame, "finish %s: our fronts %.0f, enemy ground army seen in 2 min %.0f", fin and "ON" or "off", us, a) end
+                G.finish = fin
+            end
+            local fin = F.FINISH and G.finish
+            if ccx and frame - ccf <= (fin and 90 or F.CMDR_FRESH or 20) * 30 and Dist(fr.cx, fr.cz, ccx, ccz) <= (fin and 1e9 or F.CMDR_R or 2500) then
                 local def = DefenceAt(frame, ccx, ccz, Dist(fr.cx, fr.cz, ccx, ccz) / (C.SPEED or 60))
                 -- enter at CMDR_ODDS x its defence in time, stay while >= CMDR_STAY x (game 18:34 vs Blitz: in and out every few seconds at 1.5x)
-                cmdr = fr.V >= ((fr.st == "commander") and (F.CMDR_STAY or 1.0) or (F.CMDR_ODDS or 1.5)) * def
+                fr.cmDef = def
+                local sk = i == 1 and WG and WG.MetalBot and WG.MetalBot.skirmishAtFront
+                fr.cmV = fr.V + (sk and frame - sk.frame <= 150 and sk.v or 0)               -- (the Banishers behind front 1 count)
+                cmdr = fr.cmV >= ((fr.st == "commander") and (F.CMDR_STAY or 1.0) or (F.CMDR_ODDS or 1.5)) * def
                 if cmdr and frame - (fr.cmLog or -1e9) >= 150 then
                     -- (game 18:34: during the override no Brute was within 350 of the commander -- measure it here: the front's own units)
                     local ds, nin = {}, 0
@@ -949,7 +1024,18 @@ local function FrontsUpdate(frame, units)
                 end
             end
             if contact then
-                local r = fr.V / math.max(1, fr.Ls)
+                -- SK_STATE (2026-12-23, game n36): the share of the Banishers / Tzars standing with front 1 that counts here too.  Without it the front weighed its own 17k of Brutes against
+                -- 13-17k near it, press <-> give at the middle of the map from 14:00 to 18:00, with 46 of them (50k) beside it, who walk where the front walks
+                local skS = F.SK_STATE and i == 1 and WG and WG.MetalBot and WG.MetalBot.skirmishAtFront
+                local r = (fr.V + (skS and frame - skS.frame <= 150 and F.SK_STATE * (skS.v or 0) or 0)) / math.max(1, fr.Ls)
+                if F.LOCAL and fr.near then
+                    local a, b = LocalOdds(fr)
+                    if skS and frame - skS.frame <= 150 then a = a + (F.SK_STATE or 0) * (skS.v or 0) end
+                    local q = a / math.max(1, b)
+                    fr.lr = fr.lr and frame - (fr.lrF or 0) <= 60 and 0.6 * fr.lr + 0.4 * q or q
+                    fr.lrF, fr.lV, fr.lL = frame, a, b
+                    r = math.min(r, fr.lr)                               -- (not braver than before: only where the whole front would do and the part that is there would not)
+                end
                 local p = fr.st
                 if r < (F.FALL or 0.5) or (p == "fall" and r < (F.FALL or 0.5) * 1.4) then st = "fall"
                 elseif r < (F.GIVE or 0.9) or (p == "give" and r < 1.15) then st = "give"
@@ -958,10 +1044,11 @@ local function FrontsUpdate(frame, units)
                 if st == "give" and fast then st = "engage" end
             end
             -- (game 20:52: engage <-> press flipped ~75 times) a state holds at least MIN_S (3 s) unless it is a fall
-            if fr.st and st ~= fr.st and st ~= "fall" and fr.stF and frame - fr.stF < (F.MIN_S or 5) * 30 then st = fr.st end
+            if fr.st and st ~= fr.st and st ~= "fall" and fr.stF and frame - fr.stF < (F.MIN_S or 5) * 30
+               and (fr.st ~= "commander" or ccx) then st = fr.st end        -- (no commander known any more, it just died: nothing to hold that state for; games n77, n84: Dist(nil))
             if cmdr then st = "commander" end
             if st ~= fr.st then
-                if frame - (fr.logF or -1e9) >= 90 then Echo(frame, "front %d: %s -> %s (%d units %.0f vs enemy %.0f)", fr.id, fr.st or "-", st, #fr.core, fr.V, fr.L); fr.logF = frame end
+                if frame - (fr.logF or -1e9) >= 90 then Echo(frame, "front %d: %s -> %s (%d units %.0f vs enemy %.0f)%s", fr.id, fr.st or "-", st, #fr.core, fr.V, fr.L, contact and fr.lV and string.format(" at the contact %.0f vs %.0f", fr.lV, fr.lL) or ""); fr.logF = frame end
                 fr.st, fr.stF = st, frame
             end
             if st == "commander" then
@@ -984,7 +1071,21 @@ local function FrontsUpdate(frame, units)
                 for _, u in ipairs(fr.core) do ds[#ds + 1] = Dist(u.x, u.z, px, pz) end
                 table.sort(ds)
                 local med = ds[math.ceil(#ds / 2)] or 0
-                if med > range + (F.CMDR_REACH or 200) and #fr.list > 0 then
+                -- CMDR_RUSH (2026-12-23, game n10: 80-155 Brutes at 3-12 x the odds stayed 1,500-2,100 from the commander for 5 minutes, forming an arc round every
+                -- straggler on the way): from these odds each unit drives at the commander, to a ring round where it will be, and shoots on the way
+                local rush = F.CMDR_RUSH and (fr.cmV or fr.V) >= F.CMDR_RUSH * math.max(1, fr.cmDef or 0)
+                if rush then
+                    local vx, vz = 0, 0
+                    if lx then local a, _, b = Spring.GetUnitVelocity(cuid); vx, vz = a or 0, b or 0 end
+                    for k, u in ipairs(fr.core) do
+                        local d = Dist(u.x, u.z, ccx, ccz)
+                        local lead = math.min(180, d / math.max(30, C.SPEED or 60) * 30 * 0.5)
+                        local ang = k * 2.4
+                        local r = math.min(0.5 * range, 60 + 10 * math.sqrt(k) * 4)
+                        Claim(frame, u.uid, (lx or ccx) + vx * lead + r * math.cos(ang), (lz or ccz) + vz * lead + r * math.sin(ang))
+                    end
+                    if #fr.list > 0 then Focus(fr.core, fr.list) end
+                elseif med > range + (F.CMDR_REACH or 200) and #fr.list > 0 then
                     local lst = { { x = px, z = pz, c = { range = 0 } } }
                     for _, rec in ipairs(fr.list) do lst[#lst + 1] = rec end
                     ConcaveTo(frame, fr.core, lst, fr.cx, fr.cz, range, (F.DIVE_AT or 0.4) * range)
@@ -998,10 +1099,12 @@ local function FrontsUpdate(frame, units)
                     end
                 end
             elseif st == "fall" then
-                if tgt then
+                -- BAN_ONCE (2026-12-24, 9 games): the target was banned and cleared every 15 frames of a fall, the next pick with it: up to 22 targets gone for 90 s in one fall
+                if tgt and not (F.BAN_ONCE and fr.fellF and frame - fr.fellF <= C.EVERY) then
                     if i == 1 then G.ban[tgt.key] = frame + C.BAN_S * 30; G.target = nil
                     else G.fban = G.fban or {}; G.fban[tgt.key] = frame + C.BAN_S * 30 end
                 end
+                fr.fellF = frame
                 LineTo(frame, fr.core, fr.cx, fr.cz, fr.cx - ux * C.FALL_D, fr.cz - uz * C.FALL_D, ux, uz)
                 Focus(fr.core, fr.list)
             elseif st == "advance" then
@@ -1038,6 +1141,18 @@ local function FrontsUpdate(frame, units)
                 local erng = 0
                 for _, rec in ipairs(fr.list) do if (rec.c.range or 0) > erng then erng = rec.c.range end end
                 local stand = (st == "press" and (F.DIVE_AT or 0.4) * range) or (st == "give" and math.max(0.9 * range, erng + 60)) or nil
+                -- AOE_STAND { UNITS, SHARE, PAD } (user 2026-12-23: Pounders are killed with "brutes range and speed advantage"): "press" went to 0.4 x our range = 140, into a
+                -- Pounder's 315; while SHARE of what is near are awake ones of UNITS and we outrange them, the front stands PAD outside their range, whatever state it is in
+                local AS = F.AOE_STAND
+                if AS then
+                    local av, all, ar = 0, 0, 0
+                    for _, rec in ipairs(fr.list) do
+                        local d, v = UnitDefs[rec.defID or -1], rec.c.value or 0
+                        all = all + v
+                        if d and AS.UNITS[d.name] and not (Spring.GetUnitPosition(rec.uid) and Spring.GetUnitIsStunned and Spring.GetUnitIsStunned(rec.uid)) then av, ar = av + v, math.max(ar, rec.c.range or 0) end
+                    end
+                    if av > 0 and av >= (AS.SHARE or 0.25) * all and ar + (AS.PAD or 22) < range then stand = math.max(stand or 0, ar + (AS.PAD or 22)) end
+                end
                 G.gapNow = fast and (F.GAP_FAST or 40) or nil
                 ConcaveTo(frame, fr.core, fr.list, fr.cx, fr.cz, range, stand)
                 G.gapNow = nil
@@ -1088,8 +1203,7 @@ function M.Update(frame)
     end
     if #core == 0 then core, far = units, {}; for _, u in ipairs(units) do cx, cz, V = cx + u.x, cz + u.z, V + Cost(u.defID) end end
     cx, cz = cx / #core, cz / #core
-    local range = 300
-    do local d = UnitDefs[core[1].defID]; range = (d and d.maxWeaponRange) or 300 end
+    local range = MinRange(core)
     -- joiners: MOVE to the core's rear
     local fx, fz = MM.Foe()
     local L, near, list = Fight(frame, cx, cz)
@@ -1201,6 +1315,13 @@ end
 
 -- a unit is in the contest (click_army / area_defence can ask)
 function M.Owns(uid) return defs[Spring.GetUnitDefID(uid) or -1] == true end
+-- the main front: its middle and what it fights or walks to (skirmish.lua's main group goes there); nil while there is none
+function M.Main()
+    local fr = G.fr and G.fr[1]
+    if not (fr and fr.cx and #(fr.core or {}) >= 5) then return nil end
+    local t = fr.near or fr.target
+    return { x = fr.cx, z = fr.cz, tx = t and t.x or fr.cx, tz = t and t.z or fr.cz }
+end
 function M.OwnsDef(defID) return defs[defID] == true end
 
 return M

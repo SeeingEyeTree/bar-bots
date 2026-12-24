@@ -13,6 +13,21 @@ local M = {}
 
 local function Dist2(ax, az, bx, bz) return (ax - bx) ^ 2 + (az - bz) ^ 2 end
 
+-- LOST_FRAMES (slot_spine GRID): the forced lab does not hold the others for ever -- LF.GIVE_UP_S after its job started, or LF.LOST dead lab
+-- frames, and the plan's labs go up beside it (the job itself goes on)
+function M.GiveUp(S, LF, FL, Log)
+    if not LF or S.firstLabsDone or type(FL) ~= "table" or #FL == 0 then return end
+    if not S.firstLabsStartF then
+        for _, sl in ipairs(S.slots) do if sl.state == "build" and not sl.off then S.firstLabsStartF = S.frame; break end end
+        if not S.firstLabsStartF then return end
+    end
+    local t, lost = (S.frame - S.firstLabsStartF) / 30, S.lostFrames or 0
+    if t >= (LF.GIVE_UP_S or 90) or lost >= (LF.LOST or 2) then
+        S.firstLabsDone, S.firstLabsOwn = S.frame, #FL
+        Log("first labs: given up after %ds, %d lab frames lost; the plan's labs go up now", t, lost)
+    end
+end
+
 -- the lab forced this tick: name, how many of it the plan needs (what stands + building + the missing), list (true: FIRST_LABS); nil when none
 function M.Forced(S, K, FL, have, building, Alive, Log)
     if type(FL) == "table" and #FL > 0 then
