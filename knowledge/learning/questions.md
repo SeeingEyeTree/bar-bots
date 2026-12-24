@@ -1418,3 +1418,14 @@ Goal in the user's words: "I want to try and get a lead with just good shuriken 
 - **#212 (user 2026-12-24, `studying`): "How does the bot know where the enemy spawned."**  Harness games: `Spring.GetTeamStartPosition` of the enemy gives the exact point (`map_model` ResolveFoe, "start_pos").  The user's
   game: "start_box", the middle of the box.  Test games now run with `METALBOT_BLIND_START=1` (from dl1 on); all earlier ones had the point.  SEARCH starts all 4 scouts at the box's corner nearest slice 1, so how soon the
   base is found hangs on where it is.  Asked: one scout to each quarter, and blind by default.
+- **#209 / #210 / #211 result (fr1, Blitz, 20:00: won, army 259.7k v 2.9k at the end):** metal made by 10:00 84.4k v 52.8k, by 12:00 163.8k v 95.0k (dv1, the same opponent before: 70.8k v 68.0k, 116.8k v 115.2k; one game each).
+  The share machine was out of `prepare` / `attack` until 10:00 (before: ~120 of the 120 s from 8:00).  Rez bots: 476 metal in reach at 8:22, 703 at 12:22 -- on wrecks, but 1-3 of 4 evade at a time.  `[PULL]`: with nothing known
+  near, `join` 0-5 unit-seconds a minute but for one minute (134 at 14:58); what goes home does so in `fight` / `back`, so it was the fear of known enemies, not the joining, by then.
+- **#212 done:** the user: "Do have the first 4 scouts spread out ... corners of the map or the middle ... sweep until the enemy base is found."  `SEARCH.SPOTS`: middle, nearer corner, far corner, between; then unseen cells away
+  from each other's.  `map_model` is blind by default.  Cost of honesty before that: dl1 (blind, all four to one corner) found the base at 4:16; with the point given ~3:00.  Expected now: before 3:30 wherever it is.
+- **#213 (user 2026-12-24, `experiment`): one big group, and small teams at every angle.**  "It also does not know how to split off small groups of units to kill a thing ... split off 4 to go kill 1 llt ... 1 unit to go kill a
+  mex with nothing around it ... you want to be 'attacking' from as many angles as you can even if it is just 1-4 units depending on how far along the game is."  And: group up "only if you are right about to lose a fight".
+  - In the code: one body with one target; every other cluster's only job was to join it; FOLLOW was the only other thing, always 4, two squads at most, 4 x over whatever stood there.
+  - Now `split_off.lua` (gator_group `SPLIT`): size by the place's guard, 35% of the units out (70% while the group must hold off), other angles count more; `regroup` only from a fight in sight it would lose.
+  - First try (dl1 to 8:17): two teams, none got there: every enemy unit within 1,600 counted as a guard, and the way led through the front.  Now moving ones count less, those at the big group not at all, and ways go round.
+  - Expected: 3+ teams out at once by 8:00, their eco lost by 10:00 above 5k (fr1 2.8k), metal lost by teams under what they kill.

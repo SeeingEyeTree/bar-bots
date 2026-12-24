@@ -538,12 +538,12 @@ local function DodgeStep(frame)
     end
 end
 
-local function Move(frame, uid, x, z)
+local function Move(frame, uid, x, z, straight)            -- straight: no way round towers / nanos (the unit is there for one of them)
     local ux, _, uz = Spring.GetUnitPosition(uid)
     local out
     if ux then x, z, out = KeepOff(frame, ux, uz, x, z, uid) end
     if Dodging(frame, uid, x, z) then return end
-    if ux and not out and not (PG and PG.dive and PG.inBody[uid]) then x, z = Detour(ux, uz, x, z, uid) end      -- (DIVE: straight in)
+    if ux and not out and not straight and not (PG and PG.dive and PG.inBody[uid]) then x, z = Detour(ux, uz, x, z, uid) end      -- (DIVE: straight in)
     x, z = MM.Clamp(x, z, 80)
     ARMY.Claim(ARMY.PRIO.RAID, uid, { role = "EARLY_PAIR", cmd = CMD_MOVE, x = x, z = z, urgent = true, route = false }, frame)
 end
@@ -815,12 +815,28 @@ local function RoamFresh(frame, x, z)
     return best
 end
 
+-- SEARCH SPOTS (user 2026-12-24: "have the first 4 scouts spread out until they find the enemy base.  The most likely spawn locations are somewhere in the corners of the map or the middle ... send the
+-- first few scouts to look around there and sweep until the enemy base is found"): each FIND unit has a goal of its own.  First the likely spots on the enemy's side -- the middle, the corner nearer to
+-- us, the other corner, then between the middle and that one --, one unit each, a dead one's spot open again; then every cell nobody has seen, near to the unit and far from the others' goals.
+local spots, goals = nil, {}             -- { x, z, seen, name } / [uid] = { x, z, spot | cell }
 -- SEARCH: the enemy start box cut into one slice per squad, cells seen
+local function FoeHalf()                  -- no start boxes: the half of the map away from us
+    local mx, mz = MM.MapSize()
+    local hx, hz = MM.Home()
+    if not (mx and hx) then return nil end
+    if math.abs(hx - mx / 2) / mx >= math.abs(hz - mz / 2) / mz then
+        if hx < mx / 2 then return mx / 2, 0, mx, mz end
+        return 0, 0, mx / 2, mz
+    end
+    if hz < mz / 2 then return 0, mz / 2, mx, mz end
+    return 0, 0, mx, mz / 2
+end
 local searchCells        -- { [i] = { x, z, slice, seen } }
 local function SearchCells()
     if searchCells then return searchCells end
     if not MM.EnemyStartBox then return nil end
     local x1, z1, x2, z2 = MM.EnemyStartBox()          -- (not "MM.EnemyStartBox and MM.EnemyStartBox()": that keeps only the first value)
+    if not x1 and C.SEARCH.SPOTS then x1, z1, x2, z2 = FoeHalf() end
     if not (x1 and z2) then return nil end
     local cell = C.SEARCH.CELL or 900
     local K = math.max(1, #squads)
@@ -851,6 +867,54 @@ local function SearchMark()
             if x then for _, c in ipairs(cells) do if not c.seen and math.abs(c.x - x) < r and math.abs(c.z - z) < r then c.seen = true end end end
         end
     end
+end
+local function SearchGoal(frame, u)
+    if not spots then
+        local x1, z1, x2, z2 = MM.EnemyStartBox()
+        if not x1 then x1, z1, x2, z2 = FoeHalf() end
+        if not x1 then return nil end
+        local hx, hz = MM.Home()
+        local long_z = (z2 - z1) >= (x2 - x1)
+        local lo, hi = long_z and z1 or x1, long_z and z2 or x2
+        local inn = math.min(1400, 0.2 * (hi - lo))
+        local ends = { lo + inn, hi - inn }
+        local h = long_z and hz or hx
+        if math.abs(ends[2] - h) < math.abs(ends[1] - h) then ends[1], ends[2] = ends[2], ends[1] end
+        local mid = (lo + hi) / 2
+        spots = {}
+        for i, l in ipairs({ mid, ends[1], ends[2], (mid + ends[2]) / 2 }) do
+            local s = long_z and { x = (x1 + x2) / 2, z = l } or { x = l, z = (z1 + z2) / 2 }
+            s.name = ({ "the middle", "the nearer corner", "the far corner", "between the middle and the far corner" })[i]
+            spots[i] = s
+        end
+    end
+    for uid, g in pairs(goals) do if not Spring.GetUnitPosition(uid) then goals[uid] = nil; if g.spot then g.spot.by = nil end end end
+    for _, s in ipairs(spots) do if not s.seen and Dist(u.x, u.z, s.x, s.z) < 500 then s.seen = true end end
+    local g = goals[u.uid]
+    if g and not ((g.spot or g.cell).seen) then return g end
+    goals[u.uid] = nil
+    local new
+    for _, s in ipairs(spots) do if not s.seen and not s.by then s.by = u.uid; new = { x = s.x, z = s.z, spot = s }; break end end
+    if not new then
+        local cells = SearchCells()
+        if not cells then return nil end
+        for pass = 1, 2 do
+            local best, bs
+            for _, c in ipairs(cells) do
+                if not c.seen then
+                    local off = 3000
+                    for o, og in pairs(goals) do if o ~= u.uid then off = math.min(off, Dist(c.x, c.z, og.x, og.z)) end end
+                    local s = Dist(u.x, u.z, c.x, c.z) - 0.6 * off
+                    if not bs or s < bs then best, bs = c, s end
+                end
+            end
+            if best then new = { x = best.x, z = best.z, cell = best }; break end
+            for _, c in ipairs(cells) do c.seen = false end              -- all seen: start over
+        end
+    end
+    goals[u.uid] = new
+    if new and new.spot then Log(frame, "scout %d looks at %s, %.0f,%.0f", u.uid, new.spot.name, new.x, new.z) end
+    return new
 end
 -- the nearest unseen cell of squad sq's slice from (cx, cz), or nil (no box)
 local function SearchTarget(sq, cx, cz)
@@ -1100,10 +1164,15 @@ local function StepSquad(frame, sq, zones, blasts, fresh, picks)
                 return
             end
         else
-            local c = C.SEARCH and (src == "start_box" or src == "mirror") and SearchTarget(sq, cx, cz)
+            local guess = src == "start_box" or src == "mirror"
+            local each = C.SEARCH and C.SEARCH.SPOTS and guess
+            local c = C.SEARCH and guess and not each and SearchTarget(sq, cx, cz)
             local gx, gz = MM.Foe()
             if c then gx, gz = c.x, c.z end
-            for _, u in ipairs(list) do RunPast(frame, u, zones, gx, gz); SetTarget(u.uid, nil) end
+            for _, u in ipairs(list) do
+                local g = each and SearchGoal(frame, u)
+                RunPast(frame, u, zones, g and g.x or gx, g and g.z or gz); SetTarget(u.uid, nil)
+            end
             if sq.mode ~= "find" then Log(frame, "squad %d find (%d units): to %d,%d (%s)", sq.id, #list, gx, gz, tostring(src)) end
             sq.mode, sq.target = "find", nil
             return

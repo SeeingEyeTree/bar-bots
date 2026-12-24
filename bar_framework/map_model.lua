@@ -114,14 +114,15 @@ end
 -- BLIND START (2026-12-21, user: "It looks like to me it is hard coded to know where the enemy spawns, but I want to test vs real people soon so it
 -- will be ~random"): METALBOT_BLIND_START=1 (env, or the harness's bar_framework/metalbot_blind.flag) -- the enemy's start position is not read;
 -- the foe point is the enemy start box's centre (every player sees the boxes), else the mirror, until a sighting (SetFoe "sighted").
-local BLIND = false
+-- 2026-12-24 (user: "It seems to send the scouts to where the enemy spawned even when it should not know that information"): blind is the default; METALBOT_BLIND_START=0 (or the flag) reads it again
+local BLIND = true
 do
     local v = os and os.getenv and os.getenv("METALBOT_BLIND_START") or nil
     if (not v or v == "") and VFS and VFS.FileExists and VFS.LoadFile then
         local okE, ex = pcall(VFS.FileExists, "LuaUI/Widgets/bar_framework/metalbot_blind.flag")
         if okE and ex then local okL, t = pcall(VFS.LoadFile, "LuaUI/Widgets/bar_framework/metalbot_blind.flag"); if okL then v = t end end
     end
-    BLIND = v ~= nil and v:match("^%s*[1yYtT]") ~= nil
+    BLIND = not (v ~= nil and v:match("^%s*[0nNfF]") ~= nil)
 end
 function M.Blind() return BLIND end
 

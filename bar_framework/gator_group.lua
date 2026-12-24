@@ -41,7 +41,9 @@
 local M = {}
 M.DEFAULTS = { LINK = 450, COM_R = 750, EDGE_IN = 450, SCOUT_K = 3, START = 1.2, KEEP = 0.85, GO = 1.5, FOE_R = 1500, FOE_S = 20, BACK = 900, MID = 0.55, LEND_R = 900,
                FORM = 4, FORM_R = 2500, DEF_R = 1100, DEF_K = 3, OUT_K = 1, SOLO = 6, SPOT = 2, SPOT_AHEAD = 420, SPOT_SIDE = 260, STICKY = 1.5, PAST = 500, SAY_S = 15, ELSE_S = 6, ELSE_R = 900, ELSE_FOR = 40, ELSE_K = 0.1,
-               GROUP_FIGHT = false, SLOW_R = false, KEEP_CLEAR = false, SPOT_ONE = false, TRACE = false, ROW_N = 14, PER = 8, PER_R = 900, DEEP = false, DEEP_K = 2, WAY = false, OPEN = 4, CHASE = false, DIVE = false, FREE = false }
+               GROUP_FIGHT = false, SLOW_R = false, KEEP_CLEAR = false, SPOT_ONE = false, TRACE = false, ROW_N = 14, PER = 8, PER_R = 900, DEEP = false, DEEP_K = 2, WAY = false, OPEN = 4, CHASE = false, DIVE = false, FREE = false, SPLIT = false }
+--   SPLIT { split_off.lua's options }   (user 2026-12-24: "You want one big group but you can split off 4 to go kill 1 llt ... or 1 unit to go kill a mex with nothing around it"): small teams at other angles;
+--              with it the group drives back to another one (regroup) only from a fight in sight it would lose
 --   FREE { R, K, BACK }   (user 2026-12-24: "It pull back army units when the enemy had zero army units"): a group further on than the body does not drive back to it while what is known round it,
 --              x K, is no more than it is worth: it kills what stands nearest within R, else waits there for the body, which comes on.  BACK: this much nearer to home counts as "behind"
 M.FREE = { R = 3000, K = 1.5, BACK = 300 }
@@ -69,6 +71,9 @@ function M.New(X, cfg)
     end
     local target, com, backing, sayF, mode0, solo = nil, nil, false, -1e9, nil, nil
 
+    local SO = G.SPLIT and VFS.Include("LuaUI/Widgets/bar_framework/split_off.lua") or nil
+    local soH = {}
+    if SO then SO = SO.New(X, soH, G.SPLIT) end
     local function Units()
         local out = {}
         for _, sq in ipairs(X.squads) do
@@ -76,7 +81,7 @@ function M.New(X, cfg)
                 for uid in pairs(sq.units) do
                     local x, _, z = Spring.GetUnitPosition(uid)
                     if not x then sq.units[uid] = nil
-                    elseif not X.guards.units[uid] and X.LEADS[Spring.GetUnitDefID(uid)] then
+                    elseif not X.guards.units[uid] and not (SO and SO.Has(uid)) and X.LEADS[Spring.GetUnitDefID(uid)] then
                         local d = Spring.GetUnitDefID(uid)
                         out[#out + 1] = { uid = uid, x = x, z = z, d = d, v = X.Need(d) * X.HpFrac(uid), sq = sq }
                     end
@@ -406,13 +411,23 @@ function M.New(X, cfg)
         if not (hx and fx) then return end
         for _, rec in ipairs(EI.ArmedRecords()) do if rec.c.commander then com = { x = rec.x, z = rec.z, f = rec.frame, uid = rec.uid } end end
         local all = Clusters(Units())
-        if #all == 0 then P.body, P.inBody = nil, {}; return end
+        if SO then soH.FallBack, soH.hx, soH.hz = FallBack, hx, hz end
+        if #all == 0 then
+            P.body, P.inBody = nil, {}
+            if SO then SO.Step(frame, all, nil, "gone", true, zones, blasts, P.fights, com) end      -- (the teams that are out go on)
+            return
+        end
         local body, bv
         for _, c in ipairs(all) do
             local v = c.v * (1 + 0.5 * c.held / #c.list) + 0.0005 * Dist(c.x, c.z, hx, hz)      -- (the one it was, then the one further on)
             if not bv or v > bv then body, bv = c, v end
         end
         Solo(body)
+        if SO then
+            body.aim = P.dive or target
+            soH.worth = P.worth
+            SO.Step(frame, all, body, mode0, mode0 == "back" or mode0 == "fight" and (P.needNow or 0) * G.START > (P.worth or 0), zones, blasts, P.fights, com)
+        end
         P.inBody = {}
         for _, u in ipairs(body.list) do P.inBody[u.uid] = true end
         P.body = { x = body.x, z = body.z, n = #body.list }
@@ -485,7 +500,7 @@ function M.New(X, cfg)
                 local known = math.max(Known(frame, gx, gz, G.FOE_R), Known(frame, c.x, c.z, G.FOE_R))
                 if backing then backing = known * G.GO > ours else backing = known * G.START > ours end
                 local mate, md                                          -- (regroup)
-                if #c.list < G.FORM and (not G.GROUP_FIGHT or known * G.GO > ours) and Dist(c.x, c.z, gx, gz) < 2500 + 1000 then
+                if #c.list < G.FORM and (not SO or need * G.START > ours) and (not G.GROUP_FIGHT or known * G.GO > ours) and Dist(c.x, c.z, gx, gz) < 2500 + 1000 then
                     for _, o in ipairs(all) do
                         local d = o ~= c and Dist(o.x, o.z, c.x, c.z)
                         if d and d <= G.FORM_R and Dist(o.x, o.z, hx, hz) < dc and (not md or d < md) then mate, md = o, d end

@@ -35,6 +35,8 @@ local BOMB  = { { weaponDef = 3, onlyTargets = {} } }
 UnitDefs, UnitDefNames = {}, {}
 local nextDefID = 1
 
+-- (map_model is blind by default since 2026-12-24; these scenarios start with the enemy's position known)
+if os and os.getenv then local g = os.getenv; os.getenv = function(k) if k == "METALBOT_BLIND_START" then return g(k) or "0" end return g(k) end end
 local function Def(name, t)
     local d = {
         id = nextDefID, name = name, humanName = name, translatedHumanName = name,
