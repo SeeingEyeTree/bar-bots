@@ -41,8 +41,12 @@
 local M = {}
 M.DEFAULTS = { LINK = 450, COM_R = 750, EDGE_IN = 450, SCOUT_K = 3, START = 1.2, KEEP = 0.85, GO = 1.5, FOE_R = 1500, FOE_S = 20, BACK = 900, MID = 0.55, LEND_R = 900,
                FORM = 4, FORM_R = 2500, DEF_R = 1100, DEF_K = 3, OUT_K = 1, SOLO = 6, SPOT = 2, SPOT_AHEAD = 420, SPOT_SIDE = 260, STICKY = 1.5, PAST = 500, SAY_S = 15, ELSE_S = 6, ELSE_R = 900, ELSE_FOR = 40, ELSE_K = 0.1,
-               GROUP_FIGHT = false, SLOW_R = false, KEEP_CLEAR = false, SPOT_ONE = false, TRACE = false, ROW_N = 14, PER = 8, PER_R = 900, DEEP = false, DEEP_K = 2, WAY = false, OPEN = 4, CHASE = false, DIVE = false }
+               GROUP_FIGHT = false, SLOW_R = false, KEEP_CLEAR = false, SPOT_ONE = false, TRACE = false, ROW_N = 14, PER = 8, PER_R = 900, DEEP = false, DEEP_K = 2, WAY = false, OPEN = 4, CHASE = false, DIVE = false, FREE = false }
+--   FREE { R, K, BACK }   (user 2026-12-24: "It pull back army units when the enemy had zero army units"): a group further on than the body does not drive back to it while what is known round it,
+--              x K, is no more than it is worth: it kills what stands nearest within R, else waits there for the body, which comes on.  BACK: this much nearer to home counts as "behind"
+M.FREE = { R = 3000, K = 1.5, BACK = 300 }
 M.DIVE = { MIN = 150, K = 3, OFF = 0.6, PASS = 6, CELL = 500, DEF_R = 900, COM = 250, COM_V = 15000, COM_S = 30, NANO_W = 3, LAB_W = 1.5, STICKY = 1.6, REACH = 700, HIT_R = 900,
+           NEAR = 3000, LEAD = 2,            -- without LEAD x their army (what the enemy model makes of it, or what is known, the larger) only a place this near (dv2n: seven dives, all at the far side of their base)
            COME_R = 3500, COME_S = 90 }      -- COME_R: their moving units this near the place count too, less the further off (they come to meet us); COME_S: seen this lately
 
 -- X: early_pair's own helpers { C, EI, MM, Dist, Need, HpFrac, Weigh, FightStep, Move, SetTarget, SafeRing, Spread, TargetWeight, Ring, Log, squads, squadOf, guards }
@@ -54,6 +58,7 @@ function M.New(X, cfg)
         G[k] = v
     end
     if G.DIVE then local d = {}; for k, v in pairs(M.DIVE) do d[k] = v end; for k, v in pairs(type(G.DIVE) == "table" and G.DIVE or {}) do d[k] = v end; G.DIVE = d end
+    if G.FREE then local d = {}; for k, v in pairs(M.FREE) do d[k] = v end; for k, v in pairs(type(G.FREE) == "table" and G.FREE or {}) do d[k] = v end; G.FREE = d end
     local C, EI, MM, Dist = X.C, X.EI, X.MM, X.Dist
     local P = { lent = {}, inBody = {}, fights = {} }
     local tried, offF = {}, nil                                         -- (elsewhere: places that made us hold off, { x, z, till })
@@ -200,9 +205,15 @@ function M.New(X, cfg)
         table.sort(list, function(p, q) return p.key < q.key end)
         local best, bs
         local movers = Movers(frame)
+        local mb = WG and WG.MetalBot
+        local all = 0
+        for _, m in ipairs(movers) do all = all + m.need * (C.MICRO.NEED_VALUE or 20) end
+        local est = math.max(all, mb and mb.enemyModel and mb.enemyModel.armyEst or 0)
+        local lead = (mb and mb.armyGround or 0) >= D.LEAD * est
+        P.leadNote = string.format("army %.0f v %.0f", mb and mb.armyGround or 0, est)
         for _, q in ipairs(list) do
             local cost = dfld.Cost(q.x, q.z)
-            if cost then
+            if cost and (lead or cost <= D.NEAR) then
                 local def = Known(frame, q.x, q.z, D.DEF_R) + Come(movers, q.x, q.z)
                 if def * k <= ours then
                     local s = q.v / (cost + 1500) / (1 + G.DEF_K * def / ours) * (P.dive and P.dive.key == q.key and D.STICKY or 1)
@@ -244,6 +255,59 @@ function M.New(X, cfg)
             end
         end
         return true
+    end
+    -- FREE: a group in front of the body and nothing round it that beats it: it works on the nearest building it can have.  false: drive back to the body
+    local function Free(frame, c, body, ours, zones, blasts, hx, hz)
+        local F = G.FREE
+        if not F or Dist(c.x, c.z, hx, hz) < Dist(body.x, body.z, hx, hz) + F.BACK or Known(frame, c.x, c.z, G.FOE_R) * F.K > ours then return false end
+        local near = {}
+        for _, r in ipairs(EI.EcoRecords()) do
+            local d = X.TargetWeight(r.c, G.WAY) > 0 and Dist(r.x, r.z, c.x, c.z)
+            if d and d <= F.R and (not r.c.mobile or #c.list <= (G.CHASE or 1e9) and frame - r.frame <= 90 and not (UnitDefs[r.defID] or {}).canFly) and not (com and Dist(r.x, r.z, com.x, com.z) < G.COM_R) then near[#near + 1] = { r = r, d = d } end
+        end
+        table.sort(near, function(p, q) if p.d ~= q.d then return p.d < q.d end return p.r.uid < q.r.uid end)
+        for i = 1, math.min(6, #near) do
+            local r = near[i].r
+            if Known(frame, r.x, r.z, G.DEF_R) * F.K <= ours then
+                local assign = X.Spread(c.list, X.SafeRing(X.Soft(zones, ours), blasts, r.x, r.z, 230 * C.FIRE_FRAC))
+                if assign then
+                    for _, u in ipairs(c.list) do
+                        local p = assign[u.uid]
+                        X.Move(frame, u.uid, p.x, p.z)
+                        X.SetTarget(u.uid, Spring.GetUnitPosition(r.uid) and r.uid or nil)
+                    end
+                    return "free raid"
+                end
+            end
+        end
+        for _, u in ipairs(c.list) do X.Move(frame, u.uid, u.x, u.z); X.SetTarget(u.uid, nil) end
+        return "free wait"
+    end
+    -- [PULL] rows: unit-seconds driven toward home by what the group was doing, with nothing of theirs known within 2000 (quiet) and with something (hot)
+    local pull, prev, pullF = {}, {}, nil
+    local function Pull(frame, all, hx, hz)
+        local now = {}
+        for _, c in ipairs(all) do
+            local quiet
+            for _, u in ipairs(c.list) do
+                local d, p = Dist(u.x, u.z, hx, hz), prev[u.uid]
+                now[u.uid] = { d = d, f = frame, m = c.now }
+                if p and p.m and p.d - d > (frame - p.f) then          -- (over an elmo a frame, a third of a Gator's speed)
+                    if quiet == nil then quiet = Known(frame, c.x, c.z, 2000) == 0 end
+                    local t = pull[p.m] or { 0, 0 }; pull[p.m] = t
+                    t[quiet and 1 or 2] = t[quiet and 1 or 2] + (frame - p.f) / 30
+                end
+            end
+        end
+        prev = now
+        pullF = pullF or frame
+        if frame - pullF >= 1800 then
+            local s = {}
+            for m, t in pairs(pull) do s[#s + 1] = string.format("%s %.0f/%.0f", m, t[1], t[2]) end
+            table.sort(s)
+            Spring.Echo(string.format("[PULL] %d:%02d unit-seconds toward home, nothing known near / something: %s", math.floor(frame / 1800), math.floor(frame / 30) % 60, #s > 0 and table.concat(s, ", ") or "none"))
+            pull, pullF = {}, frame
+        end
     end
     local function Row(frame, list, x, z, fx, fz)                      -- side by side at (x, z), facing (fx, fz)
         local dx, dz = fx - x, fz - z
@@ -363,8 +427,8 @@ function M.New(X, cfg)
                 P.dive = G.DIVE and DiveAt(frame, c, ours) or nil
                 if P.dive and (not was or was.key ~= P.dive.key and frame - (P.diveF or -1e9) >= 150) then
                     P.diveF = frame
-                    X.Log(frame, "body DIVES at %.0f,%.0f: %d buildings%s worth %.0f, %.0f known there or near enough to come, ours %.0f (%d units), %.0f away", P.dive.x, P.dive.z, P.dive.n, P.dive.com and " (their COMMANDER)" or "", P.dive.v, P.dive.def or 0,
-                        ours, #c.list, Dist(c.x, c.z, P.dive.x, P.dive.z))
+                    X.Log(frame, "body DIVES at %.0f,%.0f: %d buildings%s worth %.0f, %.0f known there or near enough to come, ours %.0f (%d units), %.0f away, %s", P.dive.x, P.dive.z, P.dive.n, P.dive.com and " (their COMMANDER)" or "", P.dive.v, P.dive.def or 0,
+                        ours, #c.list, Dist(c.x, c.z, P.dive.x, P.dive.z), P.leadNote or "")
                 elseif was and not P.dive then X.Log(frame, "body's dive is over: ours %.0f, %.0f known round it", ours, Known(frame, c.x, c.z, G.DIVE.DEF_R)) end
             end
             local dc = Dist(c.x, c.z, hx, hz)
@@ -407,8 +471,11 @@ function M.New(X, cfg)
                 end
             end
             if not mode and not isBody then
-                mode = "join"
-                for _, u in ipairs(c.list) do X.Move(frame, u.uid, body.x, body.z); X.SetTarget(u.uid, nil) end
+                mode = Free(frame, c, body, ours, zones, blasts, hx, hz)
+                if not mode then
+                    mode = "join"
+                    for _, u in ipairs(c.list) do X.Move(frame, u.uid, body.x, body.z); X.SetTarget(u.uid, nil) end
+                end
             elseif not mode then
                 for i = #tried, 1, -1 do if frame > tried[i].till then table.remove(tried, i) end end
                 local rec, spots = Pick(frame, body, ours, X.Soft(zones, ours), blasts)
@@ -500,6 +567,7 @@ function M.New(X, cfg)
             end
         end
         if G.SPOT and G.SPOT > 0 then Spot(frame, body, target and target.x or fx, target and target.z or fz) end
+        Pull(frame, all, hx, hz)
         P.was = {}
         for _, c in ipairs(all) do for _, u in ipairs(c.list) do P.was[u.uid] = c.now end end
     end

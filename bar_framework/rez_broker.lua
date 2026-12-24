@@ -82,6 +82,9 @@ M.CFG = {
     BLIP_FRESH     = 300,    -- a moving radar dot counts as an enemy for this long
     OWN_FRAC       = 0.5,    -- wrecks are allowed on our half ...
     ARMY_REACH     = 1200,   -- ... or within this of one of our ground combat units (the reclaim is in the fight, and on the enemy side it counts double)
+    -- FRONT { CLEAR, MEND_R } (user 2026-12-24: "it also made rez bots but did not send them forward ... it can reclaim if we control the area or just repair damaged units on the front"; false = off):
+    -- the bots follow the raiders' body too; a wreck no further on than that body with no enemy known within CLEAR is ours to eat; a damaged raider within MEND_R is repaired though it moves
+    FRONT          = false,
     EVADE_R        = 500,    -- an enemy that can hit ground this close: walk away from it (urgent)
     EVADE_STEP     = 500,
     FOLLOW_K       = 800,    -- follow score = group value / (distance to its fight + FOLLOW_K)
@@ -123,6 +126,7 @@ local healedSeen = {}         -- [unit] = true once it has gained hp from us (he
 function M.Init(o)
     RC, MM, ARMY, EI, UQ = o.RC, o.MM, o.ARMY, o.EI, o.UQ
     M.homeFn = o.home
+    M.extraFn, M.frontFn = o.extra, o.front
     combat = o.combat or {}
     for k, v in pairs(o.cfg or {}) do M.CFG[k] = v end
     state, wreckBusy, friendBusy, stats, lastLog = {}, {}, {}, { switches = 0 }, -1e9
@@ -222,6 +226,7 @@ end
 -- does not push a rez bot away.  The same rule is applied to every move point and repair target, and to EVADE.
 
 local enemyGrid, armyGrid = {}, {}   -- this pass: cell -> { {x, z}... }
+local extra, frontAt = {}, nil       -- FRONT: the raiders (uid -> defID), and how far on their body stands
 local CELL = 500
 
 local function Key(cx, cz) return cx * 100003 + cz end
@@ -270,6 +275,15 @@ local function BuildGrids()
             if x then GridAdd(armyGrid, x, z) end
         end
     end
+    extra, frontAt = Cfg("FRONT") and M.extraFn and M.extraFn() or {}, nil
+    for uid in pairs(extra) do
+        local x, _, z = Spring.GetUnitPosition(uid)
+        if x then GridAdd(armyGrid, x, z) end
+    end
+    if Cfg("FRONT") and M.frontFn then
+        local x, z, n = M.frontFn()
+        if x and (n or 0) >= 3 then frontAt = Forward(x, z) end
+    end
 end
 
 -- no known enemy unit within ENEMY_CLEAR of (x, z)
@@ -283,6 +297,7 @@ local function Allowed(x, z)
     if not Clear(x, z) then return false end
     if not (MM.Forward and MM.Dist) then return true end
     if Forward(x, z) <= Cfg("OWN_FRAC") * (MM.Dist() or 0) then return true end
+    if frontAt and Forward(x, z) <= frontAt and GridNear(enemyGrid, x, z, Cfg("FRONT").CLEAR or 1000) == nil then return true end
     return GridNear(armyGrid, x, z, Cfg("ARMY_REACH")) ~= nil
 end
 
@@ -432,7 +447,7 @@ local WRECK = {
 
 -- a friend worth repairing from this bot: not air (rez_crew), not chased, where a rez bot may go
 local function Repairable(fid)
-    if IsAir(fid) or not Still(fid) then return false end
+    if IsAir(fid) or not Still(fid) and not extra[fid] then return false end
     local x, _, z = Spring.GetUnitPosition(fid)
     return x ~= nil and Allowed(x, z)
 end
@@ -446,7 +461,9 @@ local function FriendValid(bot, fid)
     local d2 = Dist2(fx, fz, bot.x, bot.z)
     if d2 > (RC.REPAIR_RADIUS * Cfg("FRIEND_LEASH")) ^ 2 then return false end
     -- no chase: a friend on the move that is out of build reach is let go
-    if not Still(fid) and d2 > (BuildRange(bot.uid) + Cfg("REPAIR_REACH")) ^ 2 then return false end
+    local reach = BuildRange(bot.uid) + Cfg("REPAIR_REACH")
+    if extra[fid] then reach = math.max(reach, Cfg("FRONT").MEND_R or 500) end
+    if not Still(fid) and d2 > reach ^ 2 then return false end
     return true
 end
 

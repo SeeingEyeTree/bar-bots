@@ -1401,3 +1401,15 @@ Goal in the user's words: "I want to try and get a lead with just good shuriken 
   - Not proof: being attacked also lowers eco, so part of the difference between the wins and the losses is the attack itself.
   - Now `area_defence` `INC_ARMY`: the whole ground army is weighed (x 1.5 still).  Expected: `prepare` 4:00-10:00 from ~185 s (dv1n) to under 90 s, eco's part of 6:00-10:00 from ~20% to ~28%, more nanos at 9:00.
     Risk: raiders that slip past the army find less at home.
+- **#209 correction (dv2n, `[INC]` rows):** "our ground army 0" at 7:45 with ~5k of Gators on the field.  The raiders' module (`early_pair`) keeps its units out of `combatUnits`, so everything that asks "how big is our army" got the
+  Banishers only.  One enemy unit worth 3 metal turning our way put the share at 80%.  Now `EARLY_PAIR.COUNT` lists them at the source.
+- **#210 (user 2026-12-24, `experiment`): rez bots stay at home.**  "It also made rez bots but did not send them forward ... it can reclaim if we control the area or just repair damaged units on the front."
+  - Checked: dv1n / dv1 from 7:00 to 9:00: 3 bots, all on `follow` with 0 groups, "0 wrecks" allowed of 1,107-4,200 metal seen.  Same cause as #209: a wreck past half way is allowed near our army, and our army was
+    invisible; the groups they follow are click_army's only.
+  - Now `REZ_BROKER.FRONT`: they follow the Gators' body, eat what lies behind its front with no enemy known within 1,000, mend moving raiders within 500.  Expected: `reclaim=` above 500 metal by 9:00, `healed` above 0 at 9:00.
+- **#211 (user 2026-12-24, `experiment`): "It pull back army units when the enemy had zero army units ... still grouping up too much."**
+  - Cause in the code: the body is the worth-most group, and every other one drives to it (`join`) with no look at what is there; a group in front of it drives home.
+  - Now `GROUP.FREE`: in front, with nothing known that beats it, it kills the nearest thing within 3,000 or waits.  Measure: `[PULL]` rows (unit-seconds toward home, with nothing known within 2,000 / with something).
+    Expected: `join` quiet near 0; what is left names the next cause.
+- **#208 result, second dive game (dv2n, NEEDS: lost on score):** counting who can come moved the dives to the far side of their base ("11721,8189 ... 23 known, 7,171 away"), a march round it with 38-48 units while the armies were
+  even (26.9k v 24.7k at 11:00).  None reached a building.  Now without 2 x their army (enemy model or what is known, the larger) only a place within 3,000 of way (`DIVE.LEAD`, `NEAR`): trim when even, go in when far ahead.

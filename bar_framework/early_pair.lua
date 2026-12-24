@@ -133,6 +133,7 @@ M.CFG = {
     --   SLIDE (user 2026-12-24: "If you see pounders try to go around them"; game br1n 5:31, wr2n 5:00: a Gator whose goal lay behind the circle drove in, was pushed straight out, drove in ... and
     --   stood on its edge facing the Pounder until that had it in range): round the circle toward the goal, everybody on the same side of one Pounder for SIDE_S; well in its range: straight out.
     -- { UNITS = { corlevlr = true }, PAD = 130, GROW = 40, GROW_MAX = 200, OVER = 6, SPREAD = 95 }
+    COUNT        = false,    -- true: M.Units() lists what it holds, so the army value, the share and the rez bots see it (user 2026-12-24: "it also made rez bots but did not send them forward")
     KEEP_OFF     = false,
 }
 local C = M.CFG
@@ -1484,6 +1485,14 @@ local function GuardTrack(frame)
     if frame % 1800 < C.EVERY and sentN > 0 then Log(frame, "guard sent %d times so far, %d of them never in range of a raider (%.0f metal, %.0f unit-seconds)", sentN, sentNever, sentM, sentS) end
 end
 
+-- every unit this module holds: { [uid] = defID } (COUNT: unit_runtime counts them as army; the rez bots' "near our army")
+function M.Units()
+    local out = {}
+    if not C.COUNT then return out end
+    for uid in pairs(squadOf) do out[uid] = Spring.GetUnitDefID(uid) end
+    for uid in pairs(guards.units or {}) do out[uid] = Spring.GetUnitDefID(uid) end
+    return out
+end
 function M.Body() if PG then return PG.Body() end end
 function M.Main() if PG and PG.Main then return PG.Main() end end      -- (contest.Main's shape: what the Banishers stand behind)
 

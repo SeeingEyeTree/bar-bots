@@ -1979,7 +1979,7 @@ local function PublishState(frame)
     end
     -- (2026-12-23, game n52: "our army 39878" with 90 Banishers alive, 164k in truth -- SKIRMISH / HOLDERS take their units before combatUnits sees them)
     local ownG = 0
-    for _, mod in ipairs({ NET.skr or false, NET.hold or false }) do
+    for _, mod in ipairs({ NET.skr or false, NET.hold or false, NET.ep or false }) do      -- (NET.ep: the raiders, with EARLY_PAIR COUNT; else its list is empty)
         for uid in pairs(mod and mod.Units and mod.Units() or {}) do
             local defID = spGetUnitDefID(uid)
             if defID and not combatUnits[uid] then n = n + 1; armyV = armyV + Value(defID); ownG = ownG + ((UQ and UQ.metal_cost(defID)) or 0) end
@@ -2158,7 +2158,21 @@ function widget:Initialize()
     RB = (RC and K.REZ_BROKER) and Load("rez_broker") or nil
     if RB then RB.Init{ RC = RC, MM = MM, ARMY = ARMY, EI = EI, UQ = UQ, combat = combatUnits,
                         -- user 2026-10-31: idle rez bots follow the attack group likely to trade soonest (click_army's groups), else the stage
-                        groups = function() return CA and CA.Groups() or nil end,
+                        extra = function() return NET.ep and NET.ep.Units() or nil end,      -- (COUNT: the raiders are army too)
+                        front = function() if NET.ep then return NET.ep.Body() end end,
+                        groups = function()
+                            local list = CA and CA.Groups() or nil
+                            local x, z, n
+                            if K.REZ_BROKER and type(K.REZ_BROKER) == "table" and K.REZ_BROKER.FRONT and NET.ep then x, z, n = NET.ep.Body() end
+                            if x and (n or 0) >= 3 then                                       -- REZ_BROKER FRONT: the Gators' body is a group to follow
+                                local out = {}
+                                for _, g in ipairs(list or {}) do out[#out + 1] = g end
+                                local fx, fz = MM.Foe()
+                                out[#out + 1] = { id = "front", state = "attack", cx = x, cz = z, n = n, value = 100 * n, target = fx and { x = fx, z = fz } or nil }
+                                list = out
+                            end
+                            return list
+                        end,
                         stage = function() if CA then return CA.StagePoint() end end,
                         cfg = type(K.REZ_BROKER) == "table" and K.REZ_BROKER or nil } end
     EG = EI and Load("endgame")
