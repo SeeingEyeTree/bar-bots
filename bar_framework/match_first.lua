@@ -12,6 +12,8 @@
 --     first 4 scouts.  5 gators 2 scouts until we drop t2 lab at 7k spent into army ... keep the fighting on the enemy side to keep them busy.  Once the t2 lab is up the t1 labs
 --     make brutes.  So it is brute and banisher"): once the opening pack is out the T1 vehicle labs make UNITS in that ratio, from the time a T2 lab stands THEN; the nanos in reach
 --     help while less than SHARE (SHARE_THEN) of the metal made since the pack went into ground army.  ready = SPENT reached, outmatched or not.
+--     FILL (nil = off; 2026-12-24, #243, game ln15m: outmatched from 6:20, AHEAD + 1 = 3 on order over three labs, each idle between two units, 23% of the metal in army of the 40% allowed): this many
+--     on order per vehicle lab while outmatched and under SHARE, before the T2 lab.
 --   * SLOW { STEP = 440, PAUSE_S = 30, K = 0.4, CONS = 2, CON = "corcv" } (user 2026-12-24: "If you see pounders or any other slow unit or investment in static that mean you can cut unit
 --     production for a tiny bit ~30 seconds and focus on getting cons for eco"): while our side is covered and nothing fast is coming, their slow units do not count for MATCH, and each STEP more
 --     metal of slow units + ground towers known (at least K of their army + towers) = PAUSE_S without army orders and with CONS more cons.  Ends at once when a threat is not covered.  Until the T2 lab.
@@ -78,7 +80,15 @@ local function MixTick(C, frame, D, LO)
     local list = S.t2 and { { X.THEN or "corraid", 1 } } or X.UNITS
     local lead = UnitDefNames[list[1][1]]
     local n1 = lead and (S.built[lead.id] or 0) - (S.mix0[lead.id] or 0) or 0
-    if lead then LO.Request("match", { picks = { lead.name }, n = S.t2 and C.AHEAD or C.AHEAD + 1, tier = S.t2 and "high" or "urgent", held_ok = true, over_cons = true, budget = false, require = false }) end
+    local nOrd = S.t2 and C.AHEAD or C.AHEAD + 1
+    if X.FILL and S.on and not S.t2 and S.spent - S.spent0 < (X.SHARE or 0.4) * S.made then
+        local vd, k = UnitDefNames[C.LABS[1]], 0
+        for _, l in ipairs(vd and Spring.GetTeamUnitsByDefs(D.teamID, { vd.id }) or {}) do if not Spring.GetUnitIsBeingBuilt(l) then k = k + 1 end end
+        nOrd = math.max(nOrd, X.FILL * k)
+        S.fillS = (S.fillS or 0) + 1
+        if frame - (S.fillF or -1e9) >= 1800 then S.fillF = frame; Log(frame, "FILL: %d on order for %d vehicle labs (%.0f of %.0f allowed in army; %d s so far)", nOrd, k, S.spent - S.spent0, (X.SHARE or 0.4) * S.made, S.fillS) end
+    end
+    if lead then LO.Request("match", { picks = { lead.name }, n = nOrd, tier = S.t2 and "high" or "urgent", held_ok = true, over_cons = true, budget = false, require = false }) end
     -- MIX.VS = { [their unit] = our unit } (user 2026-12-23: never Gators into Pounders, "use brutes range and speed advantage"): one more of ours than they are known to have (VS_MAX)
 
     if X.VS and not S.t2 then

@@ -1654,3 +1654,28 @@ User: "The concave logic you are using to get flaking damge works really well in
 - **Seen, not studied:** "exploiter #5 .. #33" ordered 29 times in 10 s at one place (9:24-9:34); 15k metal went into T1 labs of the spine 10-12:00 while energy was short.
 - **ln14m (MASS, CON_HOLD_S): points win, 77.5k v 28.8k ground at 20:00**, income 1,412 (304 in ln13m); no air con lost before 12:00.  They did not raid the base at 8-10:00 here and the cap fired once (12:30), so the change is
   NOT shown to be the cause.  Kept: it does no harm and is the user's one-minute rule.  **ln14c (CLOAK): their commander dead 17:00**, 54.3k v 5.1k, trucks there, not raided.
+
+### #242 The only T2 lab blocked by a constructor nobody fed (2026-12-24, status: testing)
+- **Fact:** the one T2 vehicle lab starts a T2 con at ~9:40.  In ln14m it sat there 85 s and in lk11 93 s, metal stalled 60-100% of that time; in ln13 and lk12 (less stalled) 20-30 s.  A Banisher was queued behind it both times: the next one
+  came 11:22 and 12:08, against 10:14-10:33.  Radar trucks (15-20 s each, 2-3 of the first 7 units) sit in front of Banishers too.
+- **Why:** #238's priority (OWED FIRST, nano HELP) only holds while the lab builds a FIGHTING unit; for a con the lab goes back to LOW and is fed last in a stall.
+- **Principle:** in a lab that builds one thing at a time, whatever is in front of the unit you want is as urgent as that unit.
+- **Change:** FIRST and HELP also for the T2 con and the radar truck.  **Expected:** T2 con to the next Banisher under 40 s, also when metal is short.
+- **ln15 (Blitz): points win, 148.6k v 27.3k ground; ln15m (MASS): LOST, 39.3k v 95.2k.**  The change does what it says: ln15m T2 con 9:19, Banisher 9:30 (11 s), 9 Banishers started by 11:49; ln15 con 9:36, Banisher 10:13 (37 s).
+
+### #220 closed: the vanishing lab frames are ours, on purpose (2026-12-24)
+- `forward_crew.lua` FRAMES: the forward cons put corap / corvp / corlab frames down as cheap obstacles; they die or decay within 15 s (49 in ln13m, 6 in lk12).  My `spend.py` counted each at full price: "labs 26-36%" at 8-12:00 was
+  mostly these.  Corrected; the lab shares quoted from it before today are too high.
+
+### #243 Outmatched, and the vehicle labs half idle (2026-12-24, status: testing)
+- **Game ln15m (MASS):** ground 4.1k v 6.6k at 7:00, 6.6k v 11.0k at 8:00, 8.4k v 16.6k at 9:00.  The bot knew (MATCH from 6:20).  Army got 23% of the metal made against the 40% it may have; 380-550 metal banked, hardly any metal stall 7:00-8:00;
+  the vehicle labs at 0.22-0.57 of what their build power could do.
+- **Why:** match_first's MIX keeps AHEAD + 1 = 3 Gators on order over ALL vehicle labs, whatever the gap is (the older branch ordered the whole gap).  With three labs that is one each and none waiting: a Gator takes ~2 s, orders go out
+  every ~2 s, so each lab stands still between two.
+- **Principle:** production is build power x the time it has something to build; a lab needs the next order before it ends the last one.
+- **Change:** MIX `FILL` = 2 per vehicle lab while outmatched, before the T2 lab, and only while the army is under its 40%.  **Expected:** a third more vehicles in minute 7 when outmatched (41 in ln15m).
+- **Both MASS losses (ln13m, ln15m) had them ahead at 7:00; the win (ln14m) had us ahead.**  They lose nothing early that we could point at: the first minutes against MASS are the next thing to study.
+- **ln16n (NEEDS, FILL): their commander dead 16:39** (lk7n 19:54).  Vehicles made in minutes 6 / 7 / 8: 25 / 36 / 55 (other games 10-23 / 32-41 / 23-48); army at 80% of its allowance at 8:50.
+- **ln16m (MASS, FILL): points win from behind**, 27.8k v 45.1k at 13:00, 76.8k v 30.0k at 20:00; 21 / 42 / 40 vehicles, 65% of the allowance at 9:20 (57% in ln15m).  They still made more (43 / 54 / 56), so the first minutes stay open.
+  Banishers killed 175.8k for 7.0k lost: they turned it, not the Gators.
+- **MASS tonight: L W L W** (ln13m, ln14m, ln15m, ln16m), code changed between games.  Seen in ln16m: 9 fusions started 12-14:00 while behind 28k v 45k; four (14.4k metal) were killed, with 100 winds.

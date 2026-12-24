@@ -1381,3 +1381,15 @@ Keep it light: a measure that does not separate before from after on real runs i
   ate first and the labs (LOW) got what was left: 7-29k of army budget unspent.
 - **Measure:** army value made per minute (change of `army mv` + `lost_army_mv`) as a part of `metal_inc_avg`, both sides, from the tracker rows; `mb.armyOwedS` / `[OWED]` rows live.  Under 0.35 with a share of 0.45 = the budget is not carried out.
   **Before -> after (11:00-14:00):** 0.25-0.30 (lk5n) -> 0.34-0.46 (lk7n), NEEDS, one game each.
+
+## #125 Labs that stand idle while the army is short (2026-12-24)
+- **Problem:** CORE_v5_BANDS_VECH outmatched from 6:20 (game ln15m, MASS) and its army got 23% of the metal made against the 40% allowed, with 380-550 metal banked.
+- **Root cause:** match_first MIX kept 3 units on order over all vehicle labs, whatever the gap: with three labs none had a second order waiting, each idle between two units.
+- **Measure:** `[MF] FILL` row (army spent of allowed, once a minute) and vehicles made per minute 6-8:00; tracker `labs` util alone did not flag it.
+- **Before -> after:** allowance used by ~9:00 57% (ln15m) -> 80% (ln16n), 65% at 9:20 (ln16m); vehicles in minute 6 / 7 / 8: 10 / 41 / 33 -> 25 / 36 / 55 and 21 / 42 / 40.  One game each.
+
+## #126 A hold on constructors with no end (2026-12-24)
+- **Problem:** ln13m: raided from 8:00, income 261 at 9:00 and 304 at 20:00; 10 air constructors against 31 in a won game.
+- **Root cause:** CON_HOLD_VALUE stops new air constructors while any 800 metal raid is near the eco, for as long as raids go on.
+- **Measure:** `[LT] CON HOLD` rows now name their cause (raid / their fighters), `CON HOLD over` when the 45 s cap ends it.
+- **Before -> after:** NOT shown: 13-15 hold rows in the raided games, 1-7 since, but no later game was raided the same way.
