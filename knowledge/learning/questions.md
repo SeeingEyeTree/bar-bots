@@ -1652,3 +1652,5 @@ User: "The concave logic you are using to get flaking damge works really well in
 - **Principle (user, #219): cut eco for at most a minute.**  This hold had no end.  **Change:** `CON_HOLD_S` = 45: raids less than 60 s apart are one, its hold ends after 45 s.  **Expected:** 4+ air cons a minute 10-14:00 in a raided
   game (3, 2, 0, 3 here).
 - **Seen, not studied:** "exploiter #5 .. #33" ordered 29 times in 10 s at one place (9:24-9:34); 15k metal went into T1 labs of the spine 10-12:00 while energy was short.
+- **ln14m (MASS, CON_HOLD_S): points win, 77.5k v 28.8k ground at 20:00**, income 1,412 (304 in ln13m); no air con lost before 12:00.  They did not raid the base at 8-10:00 here and the cap fired once (12:30), so the change is
+  NOT shown to be the cause.  Kept: it does no harm and is the user's one-minute rule.  **ln14c (CLOAK): their commander dead 17:00**, 54.3k v 5.1k, trucks there, not raided.

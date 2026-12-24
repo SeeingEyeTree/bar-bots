@@ -43,7 +43,7 @@ function M.Install(X)
         if not (ok and v == true) then return false end
         if frame - (T.conHoldLogF or -1e9) >= 900 then
             T.conHoldLogF = frame
-            Spring.Echo(string.format("[LT] %s CON HOLD: %s skipped (the air labs answer a ground raid)", Clock(frame), what))
+            Spring.Echo(string.format("[LT] %s CON HOLD: %s skipped (%s)", Clock(frame), what, WG and WG.MetalBot and WG.MetalBot.airDeny and "their fighters: ours first" or "the air labs answer a ground raid"))
         end
         return true
     end

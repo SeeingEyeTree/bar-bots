@@ -79,6 +79,7 @@ M.DEFAULTS = {
     PLAN                = {},              -- strategy_hooks.game_plan options (hold_ratio, trade_ratio, min_lost, ...)
     MIX                 = {},              -- strategy_hooks.income_mix options (lo, hi, mass_lo, ...)
     CON_HOLD_VALUE      = 800,             -- a live ground raid worth at least this holds new air/T2 con orders
+    CON_HOLD_S          = false,           -- ... for at most this many seconds; raids under 60 s apart are one (2026-12-24, #241: raided from 8:00 on, 10 air cons against 31 and no growth to 20:00; user: "cut eco for at most a minute")
     LATE_CAP_FRAC       = 0.75,        -- ... cap share at which it is taken (not before LATE_MINUTE)
     LATE_MINUTE         = 12,
     LINE_UNTIL          = nil,       -- frame (2026-12-20, STACK_LINE, user: "Try and get the first 5 min even"): NEEDS' line opening until then; from it the
@@ -426,6 +427,7 @@ end
 
 -- RAID_BOT: no new air/T2 constructors while a ground raid worth CON_HOLD_VALUE is live on the base (raid record from the
 -- unit controller, the same 10 s freshness the lab controller uses); the air labs build Shurikens / Wasps instead.
+local raidHold = {}
 local function ConHold()
     local mb = WG and WG.MetalBot
     if mb and mb.airDeny then return true end
@@ -435,7 +437,19 @@ local function ConHold()
     -- raid_response THREAT_HOME: only a threat near the eco (raid.home, scouts counted little) holds the cons, not Rovers anywhere on our half
     local v = raid.ground or 0
     if raid.home then v = math.min(v, raid.home) end
-    return f - (raid.frame or -1e9) <= 300 and raid.channel == "ground" and v >= CFG.CON_HOLD_VALUE
+    local live = f - (raid.frame or -1e9) <= 300 and raid.channel == "ground" and v >= CFG.CON_HOLD_VALUE
+    if live and CFG.CON_HOLD_S then
+        if not raidHold.last or f - raidHold.last > 1800 then raidHold.from, raidHold.said = f, false end
+        raidHold.last = f
+        if f - raidHold.from >= CFG.CON_HOLD_S * 30 then
+            if not raidHold.said then
+                raidHold.said = true
+                Spring.Echo(string.format("[LT] %d:%02d CON HOLD over: the raid (%.0f) has held the air cons for %d s, they are ordered again", math.floor(f / 1800), math.floor(f / 30) % 60, v, CFG.CON_HOLD_S))
+            end
+            return false
+        end
+    end
+    return live
 end
 
 local function BeginBuildOrder()
