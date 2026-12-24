@@ -49,6 +49,9 @@ M.DEFAULTS = { LINK = 450, COM_R = 750, EDGE_IN = 450, SCOUT_K = 3, START = 1.2,
 M.FREE = { R = 3000, K = 1.5, BACK = 300 }
 M.DIVE = { MIN = 150, K = 3, OFF = 0.6, STAY = 0.4, PASS = 6, CELL = 500, DEF_R = 900, COM = 250, COM_V = 15000, COM_S = 30, NANO_W = 3, LAB_W = 1.5, STICKY = 1.6, REACH = 700, HIT_R = 900,
            NEAR = 3000, LEAD = 2,            -- without LEAD x their army (what the enemy model makes of it, or what is known, the larger) only a place this near (dv2n: seven dives, all at the far side of their base)
+           -- HOLD (nil = off; 2026-12-24, ln4: 24.6k ground v 5.9k at 11:00; 53 units dived at 10 buildings 1,157 away, 20 s later at others 4,845 away behind the base, 14 s later at a third place; none
+           -- reached, theirs 26k at 13:00): the place a dive goes to stays while HOLD of what stood there still does and it is not too strong.  FAR (nil = 1): the power the way counts with
+           HOLD = nil, FAR = nil,
            -- STAY: a dive under way goes on (K x this = 1.2 to one, what a fight starts at) while the body or the place it is going to is no worse; another place needs K x OFF.
            -- 45 dive ends in six games (2026-12-24): 29 of them at 1.5-1.8 to one, i.e. out of fights we were winning.
            COME_R = 3500, COME_S = 90 }      -- COME_R: their moving units this near the place count too, less the further off (they come to meet us); COME_S: seen this lately
@@ -218,12 +221,24 @@ function M.New(X, cfg)
         local est = math.max(all, mb and mb.enemyModel and mb.enemyModel.armyEst or 0)
         local lead = (mb and mb.armyGround or 0) >= D.LEAD * est
         P.leadNote = string.format("army %.0f v %.0f", mb and mb.armyGround or 0, est)
+        if D.HOLD and P.dive then
+            for _, q in ipairs(list) do
+                if q.key == P.dive.key then
+                    local def = Known(frame, q.x, q.z, D.DEF_R) + Come(movers, q.x, q.z)
+                    if q.v >= D.HOLD * (P.dive.v0 or P.dive.v) and dfld.Cost(q.x, q.z) and def * D.K * D.STAY <= ours then
+                        q.def, q.v0 = def, P.dive.v0 or P.dive.v
+                        return q
+                    end
+                    break
+                end
+            end
+        end
         for _, q in ipairs(list) do
             local cost = dfld.Cost(q.x, q.z)
             if cost and (lead or cost <= D.NEAR) then
                 local def = Known(frame, q.x, q.z, D.DEF_R) + Come(movers, q.x, q.z)
                 if def * (P.dive and P.dive.key == q.key and D.K * D.STAY or k) <= ours then
-                    local s = q.v / (cost + 1500) / (1 + G.DEF_K * def / ours) * (P.dive and P.dive.key == q.key and D.STICKY or 1)
+                    local s = q.v / (cost + 1500) ^ (D.FAR or 1) / (1 + G.DEF_K * def / ours) * (P.dive and P.dive.key == q.key and D.STICKY or 1)
                     if not bs or s > bs then best, bs, q.def = q, s, def end
                 end
             end
@@ -327,6 +342,22 @@ function M.New(X, cfg)
             X.Move(frame, u.uid, x - dz * s - dx * r * 90, z + dx * s - dz * r * 90)
             X.SetTarget(u.uid, nil)
         end
+    end
+    -- LEAD_PART (nil = off; 2026-12-24, ln5 10:30-14:00: 119 units "dived" for 3.5 minutes and stood at 6,800-7,600; the next step was 900 on from their MEAN, and the Brutes streaming in from home
+    -- kept that in the middle of the map: the front was sent back to it): the step is counted from this part of the group, the furthest on along the way.  Nobody waits for the queue.
+    local function Front(c, pts)
+        if not (G.LEAD_PART and pts and #c.list >= 8) then return c.x, c.z end
+        local l = {}
+        for _, u in ipairs(c.list) do
+            local bi, bd = 1, nil
+            for i, p in ipairs(pts) do local d = (p.x - u.x) ^ 2 + (p.z - u.z) ^ 2; if not bd or d <= bd then bi, bd = i, d end end
+            l[#l + 1] = { u = u, i = bi, d = bd }
+        end
+        table.sort(l, function(p, q) if p.i ~= q.i then return p.i > q.i end if p.d ~= q.d then return p.d < q.d end return p.u.uid < q.u.uid end)
+        local n = math.max(4, math.ceil(#l * G.LEAD_PART))
+        local x, z = 0, 0
+        for i = 1, n do x, z = x + l[i].u.x, z + l[i].u.z end
+        return x / n, z / n
     end
     -- away from (ex, ez): to the nearest other cluster that is not on the enemy's side, else toward home
     local function FallBack(frame, c, all, ex, ez, hx, hz)
@@ -508,11 +539,12 @@ function M.New(X, cfg)
             elseif isBody and P.dive and need * G.DIVE.PASS <= ours then
                 local at = P.dive
                 mode = "dive"
-                if Dist(c.x, c.z, at.x, at.z) > G.DIVE.REACH or not DiveHit(frame, c, at) then
+                local pts = dfld and dfld.Way(at.x, at.z)
+                local qx, qz = Front(c, pts)
+                if Dist(qx, qz, at.x, at.z) > G.DIVE.REACH or not DiveHit(frame, c, at) then
                     local wx, wz = at.x, at.z
-                    local pts = dfld and dfld.Way(at.x, at.z)
-                    if pts then local ax, az, last = OW.Ahead(pts, c.x, c.z, 900); if not last then wx, wz = ax, az end end
-                    Row(frame, c.list, wx, wz, 2 * wx - c.x, 2 * wz - c.z)
+                    if pts then local ax, az, last = OW.Ahead(pts, qx, qz, 900); if not last then wx, wz = ax, az end end
+                    Row(frame, c.list, wx, wz, 2 * wx - qx, 2 * wz - qz)
                 end
                 if mode ~= mode0 or frame - sayF >= G.SAY_S * 30 then
                     sayF = frame
@@ -575,8 +607,9 @@ function M.New(X, cfg)
                     mode = "to"
                     local wx, wz = gx, gz
                     local pts = fld and fld.Way(gx, gz)
-                    if pts then local ax, az, last = OW.Ahead(pts, c.x, c.z, 900); if not last then wx, wz = ax, az end end
-                    Row(frame, c.list, wx, wz, 2 * wx - c.x, 2 * wz - c.z)
+                    local qx, qz = Front(c, pts)
+                    if pts then local ax, az, last = OW.Ahead(pts, qx, qz, 900); if not last then wx, wz = ax, az end end
+                    Row(frame, c.list, wx, wz, 2 * wx - qx, 2 * wz - qz)
                 else
                     mode = "raid"
                     local jobs = { { uid = target.uid, x = target.x, z = target.z, spots = spots, list = {} } }

@@ -1363,3 +1363,9 @@ Keep it light: a measure that does not separate before from after on real runs i
 ### #121 The builder pause without an end (2026-12-24)
 - **Problem:** 200-300 m/s at 10:00 in the games where the enemy looked stronger, 430-470 in the others.  **Root cause:** match_first PauseCons held the line at 6 builders as long as we were outmatched (ln2: 2.5 minutes).
 - **Measure:** `[LN] 8:00 status: cons N` (and `[MF] ... the pause for new cons is used up`).  **Before -> after:** 6 / 11 -> 22 (Blitz, ln2 / air2 -> ln3), 12 -> 14 (NEEDS).
+
+### #122 The dive that never arrived (2026-12-24)
+- **Problem:** 119 units "dived" at 59 buildings for 3.5 minutes and stood 3,500 short of them (ln5).  **Root cause:** gator_group took the next step, the reach check and the row's facing from the group's MEAN; units streaming in from home keep the mean back, so
+  the front was ordered back to it: a gather step nobody wrote as one.  Now `LEAD_PART` (the furthest third along the way).
+- **Measure:** the enemy tracker's non-army losses to us, 9:00-14:00 (`lost_enemy_mv - lost_enemy_army_mv` of the ENEMY's combat rows).  Do not sum the `[STATS] destroyed` rows: lab frames count at full price there (28.5k against 10.3k).
+  **Before -> after:** 7.1k / 3.3k -> 11.5k (Blitz) / 10.3k (NEEDS), one game each.

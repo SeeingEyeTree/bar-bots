@@ -1523,3 +1523,31 @@ User: "The concave logic you are using to get flaking damge works really well in
 - **ln3 (Blitz: won, 44.0k v 18.0k, 797 v 703 m/s; 22 builders at 8:00, 390 at 10:00) and ln3n (NEEDS: draw, 27.6k v 31.8k, 671 v 610; 14 builders at 8:00, 270 at 10:00).**  Against Blitz as expected.  Against NEEDS the builders came back
   and the income did not: nanos 16-17 at 8:00-9:00 (es1n 32-42), 23 Shurikens and 6 scouts by 8:00 (es1n 9 Shurikens).  So builders were one cause, not the only one.
 - Over the four line games: 2 won, 2 drawn; fire_duty 8:00-10:00 0.51-0.72 (before 0.33-0.49).
+
+### #230 The stun nobody uses (2026-12-24) -- testing
+- 89 strikes in 11 games (`packs.py`): 0.4-0.9 enemies stunned per Shuriken lost, and 0-5 enemy deaths a game within 8 s of a stun.  Guess tested and wrong: packs of 5+ hit 25%, 4 or fewer 39%; depth and the value of ours within 900 make little difference.
+- Why: "our ground units are there" meant within 900, a Gator's 10 s drive; the stun is over by then.  JOIN_STRIKE sends them, too late.
+- Principle: a stun is worth the guns already in range of the stunned, not the guns that could come.
+- Changed: MATE_R 900 -> 450, MATE_K 0.2 -> 0.5 (only where our guns are in the fight).  Expected (ln4, ln4n): fewer strikes, 8+ kills within 8 s of a stun, fewer Shurikens lost.  If not: strikes off, Shurikens for raids only.
+- **#230 result:** ln4 (Blitz: won 38.3k v 33.3k) 1 of 55 enemy deaths within 8 s of a stun, 3 Shurikens lost on strikes; ln4n (NEEDS: won 35.0k v 17.3k, 890 v 260 m/s, 403 m/s at 10:00) 10 of 82.  Together 11 of 137, the four games before
+  8 of 318.  Better, mixed: kept, not settled.
+
+### #231 A dive that never arrives (2026-12-24, ln4 10:20-12:23) -- testing
+- 24.6k ground v 5.9k at 11:00; their base stood; 26k v 24k two minutes later.  53 units dived at 10 buildings 1,157 away (11:18), then at 21 buildings 4,845 away behind the base (11:39), then at a third place (11:53).
+- Why: score = worth / (way + 1500), so 4,845 against 1,157 is only a factor 2.4; another cell takes over at 1.6x; and the body stops for a fight with anything over 1/6 of its worth, then stands at full range (since the line: in good order, but it stands).
+- Also: at 10:46, 3 to 1 ahead, the army share was cut to 25% ("far ahead"), while they made 37 Brutes and 70 Blitz in two minutes.  Not changed yet: cutting is right only if the lead is being used.
+- Principle: a lead is a rate, not a stock: they rebuild 10k a minute, so a lead not turned into dead labs within a minute or two is gone.
+- Changed: DIVE HOLD 0.25 (stay with the place), FAR 2 (way counts squared), PASS 3.  Measure: `dives.py` (their buildings killed 9:00-14:00, metal): sw1 13.3k, ln4n 14.4k, ln2 8.1k, ln3 3.5k, ln4 1.2k, es1n 0.7k.  Expected ln5: over 8k.
+- **ln5 (Blitz: won, 49.3k v 11.3k) and ln5n (NEEDS: won on phi, but 28.8k v 40.3k ground, 643 v 409 m/s, no dive at all).**  Their buildings killed 4.5k / 1.2k, not the 8k expected.  HOLD held the group to 59 buildings at 11,241 for 3.5 minutes and
+  it never came: 119 units stood at 6,800-7,600.
+- **Cause: a gather step nobody wrote as one.**  The next step was 900 on from the group's MEAN; Brutes stream in from home and are linked to it, so the mean stays in the middle and the front is ordered back.  40 that got into the base at 12:00 died alone.
+- Principle: a stream has no centre; steer it by its head.
+- Changed: LEAD_PART 0.33 (the step counts from the furthest third along the way), in `dive` and in `to`.  Expected (ln6): Brutes past x 8,400 within a minute of a dive, 8k+ of buildings killed by 14:00.
+- #230 again: 1 of 80 and 1 of 75.  Since the change 13 of 292 enemy deaths within 8 s of a stun (before 8 of 318); 10 of them in one game.  Not what was asked for (8+ a game): next test is without strikes (Shurikens for raids only).
+- **Correction: the "buildings killed" numbers above (dives.py) counted lab FRAMES at full price** (corvp / corap started and shot seconds later).  From the enemy tracker's own non-army losses, 9:00-14:00 (bk.py): sw1 11.4k, es1n 2.8k, ln2 5.3k, ln2n 4.6k,
+  ln3 6.9k, ln3n 0.8k, ln4 4.7k, ln4n 7.7k, ln5 7.1k, ln5n 3.3k.
+- **ln6n (NEEDS, LEAD_PART): won, ground 38.6k v 11.1k, 645 v 191 m/s; non-army losses 10.3k; two dives (11:45, 12:45), their income went DOWN 223 -> 191 after 12:00.**  Army trade about even (33.9k lost, 40.1k killed): the lead comes from production.
+  Commander still alive.  Stuns: 0 of 102 enemy deaths, 24 Shurikens lost.
+- **ln6 (Blitz, LEAD_PART): won, ground 54.5k v 45.4k, 898 v 604 m/s; non-army losses 11.5k.**  Both games pass the 8k expected.  Not passed: the front reaching the dive's target.  The 10:45 dive (31 units) was stopped at x 7,200-7,700 by Blitzes and called off at 11:25.
+  17.1k v 7.3k at 10:00 became 33.4k v 34.7k at 13:00 (their income passed ours at 10:00-12:00) and at 14:00 our army stood on our own half.  Open: why a 2:1 army at 10:00 is only 31 units at the front (4.8k of 17k in the home quarter, 3.5k in the next).
+- Stuns in ln6 + ln6n: 0 of 199 enemy deaths, 34 Shurikens lost.  With the 13 of 292 before: 13 of 491.
