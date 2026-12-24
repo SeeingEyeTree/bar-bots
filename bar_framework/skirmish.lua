@@ -29,6 +29,10 @@ M.CFG = {
     -- GROUPS { UNIT, N, MAX, APART } (user 2026-12-23: "~12 banishers ... You can have 2 groups of 6 and that works pretty well"): with PRESS, from 2 N UNITs in the main group on they go as
     -- MAX groups at most of N or more, each for its own building, APART from the other's; everything else (Shivas, Catapults) is a group of its own from PRESS.MIN on.  nil = off
     GROUPS = nil,
+    -- WALK = K (2026-12-24, game ln7, #234: 8-16 Banishers stood 950-1,150 from one forward nano for four minutes and never came into range: ANY armed enemy inside EDGE x range sent each of
+    -- them back, a lone Blitz too, and that is twice as fast): what is in range worth K times less than our own of these units round it = no step back, no stop: on toward its place, shooting.
+    -- false = always kite
+    WALK = false,
     SHARE = false,       -- true: no more missiles on one tank than kill it (bar_framework/shot_share.lua; questions #130)
     SAFE_FIRE = false,   -- true: weigh every shot's splash (see SafeFire)
     HOME_K = 1.5, HOME_MIN = 2, HOME_FRAC = 0.5, HOME_N = 4, HOME_D = 4500, FRONT_R = 1500, ROW = 14, ROW_GAP = 130,
@@ -277,7 +281,7 @@ local function Plan(frame, ids)
     end
     if frame - (G.logF or -1e9) >= 900 then
         G.logF = frame
-        Log(frame, "%d (%.0f metal): %s; %d enemy in range steps, %d steps back, %d turns so far; near our own units: %d targets picked, %d held fire", #ids, val, table.concat(txt, "; "), G.holds or 0, G.backs or 0, G.turns or 0, G.picked or 0, G.held or 0)
+        Log(frame, "%d (%.0f metal): %s; %d enemy in range steps, %d steps back, %d walked on, %d turns so far; near our own units: %d targets picked, %d held fire", #ids, val, table.concat(txt, "; "), G.holds or 0, G.backs or 0, G.walks or 0, G.turns or 0, G.picked or 0, G.held or 0)
     end
 end
 
@@ -349,7 +353,18 @@ function M.Step(frame)
     for uid in pairs(units) do if spPos(uid) then ids[#ids + 1] = uid end end
     if #ids == 0 then return end
     table.sort(ids)
-    if not G.f or frame - G.f >= 60 then G.f = frame; Plan(frame, ids) end
+    if not G.f or frame - G.f >= 60 then
+        G.f = frame; Plan(frame, ids)
+        if C.WALK then                                                       -- our own of these round each: 3 x 3 cells of 400
+            local cell = {}
+            for _, uid in ipairs(ids) do local x, _, z = spPos(uid); local k = math.floor(x / 400) * 4096 + math.floor(z / 400); units[uid].cell = k; cell[k] = (cell[k] or 0) + units[uid].v end
+            for _, uid in ipairs(ids) do
+                local w = 0
+                for a = -1, 1 do for b = -1, 1 do w = w + (cell[units[uid].cell + a * 4096 + b] or 0) end end
+                units[uid].mates = w
+            end
+        end
+    end
     local my = Spring.GetMyAllyTeamID and Spring.GetMyAllyTeamID()
     local hx, hz = MM.Base()
     if C.SAFE_FIRE and frame % (2 * C.EVERY) == 0 then OwnGrid(frame) end
@@ -365,6 +380,7 @@ function M.Step(frame)
         local x, _, z = spPos(uid)
         if not Spring.GetUnitTransporter(uid) then
             local near, nd
+            local ev = 0
             local seen = C.SAFE_FIRE and (i * C.EVERY + frame) % (2 * C.EVERY) == 0 and {} or nil
             for _, e in ipairs(Spring.GetUnitsInCylinder(x, z, u.r) or {}) do
                 if Spring.GetUnitAllyTeam(e) ~= my then
@@ -373,6 +389,7 @@ function M.Step(frame)
                     if not d or (not d.canFly and #(d.weapons or {}) > 0) then
                         local ex, _, ez = spPos(e)
                         local q = ex and sqrt((ex - x) ^ 2 + (ez - z) ^ 2)
+                        if q then ev = ev + (d and (d.customParams and d.customParams.iscommander and 3000 or d.metalCost) or 300) end
                         if q and (not nd or q < nd) then near, nd, u.ex, u.ez = e, q, ex, ez end
                     end
                 end
@@ -381,7 +398,9 @@ function M.Step(frame)
             local hp, mhp = Spring.GetUnitHealth(uid)
             local f = hp and mhp and mhp > 0 and hp / mhp or 1
             if f < C.HURT then u.hurt = true elseif f >= C.HEALED then u.hurt = nil end
-            if near and nd < C.EDGE * u.r then
+            local walk = C.WALK and near and not u.hurt and ev * C.WALK <= (u.mates or u.v)
+            if walk and nd < C.HOLD * u.r then G.walks = (G.walks or 0) + 1 end
+            if near and nd < C.EDGE * u.r and not walk then
                 local step = math.max(C.MIN_STEP, C.BACK * u.r - nd)
                 local k = nd > 1 and 1 / nd or 0
                 local ax, az = (x - u.ex) * k, (z - u.ez) * k
@@ -392,7 +411,7 @@ function M.Step(frame)
                 Move(uid, u, x + ax / al * step, z + az / al * step, frame, "back")
                 G.backs = (G.backs or 0) + 1
             elseif u.hurt then Move(uid, u, hx, hz, frame, "hurt")
-            elseif near and nd < C.HOLD * u.r then
+            elseif near and nd < C.HOLD * u.r and not walk then
                 local dx, _, dz
                 if u.turns and Spring.GetUnitDirection then dx, _, dz = Spring.GetUnitDirection(uid) end
                 local ax, az = (x - u.ex) / math.max(1, nd), (z - u.ez) / math.max(1, nd)

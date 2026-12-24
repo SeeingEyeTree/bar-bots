@@ -1569,3 +1569,13 @@ User: "The concave logic you are using to get flaking damge works really well in
   the ground trade with and without it.
 - **#233 result (ln7 Blitz won 44.3k v 19.4k ground; ln7n NEEDS won 33.9k v 13.8k; one game each).**  Army units of ours eaten 21 -> 3 and 3 -> 1, but NOT shown to be the fix: at most 5 guns ever shot at nanos, the fights stood elsewhere.  Army deaths 134 for 442 and 112 for 357 (ln6: 150 for 351, ln6n 142 for 279).
   Their non-army losses only 6.5k and 3.1k (ln6 / ln6n 11.5k / 10.3k): a 2:1 army at 12:00-14:00 that does not go in.  Three dives each game, none broke the base: next question.
+
+### #234 Brute and Banisher do not attack together (ln7 / ln7n, 2026-12-24)
+- ln7 13:00: 77 Brutes (6.3k of them in the enemy's quarter), 12 Banishers (12.0k, 40% of the army) all on our half of the map.  They had one target from 10:25 to 13:37, an enemy nano turret pushed forward to (7039,6976), full hp in every look; their median stood 944-1,162 from it, range 800.
+- Cause: skirmish.lua steps back from ANY armed ground enemy inside 0.85 x range: 1,452 steps back against 1,275 looks with one in range.  One Blitz (110 metal) turns 12k round; it is also twice as fast, so backing off gains nothing.
+- Principle: kite what is your equal, walk over what is not.  The arena's "back off keeps 67-90%" was at EQUAL COST; it says nothing about 12k against one.
+- Changed: WALK = 4 (enemies in range worth 4x less than the Banishers round it: no step back, on toward its place).
+- Expected (ln8 / ln8n): median distance to their nearest building under 800 at 12:00-14:00, "walked on" rows, Banisher losses not above 1 in 4, non-army losses of theirs over 8k.
+- **#234 result (ln8 Blitz won, ground 43.9k v 9.2k; ln8n NEEDS won, 34.4k v 23.6k; one game each).**  Median distance to their nearest building 688 / 786 (Blitz, 12:00 / 14:00) but 1,354 / 1,277 (NEEDS, 13:00 / 14:00); 1,233 and 426 looks walked on; no Banisher lost before 14:00 in either.  Army deaths 126 for 434 and
+  187 for 296.  Their non-army losses 5.8k and 2.4k: NOT the 8k expected.  Half right: they come nearer against Blitz, not against NEEDS, and the bases still stand.  In ln8 at 13:00 five of eleven were on the first quarter of the way: new ones walk 100 s to the front.
+- Next: 20:00 games, does a 4:1 lead at 14:00 end the game.
