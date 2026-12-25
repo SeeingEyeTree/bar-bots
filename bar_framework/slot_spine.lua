@@ -300,6 +300,9 @@ M.GRID_DEFAULTS = {
     -- threat are taken last.  false = off.
     LOST_FRAMES      = false,
     BLOCK_LAB        = false,
+    -- LAB_FIRST = "corvp" (2026-12-24, user on Blitz: "It makes many nanos but no labs"; game blzj 7:51-9:03: a block every 6 s on a 1k bank, 16 blocks and 4 labs): while metal floats or
+    -- the spine is short, an open block whose lab slot is empty gets this lab before the lattice opens another block.  false = off.
+    LAB_FIRST        = false,
     SWAP_NEAR_CON    = false,  -- (2026-12-15) a lab / clear job's far builder (> SWAP_FAR) is swapped for a free spine con SWAP_GAIN closer
     SWAP_FAR         = 500,
     FLOAT_MIN_INCOME = nil,    -- (2026-12-20, FIELDS) m/s: below this income a full bank is not a float (the game's 1000-metal start opened
@@ -4265,6 +4268,24 @@ local function BlockLabs(order)
     end
 end
 
+-- GRID.LAB_FIRST: true while an open main block has an empty T1 lab slot (one lab is started there per call, as many jobs as a float allows)
+function M.LabFirst()
+    local name = GCfg().LAB_FIRST
+    if not HasConSource(name) then return false end
+    for _, b in ipairs(S.blocks) do
+        local slot = b.slotsIdx and b.slotsIdx[1]
+        if slot and LatOf(b) == S.lat0 and slot.state == "free" and slot.kind == "t1" and not slot.merged and not (slot.badUntil and S.frame < slot.badUntil) then
+            if JobCount() < Cfg().MAX_JOBS_FLOAT then
+                StartBuild(slot, name)
+                slot.keep = true
+                Log("block %s has no lab: a %s goes in slot %d before another block opens (LAB_FIRST)", tostring(b.index), name, slot.id)
+            end
+            return true
+        end
+    end
+    return false
+end
+
 local function PlanLabs()
     local K = Cfg()
     if #S.units == 0 or #S.slots == 0 then return end
@@ -4957,6 +4978,7 @@ local function GridGrow()
     if not forLab and not float and not short then return end
     local gap = (float or short) and G.FLOAT_GAP_S or G.GROW_GAP_S
     if S.frame - (S.growF or -1e9) < gap * 30 then return end
+    if G.LAB_FIRST and M.LabFirst() then S.growF = S.frame; return end
     local building, stuck = 0, {}
     for _, ses in ipairs(S.sessions) do
         -- (2026-12-15, games t1g_12a / b: 7 of 9 new blocks from 10:30 were offshoot blocks at the base edges, raided and slow; counted here they

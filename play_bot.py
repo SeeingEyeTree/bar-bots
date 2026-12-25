@@ -1,9 +1,10 @@
-"""
+r"""
 Play against a bot on ONE computer: your normal BAR client hosts the game, and a hidden spring-headless process joins it over localhost as
 the enemy player and runs the bot's widgets there (what TreeServer did, without the second PC).
 
   python play_bot.py                                  you v CORE_v5_BANDS_VECH, Full Metal Plate, close spawns
   python play_bot.py --bot candidates/CORE_T1G_BLITZ  another bot (--bot is always the ENEMY)
+  .\deploy.ps1 -Bot candidates\BLITZ_HUMAN, then python play_bot.py --bot candidates/CORE_v5      you with Blitz v CORE_v5
   python play_bot.py --start far                      corner spawns ("x0,z0;x1,z1" works too: yours; the bot's)
   python play_bot.py --test 3                         no window: an idle stand-in plays your side for 3 game-minutes (checks the setup)
 
@@ -82,11 +83,18 @@ def main() -> None:
     if not args.test and client_running():
         sys.exit("BAR is open. Close it first (this starts its own BAR window), then run this again.")
 
+    if Path(args.bot).name == "CORE_v5":   # the folder of that name is the old stance bot; "CORE_v5" as deployed and played is BANDS_VECH
+        args.bot = "candidates/CORE_v5_BANDS_VECH"
+        print("CORE_v5 here means CORE_v5_BANDS_VECH, the bot deployed under that name")
     bot_dir = (Path(__file__).resolve().parent / RL.resolve_bot(args.bot)).resolve()
     files = sorted(bot_dir.glob("*.lua"))
     if not files:
         sys.exit(f"no bot in {bot_dir}")
-    bt.add_bot_tweakdefs(bot_dir)          # (CORE_T1G_BLITZ: the unit tweak that lets its labs build Blitz; it applies to both sides)
+    # the unit tweak a bot needs (Blitz out of the Cortex vehicle plant), whether it is the enemy or the one deployed on your side; it applies to both sides
+    yours = bt.BAR_DATA_DIR / "LuaUI" / "Widgets"
+    bt.add_bot_tweakdefs(bot_dir, yours)
+    label = re.search(r'(?m)^\s*NAME\s*=\s*"([^"]*)"', (yours / "macro_controller.lua").read_text(encoding="utf-8", errors="replace")) if (yours / "macro_controller.lua").is_file() else None
+    print(f"Your side: {label.group(1) if label else 'no bot'} (deployed in your BAR)")
     os.environ["METALBOT_STARTPOS"] = args.start
     os.environ["METALBOT_MAXUNITS"] = str(args.units)
     os.environ["METALBOT_BLIND_START"] = "1"

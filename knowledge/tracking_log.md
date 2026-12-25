@@ -1453,3 +1453,10 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Why it went unseen:** the economy controller was never timed (`--profile` is empty in single mode), and the user's game ends before the unit side explodes.
 - **Measure:** `[SLOW] m:ss <step> N ms`, one row per step over 25 ms, in every game, both controllers.  `ECOSIM_SLOW_SAMPLE=<file>` with eco_sim names the lines the slow steps spend their time in.
 - **Before -> after:** eco_sim 12 min, two seeds: 2,322 and 3,882 ms in slow steps -> 0 and 89 ms, all 51,055 orders identical.  Replay of the 20-min game with a second engine running: unit code at 17:00 48.6 -> 24.3 s a game-minute, worst frame 1.30 -> 0.44 s (without the war_state fix); with it (that run was ~2.2 x slower from minute 1, two engines) 15.1 s at 17:00, about 7 x cheaper than before when allowed for; index checked against brute force, 0 of 180,000 differ. The raid log rows differ a little between two replays from 5:54 on; not explained (first difference: a health rounding).
+
+## #134 (2026-12-24) Blitz's spine: many nanos, few labs (user: "It makes many nanos but no labs")
+- **Root cause:** old spine config (LAB_MIN_NANOS 2, FIRST_LAB_NANOS 2, no FIRST_THREAT_MIN), and GridGrow opening a block every 6 s on ~5 s of income banked while the open blocks had no lab
+  (blzj 7:51-9:03: 13 blocks on ~200 m/s).
+- **Fix:** CORE_v5's values in `candidates/BLITZ`; new option slot_spine GRID `LAB_FIRST` (off by default): an open block without a lab gets one before another block opens.
+- **Measure:** `[SLOT] blocks N ... slots` rows: standing labs per open block at ~9:40. Before 5/10, 4/12; config only 4/16, 7/12; with LAB_FIRST 5/6 and 0/9 (that spine was overrun, army 2.2k v 17.4k).
+- **Open:** Blitz (alone) lost all 8 games to CORE_v5; fighters at 9:00 9 before, 3-13 after more air labs (not shown to help); 4-7 spine cons for 7 lab jobs.
