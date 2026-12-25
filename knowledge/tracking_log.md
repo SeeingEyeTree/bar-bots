@@ -1442,3 +1442,14 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Before -> after:** scripted person in a real game (v Wasp, 13 min, every third unit taken for 60 s, every 2 min): the gap between the army that exists and what the bot thinks stays the same through a take
   (7:00 440 -> 440; 9:00 1,155 -> 875; 11:00 1,965 -> 1,840 metal) with 1.6-6.7k held; 0 LUAERR.  Before, the whole held amount would have been missing (by the code; not run).
 - **Still open:** with nobody taking anything the bot already misses 1.2k of 14k at 9:00 and 9k of 45k at 13:00: some systems' units (forward guard, siege, bombers, ...) are in no total.
+
+## #133 Frames of 0.3-1.3 s late in a game: three searches that grew with the square of the game's size (user 2026-12-24: "laging a tiny bit near the end")
+- **Root cause 1, economy.** `line_transition/t2_direct.lua` Spot (where a T2 lab goes) held ~2,000 places x 4 facings against every planned cell of the base, and was asked again every 3 s while a lab was due:
+  96% of the economy's slow frames, up to 848 ms.
+- **Root cause 2, raid groups.** early_pair asked every known tower, nano and building of the enemy for each firing spot, each unit and each 80 elmos of its way: 0.5 s of Lua a game-minute at 13:00, 33 s at 17:00.
+- **Root cause 3, a wrong answer as well as a slow one.** war_state StaticCover searched as far as our longest static gun; a nuke silo "reaches" 72,000, so it scanned far past the map AND counted as guns over every
+  raid on us, so fewer units were sent to defend.
+- **Fix.** Spot scores all places first and checks them best first, near cells only; `zone_index.lua` (a grid of the danger circles; same answers); statics over STATIC_FAR (3,000) are no cover.
+- **Why it went unseen:** the economy controller was never timed (`--profile` is empty in single mode), and the user's game ends before the unit side explodes.
+- **Measure:** `[SLOW] m:ss <step> N ms`, one row per step over 25 ms, in every game, both controllers.  `ECOSIM_SLOW_SAMPLE=<file>` with eco_sim names the lines the slow steps spend their time in.
+- **Before -> after:** eco_sim 12 min, two seeds: 2,322 and 3,882 ms in slow steps -> 0 and 89 ms, all 51,055 orders identical.  Replay of the 20-min game with a second engine running: unit code at 17:00 48.6 -> 24.3 s a game-minute, worst frame 1.30 -> 0.44 s (without the war_state fix); index checked against brute force, 0 of 180,000 differ. The raid log rows differ a little between two replays from 5:54 on; not explained (first difference: a health rounding).

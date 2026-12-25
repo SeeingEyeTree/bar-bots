@@ -43,7 +43,12 @@ M.DEFAULTS = {
     -- REORDER = { E, M_S, HOLD_S } (2026-12-23, game n54: energy at 99% of storage and 115-150 metal banked from 13:00 to 15:30 while the three areas built the fusions planned at 11:42 under
     -- an energy stall: 18k metal of fusions, 4 mohos): the bank over E of storage and under M_S seconds of metal income for HOLD_S -> an area's fusions not yet begun go behind its mohos (and
     -- the T1 under them stays); energy short again (E_DRY's FRAC) for as long -> back in front
+    --   RUNOUT = K (user 2026-12-24, game v BARb 9:16: "The first t2 air con made a t2 mex insted of fussion ... Energy was also high when it made the choice but it is much easier to
+    --   spend energy bank than metal bank. Just weigh the bank based on incom. The metal bank was ~15 seconds of income but energy bank was ~2"): each bank in seconds of its own
+    --   income.  Fusions go last only while the energy bank lasts longer than the metal bank, and first once the metal bank lasts K x longer (and over M_S s)
     REORDER = false,
+    -- FLOAT = { S, TAU }: with over S seconds of metal income banked, both banks count as income spread over TAU s instead of the metal bank over 60 (more fusions, fewer mohos)
+    FLOAT = false,
     -- GROW = { K, MEX, MOHO } (2026-12-23, mirrors n79 / n80: five or six areas in a row with no fusion and ~20 mohos each while energy covered the pull 1.2-1.4 times; a minute later it
     -- covered 0.75 of it, the energy bank empty from 16:00 to 19:00 and 40-140k metal unspent): the metal the mohos planned and under way will bring (MOHO m/s each, MEX under it gone) has
     -- to be spent too: the demand counts K x that metal x the energy we pull per metal
@@ -305,6 +310,11 @@ function M.Install(X)
             gPer = 4 * k * (nm * g1 + nw * g2) / math.max(1, nm + nw)          -- (a fusion takes four of those cells)
         end
         local sm = mInc + (res and res.metal or 0) / 60
+        local FL = S.C.FLOAT
+        if FL and res and (res.metal or 0) > (FL.S or 5) * mInc then
+            sm = mInc + res.metal / (FL.TAU or 20)
+            se = se + (res.energy or 0) / (FL.TAU or 20)
+        end
         local rm = sm / math.max(mPull, 1)
         local re = se / math.max(de, 1)
         local nF = 0
@@ -361,7 +371,9 @@ function M.Install(X)
         S.fusName = S.fusName or ROLES.Get("fusion") or "corfus"
         local e = (res.energy or 0) / res.energyStorage
         local want
-        if e >= (R.E or 0.7) and bank < (R.M_S or 3) * inc then want = true
+        local mS, eS = bank / math.max(inc, 1), (res.energy or 0) / math.max(res.energyIncomeS or res.energyIncome or 0, 1)      -- (seconds of income banked)
+        if R.RUNOUT and mS > math.max(R.M_S or 3, R.RUNOUT * eS) then want = false
+        elseif e >= (R.E or 0.7) and bank < (R.M_S or 3) * inc and not (R.RUNOUT and eS < mS) then want = true
         -- energy short: under FRAC most of the last minute (S.eDry; an unbroken 20 s under it never came in game n56, five minutes at 12% with 5-21k metal banked), or metal piling up
         -- while the energy bank is low
         elseif e <= (S.C.E_DRY and S.C.E_DRY.FRAC or 0.15) or (S.eDry or 0) > 0.5 or (e < 0.4 and bank > 2 * (R.M_S or 3) * inc) then want = false end

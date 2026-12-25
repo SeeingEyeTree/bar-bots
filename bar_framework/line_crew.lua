@@ -1350,6 +1350,7 @@ LC.PickSlot, LC.FirstFree = PickSlot, FirstFree
 -- The bank-fraction rule reads the lab's con draw (74 E/s) as an energy stall and built 4 winds per mex in a cons-on-repeat opener (eco_sim).
 LC.WIND_RULE = nil
 LC.WIND_TAU = 60
+LC.WIND_FLOAT = nil      -- { S, TAU, FROM }: see TandemWantWind
 LC.MEX_YIELD = 2.37      -- T1 mex on a metal map (Full Metal Plate); the rule only compares the two ratios, so it is not sensitive to it
 LC.WIND_E = 25
 LC.WIND_SPILL = nil      -- a fraction: no wind while the energy bank is over it and income is above pull (the energy is spilling, not short)
@@ -1369,6 +1370,10 @@ local function TandemWantWind(crew, res)
         end
     end
     local tau = LC.WIND_TAU
+    -- LC.WIND_FLOAT = { S, TAU, FROM } (user 2026-12-24: "Lower the value to place a mex when metal is floating ... Just weigh the bank based on incom"): over S seconds of
+    -- metal income banked, both banks count over TAU s, so 15 s of metal against 2 s of energy asks for wind.  From frame FROM (the start bank is not a float)
+    local WF = LC.WIND_FLOAT
+    if WF and (crew.frame or 0) >= (WF.FROM or 0) and (res.metal or 0) > (WF.S or 5) * math.max(res.metalIncomeS or res.metalIncome or 0, 1) then tau = WF.TAU or 20 end
     local sm = (res.metalIncomeS or res.metalIncome or 0) + LC.MEX_YIELD * pm + (res.metal or 0) / tau
     local se = (res.energyIncomeS or res.energyIncome or 0) + LC.WIND_E * pw - 3 * pm + (res.energy or 0) / tau
     local rm = sm / math.max(res.metalPullS or res.metalPull or 0, 1)

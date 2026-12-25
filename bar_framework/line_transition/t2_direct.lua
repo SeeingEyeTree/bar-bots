@@ -268,52 +268,87 @@ function M.Install(X)
         local gx, gz = (Game.mapSizeX or 0) / 2 - mx, (Game.mapSizeZ or 0) / 2 - mz
         local gl = math.max(1, math.sqrt(gx * gx + gz * gz))
         gx, gz = gx / gl * (fwd or 0) / 1000, gz / gl * (fwd or 0) / 1000
+        -- SPEED (2026-12-24, user: "make sure nothing grows out of control as unit count does"; lu9m: single frames of 283-848 ms, 96% of them here): every place used to be
+        -- held against every planned cell of the base, four ways round.  Now: only the free cells, those near the place's column; the places in order of their score before
+        -- the costly checks, stopping at the first that cannot win.  Same result (ties: the first in x, z order, as before).
+        local free, L1 = {}, T.L.slots or {}
+        for _, c in ipairs(L1) do if c.state == "free" then free[#free + 1] = c end end
+        local nSlots = #free
+        for _, c in ipairs(T.L.nanos or {}) do if c.state == "free" then free[#free + 1] = c end end
+        local cand = {}
+        -- (each nano is added to the places of the column it reaches, each cell to the few it lies under, instead of every place asking every nano)
+        local zb = z0 - 320
+        local rows = math.floor((z1 + 320 - zb) / 32)
         for x = x0 - 320, x1 + 320, 32 do
-            for z = z0 - 320, z1 + 320, 32 do
-                local n, nw = 0, 0
-                for i = 1, #ns do if (ns[i].wx - x) ^ 2 + (ns[i].wz - z) ^ 2 <= 380 * 380 then n = n + 1; nw = nw + ns[i].w end end
-                local s = nw - 0.001 * math.sqrt((x - mx) ^ 2 + (z - mz) ^ 2) + (x - mx) * gx + (z - mz) * gz
-                if n > 0 and (not best or s > best.s - 3) then
-                    for _, c in ipairs(T.L.slots or {}) do                        -- (a planned cell under it costs a little)
-                        if c.state == "free" and math.abs(c.wx - x) < 104 and math.abs(c.wz - z) < 104 then s = s - 0.3 end
-                    end
-                    if not best or s > best.s then
-                        for f = 0, door and 3 or 0 do
-                            local bx, bz = T.BP.SnapToBuildGrid(def.id, x, z, f)
-                            local ok = Spring.TestBuildOrder(def.id, bx, Spring.GetGroundHeight(bx, bz) or 0, bz, f)
-                            if ok and ok ~= 0 and door then                          -- the door: a lab's width of open ground in front, twice
-                                local dx, dz = ({ [0] = 0, 1, 0, -1 })[f], ({ [0] = 1, 0, -1, 0 })[f]
-                                for k = 1, 2 do
-                                    local ex, ez = bx + dx * 144 * k, bz + dz * 144 * k
-                                    local o2 = Spring.TestBuildOrder(def.id, ex, Spring.GetGroundHeight(ex, ez) or 0, ez, f)
-                                    if not o2 or o2 == 0 then ok = 0 end
-                                end
-                            end
-                            if ok and ok ~= 0 then
-                                for i = 1, #ways do
-                                    local w = ways[i]
-                                    if bx > w[1] - 56 and bx < w[3] + 56 and bz > w[2] - 56 and bz < w[4] + 56 then ok = 0; break end
-                                end
-                            end
-                            if ok and ok ~= 0 then
-                                for i = 1, #fronts do if Closes(fronts[i], bx, bz, half) then ok = 0; break end end
-                            end
-                            local s1 = s
-                            if ok and ok ~= 0 and door then
-                                if #Blockers(T, bx, bz, f) > 0 then ok = 0
-                                else
-                                    local rx0, rz0, rx1, rz1, len = Corridor(T, bx, bz, f)
-                                    local k = 0
-                                    for _, L in ipairs({ T.L.slots or {}, T.L.nanos or {} }) do
-                                        for _, c in ipairs(L) do if c.state == "free" and InWay(c, rx0, rz0, rx1, rz1) then k = k + 1 end end
-                                    end
-                                    s1 = s - 0.12 * k - len / 500
-                                end
-                            end
-                            if ok and ok ~= 0 and (not best or s1 > best.s) then best = { s = s1, x = bx, z = bz, f = f, n = n }; if not door then break end end
-                        end
+            local n, nw, pen, any = {}, {}, {}, false
+            for i = 1, #ns do
+                local q = ns[i]
+                local h2 = 380 * 380 - (q.wx - x) ^ 2
+                if h2 >= 0 then
+                    any = true
+                    local h, c = math.sqrt(h2) + 1, q.wz - zb
+                    for r = math.max(0, math.ceil((c - h) / 32)), math.min(rows, math.floor((c + h) / 32)) do
+                        if (q.wx - x) ^ 2 + (q.wz - (zb + 32 * r)) ^ 2 <= 380 * 380 then n[r] = (n[r] or 0) + 1; nw[r] = (nw[r] or 0) + q.w end
                     end
                 end
+            end
+            for i = 1, any and nSlots or 0 do
+                local c = free[i]
+                if math.abs(c.wx - x) < 104 then
+                    local o = c.wz - zb
+                    for r = math.max(0, math.ceil((o - 104) / 32)), math.min(rows, math.floor((o + 104) / 32)) do
+                        if math.abs(o - 32 * r) < 104 then pen[r] = (pen[r] or 0) + 1 end
+                    end
+                end
+            end
+            for r = 0, any and rows or -1 do
+                if n[r] then
+                    local z = zb + 32 * r
+                    local s = nw[r] - 0.001 * math.sqrt((x - mx) ^ 2 + (z - mz) ^ 2) + (x - mx) * gx + (z - mz) * gz
+                    for _ = 1, pen[r] or 0 do s = s - 0.3 end                    -- (a planned cell under it costs a little)
+                    cand[#cand + 1] = { s = s, x = x, z = z, n = n[r], i = #cand + 1 }
+                end
+            end
+        end
+        table.sort(cand, function(a, b) if a.s ~= b.s then return a.s > b.s end return a.i < b.i end)
+        for ci = 1, #cand do
+            local q = cand[ci]
+            local s = q.s
+            if best and s < best.s then break end
+            local function Wins(v) return not best or v > best.s or (v == best.s and q.i < best.i) end
+            for f = 0, door and 3 or 0 do
+                local bx, bz = T.BP.SnapToBuildGrid(def.id, q.x, q.z, f)
+                local ok, s1 = Wins(s), s
+                local rx0, rz0, rx1, rz1, len
+                if ok and door then
+                    rx0, rz0, rx1, rz1, len = Corridor(T, bx, bz, f)
+                    s1 = s - len / 500
+                    ok = Wins(s1)
+                end
+                for i = 1, ok and #ways or 0 do
+                    local w = ways[i]
+                    if bx > w[1] - 56 and bx < w[3] + 56 and bz > w[2] - 56 and bz < w[4] + 56 then ok = false; break end
+                end
+                for i = 1, ok and #fronts or 0 do if Closes(fronts[i], bx, bz, half) then ok = false; break end end
+                if ok then
+                    local o = Spring.TestBuildOrder(def.id, bx, Spring.GetGroundHeight(bx, bz) or 0, bz, f)
+                    ok = o and o ~= 0
+                end
+                if ok and door then                                          -- the door: a lab's width of open ground in front, twice
+                    local dx, dz = DIRS[f][1], DIRS[f][2]
+                    for k = 1, 2 do
+                        local ex, ez = bx + dx * 144 * k, bz + dz * 144 * k
+                        local o2 = Spring.TestBuildOrder(def.id, ex, Spring.GetGroundHeight(ex, ez) or 0, ez, f)
+                        if not o2 or o2 == 0 then ok = false; break end
+                    end
+                    if ok then
+                        local k = 0
+                        for i = 1, #free do if InWay(free[i], rx0, rz0, rx1, rz1) then k = k + 1 end end
+                        s1 = s - 0.12 * k - len / 500
+                        ok = Wins(s1) and #Blockers(T, bx, bz, f) == 0
+                    end
+                end
+                if ok and Wins(s1) then best = { s = s1, x = bx, z = bz, f = f, n = q.n, i = q.i }; if not door then break end end
             end
         end
         return best

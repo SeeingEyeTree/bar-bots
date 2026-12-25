@@ -159,12 +159,21 @@ function M.New(X, cfg)
     end
     local function Slow(defID) return ((UnitDefs[defID] or {}).speed or 0) > 0 and UnitDefs[defID].speed < 50 end
     -- what is known of theirs round a place (no scouts, no commander: the zones keep us off it), in Need
+    local kn = {}                                                   -- (who counts, once a frame: Pick and DiveAt ask for ~100 places)
     local function Known(frame, x, z, r)
+        if kn.f ~= frame or kn.v ~= EI.Version() then
+            kn = { f = frame, v = EI.Version() }
+            for _, rec in ipairs(EI.ArmedRecords()) do
+                local c = rec.c
+                if c.hitsGnd and not c.aaOnly and not c.scout and not c.commander and not (UnitDefs[rec.defID] or {}).canFly and (not c.mobile or frame - rec.frame <= G.FOE_S * 30) then
+                    kn[#kn + 1] = { x = rec.x, z = rec.z, need = X.Need(rec.defID), slow = G.SLOW_R and c.mobile and Slow(rec.defID) or false }
+                end
+            end
+        end
         local n = 0
-        for _, rec in ipairs(EI.ArmedRecords()) do
-            local c = rec.c
-            if c.hitsGnd and not c.aaOnly and not c.scout and not c.commander and not (UnitDefs[rec.defID] or {}).canFly and (not c.mobile or frame - rec.frame <= G.FOE_S * 30)
-               and Dist(rec.x, rec.z, x, z) <= (G.SLOW_R and c.mobile and Slow(rec.defID) and math.min(r, G.SLOW_R) or r) then n = n + X.Need(rec.defID) end
+        for i = 1, #kn do
+            local e = kn[i]
+            if Dist(e.x, e.z, x, z) <= (e.slow and math.min(r, G.SLOW_R) or r) then n = n + e.need end
         end
         return n
     end
@@ -600,6 +609,21 @@ function M.New(X, cfg)
     function P.Out(uid) return SO ~= nil and SO.Has(uid) end      -- (on a small team of its own: not the home guard's; game so1n: 9 of 23 teams were taken apart by it within seconds)
     function P.Body() return P.body and P.body.x, P.body and P.body.z, P.body and P.body.n or 0 end
 
+    -- sub-step timing ("epg/<part>" tags) while the profiler is on; the functions themselves otherwise
+    local prof = WG and WG.MetalBotProf
+    if prof then
+        local function Timed(tag, fn)
+            return function(...)
+                local t0, m0 = prof.Begin()
+                local a, b, c = fn(...)
+                prof.End("epg/" .. tag, t0, m0)
+                return a, b, c
+            end
+        end
+        Clusters, Pick, DiveAt, Free, Beside, Tell = Timed("clusters", Clusters), Timed("pick", Pick), Timed("dive_at", DiveAt), Timed("free", Free), Timed("beside", Beside), Timed("tell", Tell)
+        X.Weigh = Timed("weigh", X.Weigh)
+        if SO then SO.Step = Timed("split", SO.Step) end
+    end
     function P.Step(frame, zones, blasts)
         P.lent, P.fights = {}, {}
         local fx, fz = MM.Foe()

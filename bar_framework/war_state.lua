@@ -38,7 +38,7 @@ M.CFG = {
     JOIN_R     = 1100,    -- ops whose targets are this close together are one attack
     JOIN_S     = 10,      -- s: an ally that arrives at most this much after us is there in time
     STATIC_K   = 2.0,     -- metal value of static x this (defence_interrupts STATIC_WORTH)
-    STATIC_PAD = 100,     -- a gun covers a point its range + this reaches
+    STATIC_PAD = 100, STATIC_FAR = 3000,     -- a gun covers a point its range + this reaches
     AIR_K      = 0.5,     -- value of an air strike landing on the same target (it stuns / kills, it does not hold ground)
     RATIO      = 1.3,     -- W.Decide: go at RATIO x the defence (click_army TIME_DEF RATIO)
     HOLD_ROLES = { DEF_WALL = true, ANCHOR = true, HOME_GUARD = true, HOME_RETURN = true, LINE = true, MUSTER = true, RETREAT = true, COVER = true, SUP_T1STOP = true,
@@ -91,6 +91,8 @@ local function New()
                 else kind = gnd and not UQ.is_dedicated_aa(defID) and "ground" or "groundAA" end
                 if kind == "static" then v = (d.metalCost or 0) * C.STATIC_K end
                 r = { kind = kind, v = v, r = math.max(range, d.maxWeaponRange or 0), sp = math.max(1, d.speed or 1) }
+                -- (a nuke silo "reaches" every raid on the map: it counted as guns over each one, so fewer units answered, and made Each scan 72,000 elmos of cells -- 2026-12-24)
+                if (d.speed or 0) <= 0 and r.r > C.STATIC_FAR then r = false end
             end
         elseif d then
             r = { kind = "com", v = (d.metalCost or 0) + (d.energyCost or 0) / 70, r = d.maxWeaponRange or 0, sp = math.max(1, d.speed or 1) }

@@ -1879,3 +1879,26 @@ User: "The concave logic you are using to get flaking damge works really well in
 
 **lu9m v MASS as a whole:** draw on points (127k v 63k army, income 1,735 v 2,848).  The cap held (ground army 32-37% after T1 full, 24-38% before).  Ground even at 11:00-13:00, ahead from 14:00, and the front still never passed the middle:
 at 16:00-20:00 50-60% of our ground army stood in our own first two quarters while their income doubled ours.  The lead was not used (#256 needs 4 x; here it was 2-3 x).
+
+### #261 User's game v BARb, 11k metal banked about 9:30 (user 2026-12-24: "What caused that") -- `cause found, not changed`
+
+- Log: `barb1` (CORE_v5_HUMAN, 12:29 long, commander hunted at the end).  Bank 0.7k at 7:00, 5.1k at 8:00, 7.7k at 9:00, 9.5k at 10:00 (user: up to 11k), 0 at 11:00.  Income 277 / 496 / 677 / 660 at 7:00-10:00
+  against 180-240 / 240-370 / 390-510 / 420-500 in our test games, which banked at most 2.2k.
+- **1. The army orders were off for 195 of 235 s, 6:26-10:21.**  match_first SLOW (30 s when they build slow units or towers) and GREED (40 s while the map is ours) ran back to back: BARb makes both and never pressed.
+  Neither looks at the bank.  By 9:21 the army had 8% of the metal made (cap 25%), 15.4k of its part unspent: more than the whole bank.
+- **2. The economy could not take the rest.**  26 band builders from 8:00 on while income went 496 -> 677; 38-56 nanos idle (GL rows) with energy full until about 9:00 -- nothing in reach to build.
+- **3. T2 came late for that bank.**  First T2 vehicle lab due 8:14 at 6.3k banked, stood 8:50; five more T2 labs asked for 9:21-9:33.
+- **4. From 9:22 energy was the limit** (0.7-2.8k of 17-25k until about 10:30): the T2 orders all came at once, so the last 2-3k of the bank waited for energy, until the first fusions.
+- **What better looks like:** greed means more eco, not a bank.  A pause of army orders that the economy cannot use is waste.  Candidate: PAUSE / GREED only while the bank is under some 5 s of income (as `S.push` for the T2 lab already does),
+  and the T2 lab due from the bank, not only at 7k of army spent.
+- **User's answer (2026-12-24):** "The greed was good, it just needs to be able to spend": the greed rules stay; a mex gets a higher bar while metal floats, and the eco choice weighs each bank by its own income.
+
+### #262 First T2 con built a mex, not a fusion, at 9:16 with 15 s of metal and 2 s of energy banked (user 2026-12-24) -- `changed`
+
+- **What happened.** The area had 4 fusions planned (metal 1.37, energy 0.68 of what the builders pull).  At 7:10 band_t2's REORDER had decided "energy full, metal short" (energy over 70% of STORAGE) and that stayed
+  until energy fell under 15% of storage, at 9:22, so the fusions of the first area went behind its nine mohos.
+- **Why the rule was wrong.** Energy storage holds 1-3 s of income, metal storage far more.  "70% full" says nothing about how long a bank lasts; bank / income does.
+- **Principle.** Compare banks in seconds of income: the one that runs out first is what to build.
+- **Change.** REORDER.RUNOUT 1.5 (fusions first once the metal bank lasts 1.5 x the energy bank and over 3 s; last only while energy lasts longer), BAND_T2.FLOAT and LINE_WIND_FLOAT (over 5 s of metal income banked, both
+  banks count over 20 s: wind / fusion instead of a mex).
+- **Expected:** income level to 12:00, higher after.  **eco_sim, 4 seeds:** 14:00 1,303 -> 1,477 m/s on average, up on all four; 8:00-12:00 about level.  Real game ec1m (MASS, 20 min): the first T2 area's 4 fusions went first; income 2,580 v 76 at 20:00, their commander killed 19:52 (their income led to 13:00: 700 v 634).

@@ -85,6 +85,54 @@ return function(args)
     local API = dofile(root .. "ecosim/spring_api.lua")
     API.Install(W, P, defsById, defsByName, D.weapons or {}, root, { includeHook = IncludeHook })
 
+    -- ECOSIM_SLOW_SAMPLE=<file> (2026-12-24): where the time of a slow step goes.  The bot echoes "[SLOW] m:ss <step> N ms" (macro_runtime TS.Safe); a
+    -- count hook samples the Lua stack, and only the samples inside those N ms are kept.  Written at the end: self + inclusive samples per function.
+    local slowPath = os.getenv and os.getenv("ECOSIM_SLOW_SAMPLE")
+    if slowPath and slowPath ~= "" then
+        local buf, nb, self_, incl, total = {}, 0, {}, {}, 0
+        local MATCH = os.getenv("ECOSIM_SLOW_STEP") or "macro/"
+        debug.sethook(function()
+            local st = { t = os.clock() }
+            for lv = 2, 22 do
+                local i = debug.getinfo(lv, "Sl")
+                if not i then break end
+                if i.what ~= "C" then st[#st + 1] = (i.short_src:match("[^/\\]+$") or i.short_src) .. ":" .. (i.currentline or 0) .. " <" .. (i.linedefined or 0) .. ">" end
+            end
+            nb = nb + 1; buf[nb] = st
+            if nb > 60000 then buf, nb = {}, 0 end
+        end, "", 2000)
+        local echo = Spring.Echo
+        Spring.Echo = function(...)
+            local a = ...
+            if type(a) == "string" and a:sub(1, 6) == "[SLOW]" and a:find(MATCH, 1, true) and not a:find("callin/", 1, true) then
+                local ms = tonumber(a:match("(%d+) ms")) or 0
+                local from = os.clock() - ms / 1000
+                for k = nb, 1, -1 do
+                    local st = buf[k]
+                    if not st or st.t < from then break end
+                    total = total + 1
+                    if st[1] then self_[st[1]] = (self_[st[1]] or 0) + 1 end
+                    local seen = {}
+                    for _, x in ipairs(st) do if not seen[x] then seen[x] = true; incl[x] = (incl[x] or 0) + 1 end end
+                end
+                buf, nb = {}, 0
+            end
+            return echo(...)
+        end
+        SIM_SLOW_WRITE = function()
+            debug.sethook()
+            local f = io.open(slowPath, "w")
+            for _, part in ipairs({ { "SELF", self_ }, { "INCLUSIVE", incl } }) do
+                local l = {}
+                for k, v in pairs(part[2]) do l[#l + 1] = { k, v } end
+                table.sort(l, function(x, y) return x[2] > y[2] end)
+                f:write(part[1], " of ", total, " samples\n")
+                for i = 1, math.min(60, #l) do f:write(string.format("%5.1f%%  %s\n", 100 * l[i][2] / math.max(1, total), l[i][1])) end
+            end
+            f:close()
+        end
+    end
+
     -- ── widgets ─────────────────────────────────────────────────────────────
     local widgets = {}
     local errors = {}
@@ -348,5 +396,6 @@ return function(args)
                  minute_wall = minuteWall, orders_given = W.ordersGiven or 0, scans = Spring and Spring.__scans },
     }
     if ECOSIM_PAIRS_STATS_REPORT then io.stderr:write(ECOSIM_PAIRS_STATS_REPORT() .. "\n") end
+    if SIM_SLOW_WRITE then SIM_SLOW_WRITE() end
     return result
 end

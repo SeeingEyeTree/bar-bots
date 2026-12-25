@@ -38,6 +38,7 @@ M.DEFAULTS = {
     LINE_WIND_RULE      = nil,
     LINE_WIND_SPILL_STORE = nil,     -- "tandem" + LINE_WIND_SPILL: the spill rule only with more energy storage than this (nil = any)
     LINE_WIND_SPILL     = nil,       -- "tandem": no wind while the energy bank is over this fraction and income is above pull (energy spilling: 2026-12-20, FIELDS eco_sim 2-3k e/s wasted at 12-14 min, the bank/TAU term made a 10k metal bank look like metal income); nil = off
+    LINE_WIND_FLOAT     = nil,       -- "tandem": { S, TAU, FROM }: over S s of metal income banked (from frame FROM) both banks count over TAU s: wind while metal floats
     LINE_WIND_TAU       = nil,       -- "tandem": the bank counts as income spread over this many s (nil = line_crew's 60)       -- "tandem": the line's mex / wind choice by supply over pull (line_crew LC.WIND_RULE); nil = the bank-fraction rule
     STARTER_LAB_HIGH    = false,     -- the starter bot lab at HIGH builder priority (its cons are not starved first when the bank runs dry)
     EARLY_GRUNTS        = 2,         -- user 2026-10-26: an enemy unit / radar blip seen before EARLY_GRUNTS_BY: the starter bot lab makes this many Grunts first (0 = off)
@@ -235,7 +236,7 @@ M.DEFAULTS = {
 
 -- Options whose default is nil on purpose (a key set to nil is "absent", so these are the only ones not in M.DEFAULTS).
 M.NIL_OPTIONS = { NUKE = true, ENERGY_FIRST = true, ECO_CUT = true, ECO_WINDOW = true, DEMAND_GRUNTS = true,PLACER_TEAM_BUILD = true, NEEDS = true, GUARDS = true, UNIT_SWAP = true, ARMY_SHARE_FIXED = true, ARMY_SHARE_MAX = true, LINE_UNTIL = true, LINE_UNTIL_MAX_CONS = true, LINE_UNTIL_GRADUAL = true, ROW_MAX = true, SITE_K_LAST = true, ESTOR_KMAX = true, MACHINE = true, MANUAL_STANCES = true, CMDR_RETIRE_FRAME = true, INCOME_SWITCH = true, INCOME_SWITCH2 = true, BURST_SWITCH = true,
-                  CMDR_ASSIST_LAB = true, LINE_WIND_RULE = true, LINE_WIND_TAU = true, LINE_WIND_SPILL = true, LINE_WIND_SPILL_STORE = true,
+                  CMDR_ASSIST_LAB = true, LINE_WIND_RULE = true, LINE_WIND_TAU = true, LINE_WIND_FLOAT = true, LINE_WIND_SPILL = true, LINE_WIND_SPILL_STORE = true,
                   FIELDS = true,           -- (2026-12-20) {} or fields.lua CFG overrides: the spine + fields opening instead of the line (bar_framework/fields.lua)
                   GLOBAL_LEDGER = true }   -- (2026-12-13) {} or global_ledger CFG overrides: WG.GlobalLedger + no paused nanos while both banks float
 
@@ -332,8 +333,18 @@ end
 -- strategy tick used to end the whole economy.  TS.Safe(tag, fn, ...) runs one step under pcall and logs "[LUAERR] m:ss macro/<tag> (#n): ..." (at most
 -- once per 10 s per tag; match_summary.py prints these rows); TS.WrapCallins (end of Install) puts the same net round every callin.
 TS.errF, TS.errN = {}, {}
+-- SLOW STEPS (2026-12-24, user: "lagging a tiny bit near the end"): a step over TS.SLOW_MS is a frame the player sees; one [SLOW] row each, any game.
+TS.SLOW_MS = 25
 function TS.Safe(tag, fn, ...)
+    local t0 = Spring.GetTimer and Spring.GetTimer()
     local ok, err = pcall(fn, ...)
+    if t0 then
+        local ms = 1000 * (Spring.DiffTimers(Spring.GetTimer(), t0) or 0)
+        if ms >= TS.SLOW_MS then
+            local sf = Spring.GetGameFrame()
+            Spring.Echo(string.format("[SLOW] %d:%02d macro/%s %.0f ms", math.floor(sf / 1800), math.floor(sf / 30) % 60, tag, ms))
+        end
+    end
     if ok then return true end
     local f = Spring.GetGameFrame and Spring.GetGameFrame() or 0
     TS.errN[tag] = (TS.errN[tag] or 0) + 1
@@ -412,6 +423,7 @@ local function StartBuildOrder()
     LC.CON_HIGH = CFG.LINE_CONS_HIGH and true or false
     LC.WIND_RULE = CFG.LINE_WIND_RULE
     LC.WIND_TAU = CFG.LINE_WIND_TAU or LC.WIND_TAU
+    LC.WIND_FLOAT = CFG.LINE_WIND_FLOAT or nil
     LC.WIND_SPILL = CFG.LINE_WIND_SPILL
     LC.WIND_E_BIAS = CFG.LINE_WIND_E_BIAS        -- { untilF, mult }: early energy demand counted mult times (tandem rule)
     LC.WIND_SPILL_STORE = CFG.LINE_WIND_SPILL_STORE

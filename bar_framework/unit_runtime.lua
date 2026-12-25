@@ -25,7 +25,7 @@
 
 local M = {}
 
-M.OPTIONS = { WAR = true, SIEGE = true, FORWARD_GUARD = true, MAP_CONTROL = true, FINISH = true, NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE = true, SCOUT_WAVE = true, ENEMY_MODEL = true, CONTEST = true, RETREAT_LOG = true, RAID_PHASE = true, SCOUT_CAP = true, SHADOW = true, EARLY_PAIR = true, EDGE_GUARD = true, HOLDERS = true, BOMB_PAIR = true, WASP_STRIKE = true, ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, RAID_SCOUTS = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
+M.OPTIONS = { ARMY_ALL = true, WAR = true, SIEGE = true, FORWARD_GUARD = true, MAP_CONTROL = true, FINISH = true, NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE = true, SCOUT_WAVE = true, ENEMY_MODEL = true, CONTEST = true, RETREAT_LOG = true, RAID_PHASE = true, SCOUT_CAP = true, SHADOW = true, EARLY_PAIR = true, EDGE_GUARD = true, HOLDERS = true, BOMB_PAIR = true, WASP_STRIKE = true, ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, RAID_SCOUTS = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
 -- WAR (user 2026-12-25; nil = off, true or a table of bar_framework/war_state.lua's M.CFG keys): the shared state.  Every unit and gun of ours by place
 -- whoever owns it, what each fighting system is doing, one shared objective.  click_army, heavy_push, area_defence, bomb_run, defence_interrupts and the
 -- stun kills post to it and decide with it: allies beside a group count, a target only winnable together is attacked together, the ground goes in with
@@ -333,7 +333,14 @@ function NET.Safe(tag, fn, ...)
         ok, err = pcall(fn, ...)
         NET.ProfEnd(tag, t0, m0)
     else
+        -- SLOW STEPS (2026-12-24, as macro_runtime's TS.Safe): one [SLOW] row for a step the player sees as a dropped frame
+        local t0 = Spring.GetTimer and Spring.GetTimer()
         ok, err = pcall(fn, ...)
+        local ms = t0 and 1000 * (Spring.DiffTimers(Spring.GetTimer(), t0) or 0) or 0
+        if ms >= 25 then
+            local sf = Spring.GetGameFrame()
+            Spring.Echo(string.format("[SLOW] %d:%02d unit/%s %.0f ms", math.floor(sf / 1800), math.floor(sf / 30) % 60, tag, ms))
+        end
     end
     if ok then return true end
     local f = Spring.GetGameFrame and Spring.GetGameFrame() or 0
@@ -1997,6 +2004,10 @@ local function PublishState(frame)
     end
     local hn, hv, hg, ha = NET.HtArmy()               -- the person's units (human_takeover.lua) are our army too
     n, armyV, ownG = n + hn, armyV + hv, ownG + hg
+    if K.ARMY_ALL then                                -- whatever fights and is on none of the lists above (each new system took its units out of the total: 9k of 45k missing at 13:00)
+        local rn, rv, rg, ra = NET.ArmyRest(adUnits)
+        n, armyV, ownG, ha = n + rn, armyV + rv, ownG + rg, ha + ra
+    end
     mb.armyCount = n
     if NET.anc then mb.anchors = NET.anc.Counts() end
     if NET.dl and NET.dl.Trade then local k, l = NET.dl.Trade("PUSH", 180, Spring.GetGameFrame()); mb.pushTrade = { killed = k, lost = l } end   -- (needs/portfolio.lua: heavy's results)                -- ANCHORS: { [guard key] = anchors } (the guard need's `have`)
@@ -3439,6 +3450,38 @@ end
 function NET.HtArmed(defID)                                   -- a mobile fighting unit (what the army totals count)
     local d = UnitDefs[defID or -1]
     return d ~= nil and not d.isBuilder and not d.isFactory and (d.speed or 0) > 0 and d.weapons ~= nil and #d.weapons > 0
+end
+-- ARMY_ALL: our finished fighting units that no list of PublishMetrics has: number, worth, ground metal, air metal; the types in a [HT] row every minute
+function NET.ArmyRest(adUnits)
+    local n, v, g, a, by = 0, 0, 0, 0, {}
+    local frame = Spring.GetGameFrame()
+    local mods, ag = {}, NET.ag and NET.ag.Units() or {}
+    for _, mod in ipairs({ NET.skr or false, NET.hold or false, NET.ep or false }) do mods[#mods + 1] = mod and mod.Units and mod.Units() or nil end
+    local armed = NET.restArmed or {}
+    NET.restArmed = armed
+    local snap = UQ.snapshot(myTeamID)
+    for _, uid in ipairs(snap.ids) do
+        local defID = snap.defOf[uid]
+        if armed[defID] == nil then armed[defID] = NET.HtArmed(defID) and not (UnitDefs[defID].customParams or {}).iscommander end
+        if armed[defID] and not (combatUnits[uid] or SINK_EXTRAS[uid] or GROUND_AA.units[uid] or adUnits and adUnits[uid] or ag[uid] and not ag[uid].adopt) then
+            local had = HUMAN_TAKEOVER and NET.htParked[uid] and HUMAN_TAKEOVER.owned[uid] or false
+            for i = 1, #mods do if mods[i][uid] then had = true end end
+            if not had and not Spring.GetUnitIsBeingBuilt(uid) then
+                local m = UQ.metal_cost(defID) or 0
+                n, v = n + 1, v + Value(defID)
+                if UQ.is_air(defID) then a = a + m else g = g + m end
+                by[defID] = (by[defID] or 0) + 1
+            end
+        end
+    end
+    if n > 0 and frame - (NET.restF or -1e9) >= 1800 then
+        NET.restF = frame
+        local out = {}
+        for d, k in pairs(by) do out[#out + 1] = UnitDefs[d].name .. " " .. k end
+        table.sort(out)
+        Spring.Echo(string.format("[HT] %d:%02d army total: %d units worth %.0f were on no list: %s", math.floor(frame / 1800), math.floor(frame / 30) % 60, n, v, table.concat(out, ", ")))
+    end
+    return n, v, g, a
 end
 -- the person's fighting units, for PublishMetrics: number, worth, ground metal, air metal
 function NET.HtArmy()

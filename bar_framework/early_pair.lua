@@ -433,14 +433,25 @@ end
 local function SoftZone(zn, ours) return zn.nano and C.NANOS and zn.nano <= (C.NANOS.MAX or 6) and ours >= (C.NANOS.PER or 14) * zn.nano end
 local function Soft(zones, ours)
     if not C.NANOS then return zones end
-    local out = {}
+    -- (one list per answer and tick: only how many nanos are no danger to `ours` matters, 0 .. MAX)
+    local k = 0
+    for i = 1, C.NANOS.MAX or 6 do if ours >= (C.NANOS.PER or 14) * i then k = i end end
+    local memo = zones.soft
+    if not memo then memo = {}; zones.soft = memo end
+    local out = memo[k]
+    if out then return out end
+    out = {}
     for _, zn in ipairs(zones) do if not SoftZone(zn, ours) then out[#out + 1] = zn end end
+    memo[k] = out
     return out
 end
+local ZI                                                       -- (zone_index.lua: only the circles near a point are asked)
 local function Depth(zones, x, z)
     local worst, wz = 0, nil
-    for i = 1, #zones do
-        local zn = zones[i]
+    ZI = ZI or VFS.Include("LuaUI/Widgets/bar_framework/zone_index.lua")
+    local near = ZI.At(zones, x, z)
+    for i = 1, #near do
+        local zn = near[i]
         local d = zn.r - Dist(x, z, zn.x, zn.z)
         if d > worst then worst, wz = d, zn end
     end
@@ -481,10 +492,11 @@ local function Detour(ux, uz, x, z, uid)
     local dx, dz = x - ux, z - uz
     local len = math.sqrt(dx * dx + dz * dz)
     if len < 50 then return x, z end
+    ZI = ZI or VFS.Include("LuaUI/Widgets/bar_framework/zone_index.lua")
     local steps = math.floor(len / 80)
     for i = 1, steps do
         local px, pz = ux + dx * i / steps, uz + dz * i / steps
-        for _, zn in ipairs(detourZones) do
+        for _, zn in ipairs(ZI.At(detourZones, px, pz)) do
             if (px - zn.x) ^ 2 + (pz - zn.z) ^ 2 < zn.r * zn.r and (ux - zn.x) ^ 2 + (uz - zn.z) ^ 2 >= zn.r * zn.r and not SoftZone(zn, ours) then
                 -- perpendicular to the path, through the zone centre, on the unit's side of the line
                 local nx, nz = -dz / len, dx / len
@@ -609,7 +621,7 @@ local function Weigh(sq, list, cx, cz, zones)
                 end
                 if x then
                     local e = { uid = eid, x = x, z = z, d = Dist(cx, cz, x, z), def = defID, mobile = c.mobile, r = c.range or 200 }
-                    for _, zn in ipairs(zones or {}) do if zn.fixed and Dist(x, z, zn.x, zn.z) < zn.r then e.covered = not (zn.off and (offStrong and sq.body or sq.outrange)); if e.covered then break end end end
+                    for _, zn in ipairs(zones and ZI and ZI.At(zones, x, z) or zones or {}) do if zn.fixed and Dist(x, z, zn.x, zn.z) < zn.r then e.covered = not (zn.off and (offStrong and sq.body or sq.outrange)); if e.covered then break end end end
                     need = need + Need(defID) * HpFrac(eid) * Awake(eid)
                     foes[#foes + 1] = e
                 end
@@ -1653,16 +1665,25 @@ end
 function M.Body() if PG then return PG.Body() end end
 function M.Main() if PG and PG.Main then return PG.Main() end end      -- (contest.Main's shape: what the Banishers stand behind)
 
+-- sub-step timing under unit_runtime's profiler (WG.MetalBotProf, only while it is on): "ep/<part>" tags
+local function T(tag, fn, ...)
+    local P = WG and WG.MetalBotProf
+    if not P then return fn(...) end
+    local t0, m0 = P.Begin()
+    local a, b, c = fn(...)
+    P.End("ep/" .. tag, t0, m0)
+    return a, b, c
+end
 function M.Step(frame)
-    if C.DODGE and frame % (C.DODGE.EVERY or 6) == 0 and next(squadOf) and EI and MM and MM.Ready() then DodgeStep(frame) end
+    if C.DODGE and frame % (C.DODGE.EVERY or 6) == 0 and next(squadOf) and EI and MM and MM.Ready() then T("dodge", DodgeStep, frame) end
     if C.MICRO and frame % C.EVERY ~= 0 and frame % (C.MICRO.EVERY or 6) == 0 and MM and MM.Ready() then      -- fight orders between the decisions
         for _, sq in ipairs(squads) do
             if sq.mode == "fight" and sq.target then
                 local list = Members(sq)
-                if list then FightStep(frame, sq, list) end
+                if list then T("fight", FightStep, frame, sq, list) end
             end
         end
-        if PG then PG.Fights(frame) end
+        if PG then T("group_fight", PG.Fights, frame) end
         if guards.mode == "fight" and guards.target then
             local list = Members(guards)
             if list then FightStep(frame, guards, list) end
@@ -1671,30 +1692,30 @@ function M.Step(frame)
     if C.PLAYS and frame % 30 == 0 and EI and MM and MM.Ready() then PlayStep(frame) end
     if frame % C.EVERY ~= 0 or not next(squadOf) or not (EI and MM and MM.Ready()) then return end
     if C.MICRO and not C.TOUR then Merge(frame) end
-    local zones, blasts = Zones(frame, S.unitValue * C.SQUAD_N)
+    local zones, blasts = T("zones", Zones, frame, S.unitValue * C.SQUAD_N)
     detourZones = zones
     local fresh = {}
     for _, rec in ipairs(EI.ArmedRecords()) do
         if rec.c.mobile and not rec.c.scout and frame - rec.frame <= C.FRESH then fresh[#fresh + 1] = rec end
     end
     if C.SEARCH then SearchMark() end
-    if C.GUARD and C.MICRO then GuardStep(frame); GuardTrack(frame) end
+    if C.GUARD and C.MICRO then T("guard", GuardStep, frame); GuardTrack(frame) end
     if C.GROUP and C.MICRO and C.TOUR and not PG then
         PG = VFS.Include("LuaUI/Widgets/bar_framework/gator_group.lua").New({ C = C, EI = EI, MM = MM, Dist = Dist, Need = Need, HpFrac = HpFrac, Weigh = Weigh, FightStep = FightStep, Move = Move,
             SetTarget = SetTarget, SafeRing = SafeRing, Spread = Spread, TargetWeight = TargetWeight, Ring = Ring, Log = Log, squads = squads, squadOf = squadOf, guards = guards, LEADS = LEADS, Outranges = Outranges, Awake = Awake, Stunned = Stunned, Soft = Soft, Way = function() return OWAY end }, C.GROUP)
     end
     if C.GROUP and C.MICRO and C.TOUR and (C.FOLLOW or C.NANOS) then
         OWAY = OWAY or VFS.Include("LuaUI/Widgets/bar_framework/open_way.lua").New({ EI = EI, Need = Need, allyID = allyID })
-        OWAY.Look(frame)
+        T("open_way", OWAY.Look, frame)
     end
     if C.FOLLOW and PG and not PF then
         PF = VFS.Include("LuaUI/Widgets/bar_framework/follow_path.lua").New({ C = C, EI = EI, Dist = Dist, Need = Need, HpFrac = HpFrac, SafeRing = SafeRing, Spread = Spread, Move = Move, SetTarget = SetTarget, TargetWeight = TargetWeight, Soft = Soft, OWAY = OWAY, Log = Log,
             squads = squads, squadOf = squadOf, guards = guards, LEADS = LEADS }, PG, C.FOLLOW)
     end
-    if PG then PG.Step(frame, zones, blasts) end
-    if PF then PF.Step(frame, zones, blasts) end
+    if PG then T("group", PG.Step, frame, zones, blasts) end
+    if PF then T("follow", PF.Step, frame, zones, blasts) end
     local picks = {}       -- the targets squads have picked this tick (the next squads spread away from them)
-    for _, sq in ipairs(squads) do StepSquad(frame, sq, zones, blasts, fresh, picks) end
+    for _, sq in ipairs(squads) do T(sq.flood and "flood" or "squad", StepSquad, frame, sq, zones, blasts, fresh, picks) end
     -- WAR (war_state.lua, off: nothing happens): where the scout squads look and where a play goes, for everybody else
     local W = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG)
     if W.On() then
