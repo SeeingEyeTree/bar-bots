@@ -10,6 +10,16 @@ along) so several bots can use one framework.
 - debug log rows on a `log.lua` channel;
 - measure with `speed_bench.py`.
 
+**Shared state: every module publishes what it does and reads what the others do (user, 2026-12-25).** Before adding a module that moves,
+builds or targets anything:
+1. **Take `WG` and `SS` in `Init`** (`o.WG`, `o.SS` = `shared_state.lua`). Never use the bare global `WG`: it is nil in `--server single`
+   (`python tests/check_module_wg.py` fails on it).
+2. **Publish:** `SS.Post(frame, "<name>:<id>", { kind, domain, x, z, cx, cz, v, n, eta, state })` each time it plans, `SS.Drop` when it stops. Units and
+   buildings need no registering.
+3. **Read before deciding:** compare the enemy with `own value + SS.Backing(...)`, not with your own units alone; score targets with
+   `SS.Pull(...)`; count our towers with `SS.StaticAt(...)`. Call `SS.Changed("<what>")` when that changed the decision (the `[OPS]` row).
+4. **List a new WG channel or `WG.MetalBot` field** in `wg_channels.lua` and `WG_CHANNELS.md`.
+
 ## Where it lives
 - **In the bar-bots repo** (2026-12-09): a plain folder again, `bar_framework/` at the repo root, shared by every bot family under
   `bots/`.  It was the bar-framework repo mounted as a submodule (2026-11-22 .. 12-09); its history came back in with `git subtree add`.
@@ -54,6 +64,7 @@ default only when it wants to differ (pass `cfg = {...}` to `Init`/`LT.New`; the
 | | `bot_config` + `presets/` | `BC.Preset("<module>", "GROUP", ...)` merges named option groups (`presets/<module>.lua`); `BC.Apply` merges a bot's overrides into a module's defaults, logs `[CFG] <module> (<bot>): N changed -- ...` and warns about options that are not in the defaults (`tests/test_bot_config.lua`) |
 | | `air_wing` | standing air wing (fighters, bombers) |
 | | `rez_crew`, `endgame`, `commander_guard` | rez/reclaim bots, "find and kill the last commander", commander evasion |
+| Shared state | `shared_state` | (2026-12-25, `WG.Shared`) OUR side of the picture: forces and static near a point (from the snapshot, whoever made them), the operations every system posts, the common goal, and `Backing` / `Pull` for decisions. Unit_runtime `SHARED_STATE` (on in CORE_v5, CORE_v5_NEEDS, CORE_v5_HUMAN) |
 | Intel | `enemy_intel`, `scout_lanes`, `scout_net` | remembered enemy info (`EI.Groups` = the enemy's unit groups with value, range and last sighting); scouting before and after contact (`scout_lanes`: FIND, then `scout_net`); `scout_net` = CORE's scouting after the `scout_lanes` FIND phase: requests (the `WG.ScoutNet` API), sacrifice runs at stale enemy groups, scout/radar watch posts just outside a group's guns, one perimeter ring, a sweep; tests `test_scout_net.lua`, `test_scout_net_bot.lua`; `scout_wing` (2026-10-30, unit_runtime `SCOUT_WING`) = the one owner of the scout labs' units: air scouts orbit just outside the enemy's buildings, then our base, the rest sweep stale map cells (and where enemy groups were last seen); ground scouts hold posts past our radar cover; publishes `WG.MetalBot.scoutWing` (want / have), `[SW]` rows, `knowledge/bots/scout_wing_2026-10-30.md` |
 | | `threat_map`, `threat_log` | where we are threatened (and a log for `threat_map_viz`) |
 | | `map_model`, `unit_query` | map geometry relative to our base; unit classification. `unit_query` also holds the **per-frame snapshot** (C5): `snapshot(team)` walks `GetTeamUnits` once per game frame and everyone shares it (`ids`, `defOf`, `byDef`; `units_of`, `count_of`, `structures`, `enemies`, `get_by_role`); kept on `WG.UQSnap`, and ended early when the unit count changes. Add a new "count / find my units" need here, not another `GetTeamUnits` loop |

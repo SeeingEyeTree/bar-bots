@@ -25,7 +25,9 @@
 
 local M = {}
 
-M.OPTIONS = { ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
+M.OPTIONS = { ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true, SHARED_STATE = true }
+-- SHARED_STATE (user 2026-12-25; nil = off, true or a table of bar_framework/shared_state.lua's M.CFG keys): the systems DECIDE with the shared picture of
+-- our own side (WG.Shared: forces, static defence, operations, the goal), not with only the units each one commands.  Off: it is still published.
 -- KIDNAP (user 2026-11-23, KIDNAP_BOT; nil = off, true or a table of bar_framework/kidnap.lua's M.CFG keys): the kidnapping tool, one saved-up
 -- strike at a time -- fighters, then Shurikens, then transports are built up; then every fighter, Shuriken and pool transport is reserved
 -- (army_broker Reserve), goes out together, stuns, fills the transports and comes home; the cargo is reclaimed at a jail just outside our base
@@ -2083,6 +2085,11 @@ function widget:Initialize()
     if NET.iv.mod then NET.iv.t = NET.iv.mod.New() end
     if NET.av.mod then NET.av.t = NET.av.mod.New() end
     if EI then EI.Init{ UQ = UQ, MM = MM, allyID = myAllyID } end
+    NET.ss = UQ and Load("shared_state") or nil                 -- SHARED_STATE: before every module that posts to it or reads it
+    if NET.ss then
+        NET.ss.Init{ UQ = UQ, ARMY = ARMY, teamID = myTeamID, cfg = K.SHARED_STATE }
+        if WG then WG.Shared = NET.ss end
+    end
     -- unit_runtime SCOUT_WING: the scout labs' units (bar_framework/scout_wing.lua); before scout_net in UnitFinished, so it never sees them
     NET.sw = K.SCOUT_WING and Load("scout_wing") or nil
     if NET.sw then NET.sw.Init{ MM = MM, ARMY = ARMY, EI = EI, WG = WG, allyID = myAllyID, teamID = myTeamID, cfg = K.SCOUT_WING } end
@@ -2100,7 +2107,7 @@ function widget:Initialize()
         NET.gs.Init{ EI = EI, RC = RC, TL = Load("tool_loader"), MM = MM, teamID = myTeamID,
                      cfg = type(K.GOALS) == "table" and K.GOALS or nil,
                      ArmyValue = function() return (WG and WG.MetalBot and WG.MetalBot.armyValue) or 0 end,
-                     CA = function() return CA end, UQ = UQ, WG = WG }      -- (GOALS.ACT: the mass plan holds / focuses click_army; CA is loaded after this)
+                     CA = function() return CA end, UQ = UQ, WG = WG, SS = NET.ss }      -- (GOALS.ACT: the mass plan holds / focuses click_army; CA is loaded after this)
     end
     RB = (RC and K.REZ_BROKER) and Load("rez_broker") or nil
     if RB then RB.Init{ RC = RC, MM = MM, ARMY = ARMY, EI = EI, UQ = UQ, combat = combatUnits,
@@ -2115,7 +2122,7 @@ function widget:Initialize()
         NET.caAway = K.RETREAT_AWAY and true or nil   -- RETREAT_AWAY: set into click_army's CFG after its Init (below, in the first GameFrame)
         CA.prof = WG and WG.MetalBotProf or nil      -- (speed refactor: click_army's "ca/..." sub-tags, only while profiling)
         CA.profFn = NET.profFn                       -- ("fn" in the luaprof flag / METALBOT_LUAPROF=fn: also time its helpers, "ca/fn/...")
-        CA.Init{ cfg = Load("bot_config").Preset("click_army", "RAID", K.CLICK_ARMY), label = "RAID_BOT",     -- CLICK_ARMY = { ... }: a variant's click_army tweaks (CORE_ROWS_ECO: the opening raid)
+        CA.Init{ WG = WG, SS = NET.ss, cfg = Load("bot_config").Preset("click_army", "RAID", K.CLICK_ARMY), label = "RAID_BOT",     -- CLICK_ARMY = { ... }: a variant's click_army tweaks (CORE_ROWS_ECO: the opening raid)
                  unseen = function(x, z, f, whole) if SP and SP.NextUnseen then return SP.NextUnseen(x, z, f, whole) end end,   -- (an `and` chain would cut the second return value, z)
                  holdHome = (K.HOLD_HOME or (K.RAID_RESPONSE and K.RAID_RESPONSE.COVER) or K.AREA_DEFENCE) and function()
                      if NET.capOn then return false end                  -- CAP: at the unit cap everything goes
@@ -2176,7 +2183,7 @@ function widget:Initialize()
     do
         local RRm = Load("raid_response")
         if RRm and ARMY and UQ then
-            RESP = RRm.New{ cfg = Load("bot_config").Preset("raid_response", "RAID", (function()
+            RESP = RRm.New{ WG = WG, SS = NET.ss, cfg = Load("bot_config").Preset("raid_response", "RAID", (function()
                                 local t = K.HOME_DEFENCE and { HOME_R = K.HOME_DEFENCE.R, HOME_SLACK = K.HOME_DEFENCE.SLACK } or {}
                                 for k, v in pairs(K.RAID_RESPONSE or {}) do t[k] = v end     -- RAID_RESPONSE = { KEEP_MULT = 1.5, INTRUDER_TTL = 450 }: a variant's tweaks
                                 -- AREA_DEFENCE (2026-11-08): ground raids are area_defence's; raid_response answers air raids only
@@ -2197,13 +2204,13 @@ function widget:Initialize()
     DC = Load("defense_crew")
     if DC then DC.Init{ teamID = myTeamID } end
     AW = EI and Load("air_wing")
-    if AW then AW.Init{ MM = MM, UQ = UQ, EI = EI, ARMY = ARMY, combat = combatUnits, guards = homeGuards, bombers = bombers,
+    if AW then AW.Init{ SS = NET.ss, MM = MM, UQ = UQ, EI = EI, ARMY = ARMY, combat = combatUnits, guards = homeGuards, bombers = bombers,
                         -- RAID_BOT: the idle wing waits at click_army's fighter post (behind the front, out of enemy AA)
                         station = CA and CA.FighterPost and function(f) return CA.FighterPost(f) end or nil,
                         cfg = K.AIR_WING, label = "unit_runtime" } end
     -- unit_runtime: bomb_run for stances whose plan has bomb_run (claims at RAID priority, above endgame's BOMBER_WAIT parking)
     BR = EI and K.BOMB_RUN ~= false and Load("bomb_run")      -- (BOMB_RUN = false: no bombing runs at all -- CORE_v5_HUMAN, 2026-11-25, for frame time)
-    if BR then BR.Init{ MM = MM, UQ = UQ, EI = EI, ARMY = ARMY, bombers = bombers, combat = combatUnits, guards = homeGuards, scouts = scoutUnits,
+    if BR then BR.Init{ SS = NET.ss, MM = MM, UQ = UQ, EI = EI, ARMY = ARMY, bombers = bombers, combat = combatUnits, guards = homeGuards, scouts = scoutUnits,
                         cfg = K.BOMB_RUN, label = "unit_runtime" } end
     -- STANCE_BOT: behaviours the stance assigns (stances/<name>.lua: behaviors / cfg per unit).  The kite replaces
     -- slow_front's fast-chargers-only back-off, so that is switched off here and slow_front keeps its hands off a
@@ -2318,7 +2325,7 @@ function widget:Initialize()
         local ADm = Load("area_defence")
         if ADm then
             NET.ad = ADm.New{ cfg = type(K.AREA_DEFENCE) == "table" and K.AREA_DEFENCE or nil, label = "unit_runtime",
-                ARMY = ARMY, UQ = UQ, TM = TM, EI = EI, MM = MM, CA = CA, HOST = HOST, LIFT = NET.lift, WG = WG,
+                ARMY = ARMY, UQ = UQ, TM = TM, EI = EI, MM = MM, CA = CA, HOST = HOST, LIFT = NET.lift, WG = WG, SS = NET.ss,
                 combatUnits = combatUnits, musterPool = musterPool, responding = responding, teamID = myTeamID, allyID = myAllyID,
                 -- a Tzar the walls no longer want: to the raid groups' stop element, else an ordinary army unit
                 giveBack = function(uid, defID)
@@ -2348,7 +2355,7 @@ function widget:Initialize()
     if K.HEAVY_PUSH and ARMY and EI and MM then
         NET.push = Load("heavy_push")
         if NET.push then
-            NET.push.Init{ ARMY = ARMY, EI = EI, MM = MM, teamID = myTeamID, RB = RB, RC = RC,     -- (RB / RC: heavy_push REZ, the squads' rez bots)
+            NET.push.Init{ WG = WG, SS = NET.ss, ARMY = ARMY, EI = EI, MM = MM, teamID = myTeamID, RB = RB, RC = RC,     -- (RB / RC: heavy_push REZ, the squads' rez bots)
                            cfg = type(K.HEAVY_PUSH) == "table" and K.HEAVY_PUSH or nil }
         end
     end
@@ -2357,7 +2364,7 @@ function widget:Initialize()
     if K.FIGHTER_SCREEN and ARMY and MM then
         NET.fscreen = Load("fighter_screen")
         if NET.fscreen then
-            NET.fscreen.Init{ ARMY = ARMY, UQ = UQ, MM = MM, teamID = myTeamID, cfg = type(K.FIGHTER_SCREEN) == "table" and K.FIGHTER_SCREEN or nil }
+            NET.fscreen.Init{ SS = NET.ss, ARMY = ARMY, UQ = UQ, MM = MM, teamID = myTeamID, cfg = type(K.FIGHTER_SCREEN) == "table" and K.FIGHTER_SCREEN or nil }
         end
     end
     -- KIDNAP / SPY_BOMB (user 2026-11-23, KIDNAP_BOT)
@@ -3219,6 +3226,7 @@ function widget:GameFrame(frame)
         if NET.kid then S("kidnap", NET.kid.Update, frame) end           -- KIDNAP: after the air lift (its transports are claimed over the lift's)
         if NET.push then S("heavy_push", NET.push.Update, frame) end
         if NET.fscreen then S("fighter_screen", NET.fscreen.Update, frame) end   -- FIGHTER_SCREEN: fighters on posts round the base      -- HEAVY_PUSH: the Pounder / Thug squads
+        if NET.ss then S("shared_state", NET.ss.Log, frame) end
         if NET.spy then S("spy_bomb", NET.spy.Update, frame) end         -- SPY_BOMB: targets and the lab request
     end
 

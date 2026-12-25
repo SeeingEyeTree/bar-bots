@@ -35,6 +35,7 @@ local TAKE = { HOME_GUARD = true, AIR_SCREEN = true, MUSTER = true, LINE = true,
 
 function M.Init(o)
     ARMY, UQ, MM, teamID = o.ARMY, o.UQ, o.MM, o.teamID
+    M.SS = o.SS
     BC.Apply("fighter_screen", CFG, o.cfg, o.label)
 end
 
@@ -105,6 +106,10 @@ function M.Update(frame)
         if not on[uid] and ARMY.RoleOf(uid) == "AIR_SCREEN" then ARMY.Release(uid) end
     end
     S.on = on
+    if M.SS and MM.Base then                                        -- shared_state.lua: fighters over the base ("cap": they hit no ground)
+        local bx, bz = MM.Base()
+        if bx and n > 0 then M.SS.Post(frame, "screen", { kind = "defend", domain = "cap", x = bx, z = bz, cx = bx, cz = bz, v = 0, n = n }) else M.SS.Drop("screen") end
+    end
     if LOG_FS and frame >= S.nextLog then
         S.nextLog = frame + CFG.LOG_EVERY
         Spring.Echo(string.format("[FS] %d:%02d screen: %d fighters on %d posts (r %d)", math.floor(frame / 1800), math.floor(frame / 30) % 60,

@@ -78,6 +78,7 @@ function RR.New(o)
 
     local r = { clusters = {}, cfg = C }
     local ARMY, UQ, TM, CA = o.ARMY, o.UQ, o.TM, o.CA
+    local WG, SS = o.WG, o.SS                        -- (the widget's WG: a module has none of its own in --server single; shared_state.lua)
     local MM = o.MM                                  -- map_model (HOME_R is measured from the eco footprint; OUR_HALF)
     local combatUnits, musterPool, responding = o.combatUnits, o.musterPool, o.responding
     -- GROUND_EXTERNAL: the module that answers ground raids (area_defence), asked for lazily (it is built after this one)
@@ -572,6 +573,26 @@ function RR.New(o)
     function r.NoteAirLoss(frame) ICPT.airLoss[#ICPT.airLoss + 1] = frame end
     -- the raid state the labs read: the intruder clusters now (value, channel, speed), kept for them to apply a TTL
     function r.Publish(frame, mb)
+        if SS then            -- shared state: the responders on each intruder group (fighters / AA on an air raid count for nothing in a ground fight: "cap")
+            local e = {}
+            for uid, g in pairs(responding) do
+                local x, _, z = spGetUnitPosition(uid)
+                if x and g.x and not g.def then
+                    local s = e[g]
+                    if not s then s = { v = 0, x = 0, z = 0, n = 0, sp = 1 }; e[g] = s end
+                    s.v, s.x, s.z, s.n = s.v + (UQ.metal_cost(combatUnits[uid]) or 0), s.x + x, s.z + z, s.n + 1
+                    s.sp = math.max(s.sp, UQ.max_speed(combatUnits[uid]) or 1)
+                end
+            end
+            for i, g in ipairs(r.clusters or {}) do
+                local s = e[g]
+                if s then
+                    local cx, cz = s.x / s.n, s.z / s.n
+                    SS.Post(frame, "resp:" .. i, { kind = "defend", domain = g.channel == "air" and "cap" or "ground", x = g.x, z = g.z, cx = cx, cz = cz,
+                        v = s.v, n = s.n, eta = math.sqrt((cx - g.x) ^ 2 + (cz - g.z) ^ 2) / s.sp })
+                else SS.Drop("resp:" .. i) end
+            end
+        end
         local GND = Ground()
         if #r.clusters > 0 or (GND and #GND.FightGroups() > 0) then
             -- CONTACTS: only leaks are a raid; contacts are published apart (mb.contacts)

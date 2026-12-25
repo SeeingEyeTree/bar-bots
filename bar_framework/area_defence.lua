@@ -111,7 +111,7 @@ function M.New(o)
     for k, v in pairs(M.CFG) do C[k] = v end
     BC.Apply("area_defence", C, o.cfg, o.label, M.NIL_OPTIONS)
     local ARMY, UQ, TM, EI, MM, CA = o.ARMY, o.UQ, o.TM, o.EI, o.MM, o.CA
-    local WG = o.WG
+    local WG, SS = o.WG, o.SS                 -- SS: shared_state.lua
     local responding = o.responding
     local myTeamID = o.teamID
     local AD = {}
@@ -382,12 +382,23 @@ function M.New(o)
                 if t then wallsOn[t.id] = wallsOn[t.id] or {}; table.insert(wallsOn[t.id], w) else w.threat = nil end
             end
         end
+        -- shared state: our finished towers that cover the post or the building it goes for (whoever built them), at most DEF_STATIC_MAX of its need
+        local function Static(t)
+            if not (SS and SS.on) then return 0 end
+            if t.staticF ~= frame then
+                t.staticF = frame
+                local v = SS.StaticAt(frame, t.px or t.x, t.pz or t.z, "ground")
+                if t.ex then v = math.max(v, (SS.StaticAt(frame, t.ex, t.ez, "ground"))) end
+                t.hStatic = math.min(SS.CFG.STATIC_W * v, SS.CFG.DEF_STATIC_MAX * t.need)
+            end
+            return t.hStatic
+        end
         local function Have(t)
             local h, hw, ha, hm = 0, 0, 0, 0
             for _, w in ipairs(wallsOn[t.id] or {}) do hw = hw + C.WALL_WORTH * wall.Value(w) end
             for _, u in ipairs(airMine[t.id] or {}) do ha = ha + u.v end
             for _, u in ipairs(armyMine[t.id] or {}) do hm = hm + u.v end
-            h = hw + hm                                  -- (air is not value: user 2026-11-08 "air does not add to value it just goes in and stuns")
+            h = hw + hm + Static(t)                      -- (air is not value: user 2026-11-08 "air does not add to value it just goes in and stuns")
             t.hWall, t.hAir, t.hArmy = hw, ha, hm
             return h
         end
@@ -600,12 +611,34 @@ function M.New(o)
 
         -- modes (from every ground defender on the threat) and orders
         local acfg = army.cfg
+        local airNow = SS and air.Mine(byId) or {}
         for _, t in ipairs(threats) do
             local defs = {}
             for _, w in ipairs(wallsOn[t.id] or {}) do for _, u in ipairs(wall.Defenders(w)) do defs[#defs + 1] = u end end
             for _, u in ipairs(armyMine[t.id] or {}) do defs[#defs + 1] = u end
+            t.strike = nil
+            if SS then
+                -- our aircraft on this threat: published for every other system; the ground defenders go in with them once they are on it
+                local v, sx, sz, sp = 0, 0, 0, 1
+                for _, u in ipairs(airNow[t.id] or {}) do v, sx, sz, sp = v + u.v, sx + u.x * u.v, sz + u.z * u.v, math.max(sp, u.sp) end
+                if v > 0 then
+                    local ax, az = sx / v, sz / v
+                    local eta = Dist(ax, az, t.x, t.z) / sp
+                    SS.Post(frame, "def_air:" .. t.id, { kind = "stun", domain = "air", x = t.x, z = t.z, cx = ax, cz = az, v = v, n = #airNow[t.id], eta = eta })
+                    local g = t.have - (t.hStatic or 0)
+                    if SS.on and eta <= 3 and g > 0 and g + SS.CFG.AIR_W * v >= t.need / C.COVER_MULT then t.strike = true end
+                end
+                local gv, gx, gz, gs = 0, 0, 0, 1
+                for _, u in ipairs(defs) do gv, gx, gz, gs = gv + u.v, gx + u.x * u.v, gz + u.z * u.v, math.max(gs, u.sp or 1) end
+                if gv > 0 then
+                    SS.Post(frame, "def:" .. t.id, { kind = "defend", domain = "ground", x = t.x, z = t.z, cx = gx / gv, cz = gz / gv, v = gv, n = #defs,
+                        eta = Dist(gx / gv, gz / gv, t.x, t.z) / gs })
+                end
+            end
+            local was = t.mode
             DA.Mode(t, defs, acfg)
-            DA.Push(t, t.have, frame, acfg)
+            if t.strike and t.mode == "fight" and was ~= "fight" then SS.Changed("def_goes_in") end
+            DA.Push(t, t.have - (t.hStatic or 0), frame, acfg)       -- (a line held by towers stays at them)
         end
         wall.Orders(frame, byId)
         air.Orders(frame, byId)
@@ -666,7 +699,8 @@ function M.New(o)
         -- per threat (defence_interrupts on the macro side): where it goes, when it arrives, what it needs and what reaches it in time
         local list = {}
         for _, t in ipairs(threats) do
-            list[#list + 1] = { id = t.id, x = t.x, z = t.z, v = t.v, n = t.n, need = t.need, built = t.built or t.have or 0, t = t.tThreat,
+            list[#list + 1] = { id = t.id, x = t.x, z = t.z, v = t.v, n = t.n, need = t.need, built = (t.built or t.have or 0) - (t.hStatic or 0), static = t.hStatic, t = t.tThreat,   -- (built = units only: defence_interrupts counts the towers itself)
+                               
                                 ex = t.ex, ez = t.ez, dEco = t.dEco, area = t.area and t.area.id or nil, heavy = t.heavy, vx = t.vx, vz = t.vz,
                                 px = t.px, pz = t.pz, off = t.off }
         end

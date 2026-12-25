@@ -23,7 +23,7 @@ Game facts and how the bots are built. Dated session logs live in `sessions/`, n
 ## `bots/` -- how a bot is put together
 Arena studies in `combat/`: `combat/sead_2026-11-26.md` (EMP + bomber SEAD vs a flak block: 12x wins with micro, plain FIGHT never; `--set sead`).
 
-Design notes for the bots and framework pieces: `supreme_2026-12-10.md` (SUPREME: Supreme Isthmus team bot, 8 commanders, a planner that searches the eco; spawns picked from the map), `unit_types_2026-12-10.md` (unit types + KNN counterparts across factions, order by type; unit_types_editor.html), `core_t1g_air_2026-11-26.md` (T1 raid opener -> T2 air all-in; NC_AIR_PREP, fighter_screen), `goal_system_2026-11-22.md` (tools + the goal-system stub, the arena's tool tests), `v16_2026-10-09.md` (the main bot), `dragon_eco_2026-10-14.md`,
+Design notes for the bots and framework pieces: `shared_state_2026-12-25.md` (WG.Shared: our forces, static, operations and the goal, read by every system before it decides), `supreme_2026-12-10.md` (SUPREME: Supreme Isthmus team bot, 8 commanders, a planner that searches the eco; spawns picked from the map), `unit_types_2026-12-10.md` (unit types + KNN counterparts across factions, order by type; unit_types_editor.html), `core_t1g_air_2026-11-26.md` (T1 raid opener -> T2 air all-in; NC_AIR_PREP, fighter_screen), `goal_system_2026-11-22.md` (tools + the goal-system stub, the arena's tool tests), `v16_2026-10-09.md` (the main bot), `dragon_eco_2026-10-14.md`,
 `scout_rings_2026-10-12.md`, `session_2026-10-12_stance_framework.md` (stances, behaviours, slot spine),
 `session_2026-10-13_raid_bot.md` (RAID_BOT), `core_human_2026-10-25.md` (CORE_HUMAN: a person on the army, the logger fix, a read of a game, the Dragon / sink math, the rez lab).
 

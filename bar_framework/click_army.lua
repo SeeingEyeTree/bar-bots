@@ -611,6 +611,7 @@ M.NIL_OPTIONS = { "PUSH_AVOID", "GROUP_SCOUT", "JOIN_SAFE", "WAVE_OVER_MAX", "TI
 function M.Init(o)
     if M.prof and M.profFn and M.ProfWrap then M.ProfWrap() end      -- (profiling with "fn" only: the "ca/fn/..." timers)
     MM, UQ, EI, ARMY = o.MM, o.UQ, o.EI, o.ARMY
+    M.wg, M.SS = o.WG, o.SS              -- the widget's WG (a module has none of its own in --server single) and shared_state.lua
     BC.Apply("click_army", CFG, o.cfg, o.label, M.NIL_OPTIONS)    -- caller overrides (LINE_CLICK: no automatic slow group)
     combat, guards, muster = o.combat, o.guards, o.muster
     scouts, responding, bombers = o.scouts, o.responding, o.bombers
@@ -1141,7 +1142,7 @@ end
 function M.PushAvoid(frame, x, z)    -- (a module field, not a local: the main chunk is at Lua 5.1's 200-local limit)
     local P = CFG.PUSH_AVOID
     if not P then return 1 end
-    local mb = WG and WG.MetalBot
+    local mb = M.wg and M.wg.MetalBot
     local pp = mb and mb.push
     if not (pp and pp.pts and frame - (pp.ptsF or -1e9) <= 300) then return 1 end
     if pp.nearCmd then return 1 end        -- (heavy_push CMD_NEAR_R: the push is at the commander -- the raids go in and kill it)
@@ -1150,6 +1151,35 @@ function M.PushAvoid(frame, x, z)    -- (a module field, not a local: the main c
         if (p.x - x) ^ 2 + (p.z - z) ^ 2 <= r2 then return P.W or 0.5 end
     end
     return 1
+end
+
+-- SHARED STATE (2026-12-25, shared_state.lua): the group's value for a fight at (tx, tz) = the core's `v` + its own units close behind the core (the
+-- Banishers that range_kite after the Brutes) + what else of ours is in that fight (Backing: friends and our static at the spot, strikes and
+-- other groups that hit the same place by then).  Without it a group compared the enemy with its forward core alone.
+function M.With(frame, g, v, tx, tz)
+    local SS = M.SS
+    if not (SS and SS.on and g.cx) then return v end
+    local d = Dist(g.cx, g.cz, tx, tz)
+    local b = SS.Backing(frame, { x = g.cx, z = g.cz, tx = tx, tz = tz, eta = d / GroupSpeed(g), owner = "raid:" .. g.id, skip = g.coreSet })
+    return v + b + (g.behindV or 0)
+end
+-- a check "ours >= need": with the shared state; counts it when the core alone would have said no
+function M.Enough(frame, g, v, tx, tz, need, what)
+    if v >= need then return true end
+    if M.With(frame, g, v, tx, tz) < need then return false end
+    if v < need and M.SS then M.SS.Changed(what) end
+    return true
+end
+function M.PostOps(frame)
+    local SS = M.SS
+    if not SS then return end
+    for _, g in ipairs(groups) do
+        local t = g.target
+        if g.state == "attack" and g.cx and t and t.x then
+            SS.Post(frame, "raid:" .. g.id, { kind = "raid", domain = "ground", x = t.x, z = t.z, cx = g.cx, cz = g.cz, v = g.coreValue or g.value,
+                n = g.n, eta = Dist(g.cx, g.cz, t.x, t.z) / GroupSpeed(g), state = g.hold and "form" or "go" })
+        else SS.Drop("raid:" .. g.id) end
+    end
 end
 
 local function FlankTarget(frame, g, groupValue)
@@ -1164,6 +1194,7 @@ local function FlankTarget(frame, g, groupValue)
         local t = b.t
         local s = b.base
         if F.NEAR_SCALE and g.cx then s = s / (1 + Dist(g.cx, g.cz, t.x, t.z) / F.NEAR_SCALE) end      -- (NEAR_SCALE: the nearer, the better)
+        if M.SS and M.SS.on then s = s * M.SS.Pull(frame, t.x, t.z, "air") end                          -- (the common goal, and where our bombers strike)
         local _, lat = AxisCoords(ax, t.x, t.z)
         cands[#cands + 1] = { t = t, s = s, side = (not g.side or (lat >= 0) == (g.side > 0)) }
     end
@@ -1181,9 +1212,12 @@ local function FlankTarget(frame, g, groupValue)
             if T and g.cx then
                 local eta = math.min(Dist(g.cx, g.cz, t.x, t.z) * 1.3, T.REACT_DIST or 1e9) / GroupSpeed(g)   -- (x1.3: the flank detour)
                 local def = DefenceInTime(frame, t.x, t.z, eta)
-                s = s / (1 + def / V)
-                if V < (T.RATIO or 1.3) * def then s = s * (T.LOW or 0.05) end
+                local W = M.With(frame, g, V, t.x, t.z)                    -- (shared state: who else fights there)
+                s = s / (1 + def / W)
+                if W < (T.RATIO or 1.3) * def then s = s * (T.LOW or 0.05) end
+                local together = W > V and V < (T.RATIO or 1.3) * def and W >= (T.RATIO or 1.3) * def   -- a target we win only together: no spreading out
                 for _, o in ipairs(groups) do
+                    if together then break end
                     if o ~= g and o.target and Dist(t.x, t.z, o.target.x, o.target.z) < (T.OTHER_R or 1500) then s = s * (T.NEAR_OTHER or 0.3); break end
                 end
                 for _, a in ipairs(g.avoidPts or {}) do
@@ -1223,6 +1257,7 @@ local function PickTarget(frame, g, groupValue)
         local score = DamageValue(t) / (1 + Dist(g.cx, g.cz, t.x, t.z) / scale)
         if t.mobile then score = score * CFG.MOBILE_FACTOR end
         if not g.slow then score = score * M.PushAvoid(frame, t.x, t.z) end     -- PUSH_AVOID
+        if M.SS and M.SS.on then score = score * M.SS.Pull(frame, t.x, t.z, "air") end
         if g.avoid and g.avoid[t.uid] and frame < g.avoid[t.uid] then score = score * 0.02 end      -- SURVIVE: a target the group just evaded from
         local def = EI.ThreatAt(frame, t.x, t.z, "ground")
         if mem and def <= defMax * groupValue and (not bestScore or score > bestScore) then
@@ -1230,7 +1265,7 @@ local function PickTarget(frame, g, groupValue)
                 if (m.x - t.x) ^ 2 + (m.z - t.z) ^ 2 <= m.r * m.r then def = def + m.v end
             end
         end
-        if def > defMax * groupValue then
+        if def > defMax * groupValue and def > defMax * M.With(frame, g, groupValue, t.x, t.z) then
             score = score * CFG.DEF_PENALTY
         end
         for _, o in ipairs(groups) do
@@ -2216,6 +2251,14 @@ local function EngageSurvive(frame, g, list, cx, cz, fightV)
     local lossDanger = lossFrac >= CFG.ESCAPE_LOSS_FRAC and T >= (CFG.LOSS_MIN_THREAT or 0) * fightV
     local danger = (sectors >= CFG.SURROUND_SECTORS and T >= CFG.SURROUND_MIN_FRAC * fightV) or lossDanger or T >= CFG.COMMIT_RATIO * fightV
     if not danger then return nil end
+    -- (shared state: with everything of ours in this fight it is not danger -- friends beside the core, our towers over it, a strike landing)
+    if M.SS and M.SS.on then
+        local W = M.With(frame, g, fightV, cx, cz)
+        if T < CFG.COMMIT_RATIO * W and not (sectors >= CFG.SURROUND_SECTORS and T >= CFG.SURROUND_MIN_FRAC * W) and loss / math.max(1, W + loss) < CFG.ESCAPE_LOSS_FRAC then
+            M.SS.Changed("raid_stays")
+            return nil
+        end
+    end
     local tx, tz = g.target and g.target.x, g.target and g.target.z
     local bx, bz, bc
     local fx, fz = MM.Foe()
@@ -2235,6 +2278,7 @@ local function EngageSurvive(frame, g, list, cx, cz, fightV)
         local a = i * math.pi / 6
         local px, pz = MM.Clamp(cx + math.cos(a) * CFG.SURVIVE_EVADE_D, cz + math.sin(a) * CFG.SURVIVE_EVADE_D, CFG.MARGIN)
         local c = SteerValueNear(frame, px, pz, CFG.ENEMY_NEAR_R)
+        if M.SS and M.SS.on then c = c - M.SS.CFG.STATIC_W * M.SS.StaticAt(frame, px, pz, "ground") end      -- (fall back under our own towers)
         if tx then c = c + 0.1 * fightV * Dist(px, pz, tx, tz) / 3000 end
         -- EVADE_FOE_PULL (user 2026-10-28: "when they retreat they are just trying to leave instead of getting closer to the enemy base"):
         -- a heading toward the enemy base is cheaper by up to 2 x pull x the core's value than one away from it, so the group steers AROUND
@@ -2295,7 +2339,7 @@ local function Engage(frame, g, list, cx, cz, fightV)
     if t and CFG.TIME_DEF and CFG.TIME_DEF.COMMIT_WIN then
         local TD = CFG.TIME_DEF
         local def = DefenceInTime(frame, cx, cz, 0)
-        if fightV < (TD.RATIO or 1.3) * def then
+        if not M.Enough(frame, g, fightV, cx, cz, (TD.RATIO or 1.3) * def, "raid_commits") then
             -- it cannot win here: no commit -- the spot is avoided and the group turns away (the target pick / HOLD_LOW take it from here)
             g.avoidPts = g.avoidPts or {}
             g.avoidPts[#g.avoidPts + 1] = { x = t.x, z = t.z, untilF = frame + (TD.AVOID_S or 60) * 30 }
@@ -2318,6 +2362,10 @@ local function Engage(frame, g, list, cx, cz, fightV)
         return true
     end
     if surrounded or losing or T >= CFG.ESCAPE_RATIO * fightV then
+        if not losing and M.SS and M.SS.on then
+            local W = M.With(frame, g, fightV, cx, cz)
+            if T < CFG.ESCAPE_RATIO * W and not (surrounded and T >= CFG.SURROUND_MIN_FRAC * W) then M.SS.Changed("raid_stays"); return nil end
+        end
         g.engage, g.engageF, g.target = "escape", frame, nil
         CancelSetTargets(g)
         Log(frame, "group #%d ESCAPE to the line front: threat %d vs core %d, %d sectors, lost %d%% in %ds, no build power within %d",
@@ -2714,6 +2762,14 @@ local function UpdateAttackBody(frame, g, list)
     -- what the group can fight with right now (FORWARD_CORE: the core, not units still walking in)
     local fightV = CFG.FORWARD_CORE and SumValue(core) or g.value
     g.coreValue = fightV
+    if M.SS then                                   -- (With: who the core is, and the group's own units close behind it)
+        local set, bv, r = {}, 0, M.SS.CFG.BEHIND_R
+        for _, u in ipairs(core) do set[u.uid] = true end
+        if CFG.FORWARD_CORE then
+            for _, u in ipairs(far) do if Dist(u.x, u.z, cx, cz) <= r then bv = bv + u.v; set[u.uid] = true end end
+        end
+        g.coreSet, g.behindV = set, bv
+    end
     if g.slow then
         g.heavy, g.escort = 0, 0
         for _, u in ipairs(list) do
@@ -2723,7 +2779,9 @@ local function UpdateAttackBody(frame, g, list)
     for _, u in ipairs(far) do Claim(frame, u.uid, CMD_MOVE, cx, cz) end
 
     -- the enemy commander, when it is out in the open, beats everything and pulls every group
-    local cmdr = CommanderTarget(frame, fightV, g.target and g.target.commander)
+    local cmdV = fightV
+    if M.SS and M.SS.on then local kx, kz = EI.Commander(); if kx then cmdV = M.With(frame, g, fightV, kx, kz) end end
+    local cmdr = CommanderTarget(frame, cmdV, g.target and g.target.commander)
     if cmdr then
         if g.target and g.target.commander then
             g.target.x, g.target.z, g.target.picked = cmdr.x, cmdr.z, frame     -- it walks: follow it
@@ -2763,7 +2821,7 @@ local function UpdateAttackBody(frame, g, list)
             local dT = Dist(cx, cz, g.target.x, g.target.z)
             if dT > (T.COMMIT_R or 700) then
                 local def = DefenceInTime(frame, g.target.x, g.target.z, math.min(dT, T.REACT_DIST or 1e9) / GroupSpeed(g))
-                if fightV < (T.RATIO or 1.3) * def then
+                if not M.Enough(frame, g, fightV, g.target.x, g.target.z, (T.RATIO or 1.3) * def, "raid_goes_on") then
                     g.avoidPts = g.avoidPts or {}
                     g.avoidPts[#g.avoidPts + 1] = { x = g.target.x, z = g.target.z, untilF = frame + (T.AVOID_S or 60) * 30 }
                     Log(frame, "group #%d turns away from (%d,%d): defence in time %d vs core %d (%dm out) -- a softer target", g.id,
@@ -2802,7 +2860,7 @@ local function UpdateAttackBody(frame, g, list)
             local dT = Dist(cx, cz, g.target.x, g.target.z)
             local def = DefenceInTime(frame, g.target.x, g.target.z, math.min(dT * 1.3, T.REACT_DIST or 1e9) / GroupSpeed(g))
             local need = (T.RATIO or 1.3) * def
-            if fightV < need then
+            if not M.Enough(frame, g, fightV, g.target.x, g.target.z, need, "raid_goes") then
                 if not g.hold then
                     local hx, hz = MM.Home()
                     local dh = math.max(1, Dist(cx, cz, hx, hz))
@@ -2815,6 +2873,7 @@ local function UpdateAttackBody(frame, g, list)
                         for _, e in ipairs(Defenders(frame)) do
                             if Dist(e.x, e.z, px, pz) <= R + (e.mobile and e.r or 0) then near = near + e.v end
                         end
+                        if M.SS and M.SS.on then near = near - M.SS.CFG.STATIC_W * M.SS.StaticAt(frame, px, pz, "ground") end    -- (our towers cover it)
                         if near <= (T.HOLD_SAFE or 0.3) * fightV then break end
                     end
                     g.hold = { x = px, z = pz, f = frame }
@@ -2920,8 +2979,9 @@ local function UpdateAttackBody(frame, g, list)
     if (CFG.SURVIVE or reserve) and g.target and Dist(cx, cz, tx, tz) <= CFG.ATTACK_SWITCH then
         local defNear = ArmedValueNear(frame, tx, tz, CFG.ENGAGE_R, nil, g.target.uid)
         local ecx, ecz, ecv = EnemyArmyCluster(frame)
-        local hole = not reserve and defNear <= CFG.SURVIVE_HOLE_FRAC * fightV
-                     and not (ecx and ecv >= 0.5 * fightV and Dist(ecx, ecz, tx, tz) <= CFG.FLANK_CLEAR)
+        local holeV = M.With(frame, g, fightV, tx, tz)
+        local hole = not reserve and defNear <= CFG.SURVIVE_HOLE_FRAC * holeV
+                     and not (ecx and ecv >= 0.5 * holeV and Dist(ecx, ecz, tx, tz) <= CFG.FLANK_CLEAR)
         if not hole then
             if g.holdUntil and frame < g.holdUntil then return end         -- a step back is under way
             local threat = SteerValueNear(frame, cx, cz, CFG.SURVIVE_R, g.target.uid)
@@ -3961,6 +4021,7 @@ function M.Update(frame)
     if #CFG.BOMBER_BEHAVIORS == 0 then UpdateBombers(frame) end
     if P then P.End("ca/bombers", pt, pm) end
 
+    M.PostOps(frame)
     if frame % 1800 == 900 and (totals.launches > 0 or stageAV > 0) then
         Log(frame, "totals: launches=%d kills=%d bp=%d value=%d | lost %d units/%d value | groups=%d stage av=%d reinforcing av=%d",
             totals.launches, totals.kills, totals.killBP, totals.killValue, totals.lostUnits,

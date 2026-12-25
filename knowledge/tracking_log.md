@@ -437,3 +437,22 @@ Keep it light: a measure that does not separate before from after on real runs i
   - game 4: 45 kills / 14 lost (9.1k worth), the replay 35 / 18;
   - K fit 44 (game 1, inflated by a death-blast hp of -16k) -> 5.1 -> 4.5 -> 6.4: still optimistic. Probably mobile AA and fighters that are
     never seen before the strike; not yet attributable.
+
+## 19. Every system fought with only its own units (2026-12-25, CORE_v5; seen by the user in real games)
+- **Problem.** User: Brutes did not go in because they did not know the Banishers were with them; the ground army did not go in while the Shurikens
+  were; most systems do not know about the static defence the forward cons build.
+- **Root cause.**
+  - Only the enemy's side was shared (`enemy_intel`). Each system compared it with the units it commands: click_army with a group's forward core (not
+    the group's own units trailing behind it), area_defence with its walls and borrowed army. Air strikes and our static were published by nobody.
+  - Seven modules (click_army, heavy_push, raid_response, needs, guard_runner, home_defence; unit_query's cache) read the bare global `WG`, which is
+    nil in an included module in `--server single`: there PUSH_AVOID, the push's lab orders and the stance hand-back were silently off.
+- **Why nothing flagged it:** the logs give each system's own numbers ("defence 2905 vs core 2905 -- turns away"), never who else was there;
+  eco_sim and the test stub define a global `WG`, so the nil never showed.
+- **Fix:** `bar_framework/shared_state.lua` (`WG.Shared`) and unit_runtime `SHARED_STATE`; `WG` passed in Init.
+- **Measure:** the `[OPS]` row (operations, goal, `changed:` = decisions that came out differently because of the shared state);
+  `tests/test_shared_state.lua`; `tests/check_module_wg.py`.
+- **Before -> after** (scenario test, CORE_v5's own config; no real game yet):
+  - 10 Brutes with 2 Tigers 2000 behind, 12 Brutes beside a heavy push, 12 Brutes with Shurikens on the target: turn away -> go in, all three.
+    12 Brutes alone against 12: still turn away.
+  - A raid on winds with 6 of our LLTs there: 6 units borrowed from the army -> 3. With Shurikens on the raid: the defenders go in at 11 s -> 3 s.
+  - Modules reading the bare `WG`: 6 -> 0 (unit_query and game_state have a fallback and are exempt).

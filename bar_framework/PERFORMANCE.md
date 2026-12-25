@@ -46,6 +46,7 @@ not a private copy in your module.
 | Threat at a point | `EI.ThreatAt(frame, x, z, ch)` (armed list only); `safe_route`'s grid (`ThreatAt`, O(1)) when `SAFE_ROUTE` is on | O(armed) / O(1) |
 | Enemy unit groups | `EI.Groups(frame, r, maxAge)` (not cached: call it once per tick and pass the result on) | O(n · seeds) |
 | Live threat contacts | `TM.Contacts()` | hash, updated on scans and hits |
+| Our own force near a point, our static covering it, what other systems are attacking, the common goal | `WG.Shared` (`shared_state.lua`): `Near`, `StaticAt`, `OpsAt`, `Goal`, `Backing`, `Pull` | one snapshot walk per 15 frames, then a grid / a short list |
 | Cross-widget state | `WG.MetalBot.*`, `WG_CHANNELS.md` | |
 
 - **The rule from `unit_query.lua` still stands:** no new `Spring.GetTeamUnits` loop for "count / find my units".

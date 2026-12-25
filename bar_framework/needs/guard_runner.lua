@@ -12,6 +12,7 @@ local M = {}
 local needs, order = {}, {}
 local opts = { ECO = false, AIR = false }
 local logF = -1e9
+local WG             -- the widget's WG (Init): a module has none of its own in --server single
 
 -- the needs table guard.Step writes to (needs.lua's Set / Drop / List)
 local N = {}
@@ -29,7 +30,8 @@ function N.Drop(key)
 end
 function N.List() return needs end
 
-function M.Init(cfg)
+function M.Init(cfg, wg)
+    WG = wg
     needs, order = {}, {}
     for k, v in pairs(cfg or {}) do
         if k == "ECO" or k == "AIR" then opts[k] = v else GU.CFG[k] = v end

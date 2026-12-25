@@ -436,6 +436,22 @@ commit in this repo like any other file. The separate `bar-framework` GitHub rep
   A new bot family with its own stances / machines needs per-family data roots there (not done yet: every deployed data folder is FMP's).
 - **New bot family:** a folder under `bots/` (`bots/duel/`, `bots/team/` ...) with `candidates/`; bare bot names are looked up in every family.
 
+## Shared state: the rule for every system (user, 2026-12-25)
+
+User: "have a rule when adding a new system that it updates the state when applicable and reads information from the shared state ... Everything is
+fighting single battles instead of together to accomplish goals to progress the game."
+- **Enemy picture:** `enemy_intel` (EI). **Our picture:** `WG.Shared` (`bar_framework/shared_state.lua`): our forces and static near any point, what every
+  system is attacking / defending (operations), the common goal. **Read-outs:** `WG.MetalBot`.
+- **A new or changed system that moves, builds or targets anything must:**
+  1. **Publish** what it is doing: `SS.Post(frame, "<owner>", { kind, domain, x, z, cx, cz, v, eta, state })` each time it plans, `SS.Drop` when it stops.
+  2. **Read before it decides:** the enemy is compared with our value there (`SS.Backing`: own units behind, friends, our towers, strikes landing), never
+     with only the units that system commands; targets are scored with `SS.Pull` (the goal, the other arm's strikes); towers with `SS.StaticAt`.
+  3. **Take `WG` / `SS` in `Init`.** A bare `WG` in a framework module is nil in `--server single` (`tests/check_module_wg.py` fails on it).
+  4. **Count** decisions it changed (`SS.Changed("<what>")`): the `[OPS]` row each minute lists the goal, the operations and these counts.
+- unit_runtime `SHARED_STATE = true` switches the decisions on (CORE_v5, CORE_v5_NEEDS, CORE_v5_HUMAN); without it the state is only published.
+- Not wired yet: the Supreme bots' army (`spots/army/`, its own table `A`), kidnap, spy_bomb, endgame, the support elements.
+  Notes: `knowledge/bots/shared_state_2026-12-25.md`; tracking_log #19.
+
 ## Bot structure
 
 **Performance rules (user 2026-11-25): read `bar_framework/PERFORMANCE.md` before adding a module or feature.**

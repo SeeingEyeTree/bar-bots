@@ -73,6 +73,7 @@ function M.Mode(t, defenders, C)
         for _, u in ipairs(defenders) do cx, cz = cx + u.x, cz + u.z end
         contact = Dist(cx / #defenders, cz / #defenders, t.x, t.z) <= C.ENGAGE_R
     end
+    if t.strike and #defenders > 0 then contact = true end                    -- (shared state: our air is stunning it -- go in with it, don't hold a line)
     local dive = t.dEco <= C.LEAK_R and t.closing >= C.CLOSING
     local mode
     if t.fortV and not dive and t.dEco > C.FIGHT_R then contact = false end   -- FORTIFIED (threats FORT_R): hold the line out of the static's reach

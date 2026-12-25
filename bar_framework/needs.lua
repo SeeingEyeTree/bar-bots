@@ -63,6 +63,8 @@ M.CFG = {
 
 local S = { needs = {}, order = {}, frame = 0, ledger = { total = 0, byDef = {} }, shares = {}, qSince = {}, qOut = {}, shown = {} }
 local byCat
+local WG             -- the widget's WG (M.UseWG): a module has none of its own in --server single
+function M.UseWG(w) WG = w end
 
 local function Clock(f) return string.format("%d:%02d", math.floor(f / 1800), math.floor(f / 30) % 60) end
 local function NameOf(d) local u = UnitDefs[d]; return u and u.name or tostring(d) end

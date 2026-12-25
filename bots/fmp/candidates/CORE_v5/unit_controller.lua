@@ -148,6 +148,9 @@ UNIT.Install(widget, WG, {
     -- T1GA (user 2026-11-26: "Don't have the fighters fly over before the bombing run you just need to make an educated guess"): the air wing
     -- never sweeps the enemy eco and hunts only enemy air within 2500 of our base / its station
     AIR_WING = { NO_SWEEP = true, HUNT_NEAR_R = 2500 },
+    -- SHARED STATE (user 2026-12-25: "Everything is fighting single battles instead of together to accomplish goals"): raids, push, defence and bombers decide
+    -- with WG.Shared -- who of ours is near, our static defence, the other operations, the common goal (bar_framework/shared_state.lua; [OPS] rows)
+    SHARED_STATE = true,
     FIGHTER_SCREEN = { POSTS = 10, R_OUT = 1400, FRONT_W = 2 },   -- OPPORTUNE (user 2026-11-24, Blitz mirror): bombers drop on eco on their line first, reloaded before their point   -- (wave scouts: eyes on an old commander sighting)
     -- (RETREAT_AWAY = { R = 900, D = 700 }, a retreating unit steps away from the nearest armed enemy, tried 2026-11-19: retreat losses did not fall -- off)   -- 2026-11-19: the same for the hurt-unit pull-back (units in no attack group)
 })

@@ -73,6 +73,7 @@ end
 M.NIL_OPTIONS = { "ECO_BONUS", "VALUE_WEIGHT", "HUNT_NEAR_R" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
 function M.Init(o)
     MM, UQ, EI, ARMY = o.MM, o.UQ, o.EI, o.ARMY
+    M.SS = o.SS                          -- shared_state.lua
     combat, guards, bombersSet = o.combat, o.guards, o.bombers
     stationFn = o.station
     BC.Apply("air_wing", CFG, o.cfg, o.label, M.NIL_OPTIONS)
@@ -151,6 +152,7 @@ local function PickCluster(frame, aaCap)
         if sum > 0 then
             local x, z = sx / sum, sz / sum
             local score = sum / (1 + Dist(hx, hz, x, z) / CFG.DIST_SCALE)
+            if M.SS and M.SS.on then score = score * M.SS.Pull(frame, x, z, "ground") end      -- (the common goal, and where our ground groups go)
             if (not bestScore or score > bestScore) then
                 local aa = EI.ThreatAt(frame, x, z, "air")
                 if aa <= aaCap then best, bestScore = { x = x, z = z, damage = sum, aa = aa }, score end
@@ -212,6 +214,17 @@ local function GoHome(frame, list)
     for _, u in ipairs(list) do Claim(frame, u.uid, CMD_MOVE, hx, hz) end
 end
 
+-- shared state: the strike (bombers) / the hunt (fighters) as an operation
+local function Post(frame, kind, list, v, t)
+    local SS = M.SS
+    if not SS then return end
+    if not t or not list or #list == 0 then SS.Drop("wing"); return end
+    local sx, sz, sp = 0, 0, 1
+    for _, u in ipairs(list) do sx, sz = sx + u.x, sz + u.z; sp = math.max(sp, UQ.max_speed(u.defID or Spring.GetUnitDefID(u.uid)) or 1) end
+    sx, sz = sx / #list, sz / #list
+    SS.Post(frame, "wing", { kind = kind, domain = kind == "strike" and "air" or "cap", x = t.x, z = t.z, cx = sx, cz = sz, v = v, n = #list, eta = Dist(sx, sz, t.x, t.z) / sp })
+end
+
 -- Update (every EVERY frames) --------------------------------------------------------------------------------
 function M.Update(frame)
     if not (MM and UQ and EI and ARMY and MM.Ready()) then return end
@@ -241,6 +254,7 @@ function M.Update(frame)
     end
     if wing.mode == "returning" then
         GoHome(frame, fighters); GoHome(frame, bombers)
+        Post(frame)
         if frame - wing.t0 > 450 then
             Release(fighters); Release(bombers)
             wing.mode = "idle"
@@ -264,6 +278,7 @@ function M.Update(frame)
     if wing.mode == "strike" then
         -- keep the orders fresh (broker re-issues only on a change or its heartbeat)
         local cl = wing.target
+        Post(frame, "strike", bombers, bv, cl)
         for _, u in ipairs(fighters) do Claim(frame, u.uid, CMD_FIGHT, cl.x, cl.z) end
         for _, u in ipairs(bombers) do Claim(frame, u.uid, CMD_ATTACK, cl.x, cl.z) end
         return
@@ -278,6 +293,7 @@ function M.Update(frame)
         return
     end
     if wing.mode == "hunt" and frame - wing.lastPick < CFG.REPICK then
+        Post(frame, "hunt", fighters, fv, wing.target)
         for _, u in ipairs(fighters) do Claim(frame, u.uid, CMD_FIGHT, wing.target.x, wing.target.z) end
         return
     end
@@ -298,6 +314,7 @@ function M.Update(frame)
             Log(frame, "HUNT %d (%s): %d fighters -> (%d,%d) value %d", totals.sorties, tgt.kind, #fighters, tgt.x, tgt.z, tgt.v)
         end
         wing.target, wing.lastPick = tgt, frame
+        Post(frame, "hunt", fighters, fv, tgt)
         for _, u in ipairs(fighters) do Claim(frame, u.uid, CMD_FIGHT, tgt.x, tgt.z) end
         for _, u in ipairs(bombers) do Claim(frame, u.uid, CMD_MOVE, stx, stz) end
     else

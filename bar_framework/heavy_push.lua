@@ -143,12 +143,14 @@ local labsF, frontLab = -1e9, nil
 local lastLog = -1e9
 local CMD_MOVE, CMD_FIGHT = 10, 16
 
+local WG, SS
 local function Dist(ax, az, bx, bz) local dx, dz = ax - bx, az - bz; return math.sqrt(dx * dx + dz * dz) end
 local function Alive(uid) return uid and Spring.GetUnitDefID(uid) ~= nil end
 local function Clock(f) return string.format("%d:%02d", math.floor(f / 1800), math.floor(f / 30) % 60) end
 
 function M.Init(o)
     ARMY, EI, MM, teamID = o.ARMY, o.EI, o.MM, o.teamID
+    WG, SS = o.WG, o.SS              -- (the widget's WG: a module has none of its own in --server single; shared_state.lua)
     RB, RC = o.RB, o.RC
     for k, v in pairs(o.cfg or {}) do
         if k == "CLUSTER" and type(v) == "table" then for k2, v2 in pairs(v) do C.CLUSTER[k2] = v2 end
@@ -317,6 +319,7 @@ local function ClusterScore(cl, cx, cz, kx, kz)
     local K = C.CLUSTER
     local b = 1 + (cl.lab and K.LAB_BIAS or 0) + K.BP_BIAS * math.min(1, cl.bp / math.max(1, K.BP_FULL))
     if kx and (K.CMD_BIAS or 0) > 0 then b = b + K.CMD_BIAS * math.max(0, 1 - Dist(cl.x, cl.z, kx, kz) / (K.CMD_R or 2000)) end
+    if SS and SS.on then b = b * SS.Pull(Spring.GetGameFrame(), cl.x, cl.z, "air") end      -- (shared state: the common goal, where our strikes go)
     return Dist(cx, cz, cl.x, cl.z) / b
 end
 
@@ -1147,7 +1150,22 @@ function M.Update(frame)
     -- what they go at, for click_army's PUSH_AVOID
     do
         local pts = {}
-        for _, sq in pairs(squads) do
+        for id, sq in pairs(squads) do
+            if SS then                                          -- (shared state: what the push is at, for every other system)
+                local cx, cz, n = Centroid(sq)
+                local t = sq.target
+                local push = sq.state == "push" and t ~= nil
+                if cx and n > 0 then
+                    local v, sp = 0, 1e9
+                    for uid in pairs(sq.members) do
+                        local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+                        if d then v, sp = v + (d.metalCost or 0) + (d.energyCost or 0) / 70, math.min(sp, math.max(1, d.speed or 1)) end
+                    end
+                    local tx, tz = push and t.x or cx, push and t.z or cz
+                    SS.Post(frame, "push:" .. id, { kind = "push", domain = "ground", x = tx, z = tz, cx = cx, cz = cz, v = v, n = n,
+                        eta = Dist(cx, cz, tx, tz) / sp, state = push and "go" or "form" })
+                else SS.Drop("push:" .. id) end
+            end
             if sq.state == "push" then
                 local cx, cz = Centroid(sq)
                 if cx then pts[#pts + 1] = { x = cx, z = cz } end

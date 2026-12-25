@@ -1007,6 +1007,7 @@ function widget:Initialize()
                 local okN, Nm = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/needs.lua")
                 if okN and Nm then
                     NEEDS = Nm
+                    NEEDS.UseWG(WG)
                     needsRaw = NEEDS.Doctrine(type(CFG.NEEDS) == "table" and CFG.NEEDS or {})
                     switches = {}
                 else
@@ -1061,7 +1062,7 @@ function widget:Initialize()
             -- anchors next to the stances (CORE_NEEDS has them inside the needs system); the unit side is unit_runtime ANCHORS.  nil = off.
             if CFG.GUARDS and not NEEDS then
                 local okG, Gm = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/needs/guard_runner.lua")
-                if okG and Gm then GUARD_RUN = Gm; GUARD_RUN.Init(type(CFG.GUARDS) == "table" and CFG.GUARDS or nil)
+                if okG and Gm then GUARD_RUN = Gm; GUARD_RUN.Init(type(CFG.GUARDS) == "table" and CFG.GUARDS or nil, WG)
                 else Spring.Echo("[GUARD] guard_runner.lua failed to load: " .. tostring(Gm)) end
             end
             if STRAT:Stance() and CFG.SINK then
@@ -1161,7 +1162,7 @@ function widget:Initialize()
         local okQ2, rQ2 = pcall(VFS.Include, "LuaUI/Widgets/bar_framework/unit_query.lua")
         if okH and rH and okQ2 and rQ2 and BP_PLACER and BP_PLACER.NANO then
             HD = rH
-            HD.Init{ teamID = myTeamID, allyID = Spring.GetMyAllyTeamID and Spring.GetMyAllyTeamID(), NANO = BP_PLACER.NANO, UQ = rQ2,
+            HD.Init{ WG = WG, teamID = myTeamID, allyID = Spring.GetMyAllyTeamID and Spring.GetMyAllyTeamID(), NANO = BP_PLACER.NANO, UQ = rQ2,
                      cfg = type(CFG.HOME_DEFENCE) == "table" and CFG.HOME_DEFENCE or nil }
         else
             Spring.Echo("[HD] ERROR loading home_defence: " .. tostring(rH) .. " " .. tostring(rQ2))

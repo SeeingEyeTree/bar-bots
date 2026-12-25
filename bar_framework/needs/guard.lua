@@ -71,7 +71,7 @@ function M.Step(frame, N, SS, CAT, mb)
     local anchors = mb.anchors or {}
     local live = {}
     for _, t in ipairs(d.list or {}) do
-        local short = (t.need or 0) - (t.built or 0)
+        local short = (t.need or 0) - (t.built or 0) - (t.static or 0)      -- (static: our towers there, shared_state)
         local tx, tz = t.ex or t.x, t.ez or t.z
         if short >= C.MIN_SHORT and tx then
             local near = SS.LabsNear(tx, tz, C.GUARD_R)

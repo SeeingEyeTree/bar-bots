@@ -71,6 +71,7 @@ local last, lastLog = nil, -1e9
 
 function M.Init(o)
     EI, RC, TL, MM, teamID = o.EI, o.RC, o.TL, o.MM, o.teamID
+    M.SS, M.shared = o.SS, nil                   -- shared_state.lua
     ArmyValue = o.ArmyValue or function() return 0 end
     GetCA, UQ, WGr = o.CA or function() return nil end, o.UQ, o.WG
     for k, v in pairs(type(o.cfg) == "table" and o.cfg or {}) do M.CFG[k] = v end
@@ -367,9 +368,27 @@ function M.BombPlan()
     return { bomb = true, target = b.ok and b.target or nil, need = b.need, hold = not b.go, why = A.posture }
 end
 
+-- THE GOAL for every system (shared_state SetGoal; raids, the push and the bombers lean to it): the softest enemy region (commander / labs / eco).
+-- Sticky: the old one stays while its region still stands and is worth KEEP of the best, so the arms do not chase a new place every 10 s.
+function M.ShareGoal(frame, rois)
+    if not M.SS then return end
+    local best, cur
+    local g = M.shared
+    for _, r in ipairs(rois) do                              -- (softest first)
+        if r.kind ~= "reclaim" then
+            best = best or r
+            if g and r.kind == g.kind and (r.x - g.x) ^ 2 + (r.z - g.z) ^ 2 <= 1200 * 1200 and not cur then cur = r end
+        end
+    end
+    local r = (cur and best and cur.soft >= 0.6 * best.soft) and cur or best
+    M.shared = r and { kind = r.kind, x = r.x, z = r.z, value = r.value } or nil
+    M.SS.SetGoal(frame, M.shared)
+end
+
 function M.Step(frame)
     if not EI or frame % M.CFG.PERIOD ~= 0 then return end
     last = M.Decide(frame)
+    M.ShareGoal(frame, last.rois)
     if M.CFG.ACT then M.Act(frame, last) end
     if frame - lastLog < M.CFG.LOG_EVERY then return end
     lastLog = frame

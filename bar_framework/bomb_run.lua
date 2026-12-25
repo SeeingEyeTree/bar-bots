@@ -125,6 +125,7 @@ end
 M.NIL_OPTIONS = { "ECO_BONUS", "VALUE_WEIGHT", "OPPORTUNE", "BANK_MAX_S", "WAVE_SCOUT_NAMES", "BANK_STANCE_FLAG", "BANK_MIN", "STATION_BACK", "SCOUTED_R", "ENERGY_BIAS" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
 function M.Init(o)
     MM, UQ, EI, ARMY = o.MM, o.UQ, o.EI, o.ARMY
+    M.SS = o.SS                          -- shared_state.lua
     bombersSet, combat, guards = o.bombers, o.combat, o.guards or {}
     scoutsSet = o.scouts or {}
     BC.Apply("bomb_run", CFG, o.cfg, o.label, M.NIL_OPTIONS)
@@ -277,6 +278,33 @@ function M.Points(frame, want, aaCap)
     if S then S.ptsCache = { f = frame, want = want, cap = aaCap, out = out } end
     return out
 end
+-- shared state: the wave as operations, one per point (value = its bombers), so the ground knows where and when they land
+function M.PostOps(frame, bombers)
+    local SS = M.SS
+    if not (SS and S) then return end
+    local per, n = {}, 0
+    if S.mode == "strike" then
+        for _, b in ipairs(bombers) do
+            local p = S.assign[b.uid]
+            if p then
+                local e = per[p]
+                if not e then e = { v = 0, sx = 0, sz = 0, n = 0, sp = 1 }; per[p] = e end
+                e.v, e.sx, e.sz, e.n = e.v + (b.v or 0), e.sx + b.x, e.sz + b.z, e.n + 1
+                e.sp = math.max(e.sp, UQ.max_speed(b.defID or Spring.GetUnitDefID(b.uid)) or 1)
+            end
+        end
+        for i, p in ipairs(S.points or {}) do
+            local e = per[p]
+            if e then
+                local cx, cz = e.sx / e.n, e.sz / e.n
+                n = i
+                SS.Post(frame, "bomb:" .. i, { kind = "bomb", domain = "air", x = p.x, z = p.z, cx = cx, cz = cz, v = e.v, n = e.n, eta = Dist(cx, cz, p.x, p.z) / e.sp })
+            else SS.Drop("bomb:" .. i) end
+        end
+    end
+    for i = n + 1, S.nOps or 0 do SS.Drop("bomb:" .. i) end
+    S.nOps = n
+end
 function M.PointsNow(frame, want, aaCap)
     local hx, hz = MM.Home()
     local pts = {}
@@ -322,9 +350,10 @@ function M.PointsNow(frame, want, aaCap)
         if sum >= CFG.MIN_POINT then
             local x, z = sx / sum, sz / sum
             local aa = EI.ThreatAt(frame, x, z, "air")
+            local pull = (M.SS and M.SS.on) and M.SS.Pull(frame, x, z, "ground") or 1      -- (the common goal, and where our ground groups go)
             if aa <= aaCap then
                 cands[#cands + 1] = { x = x, z = z, damage = sum, aa = aa,
-                                      score = sum / (1 + Dist(hx, hz, x, z) / CFG.DIST_SCALE) / (1 + CFG.AA_PENALTY * aa / math.max(aaCap, 1)) }
+                                      score = pull * sum / (1 + Dist(hx, hz, x, z) / CFG.DIST_SCALE) / (1 + CFG.AA_PENALTY * aa / math.max(aaCap, 1)) }
             end
         end
     end
@@ -541,7 +570,7 @@ function M.Update(frame, plan)
             elseif #pts == 0 then why = "no targets"
             else S.noPts = nil end
         end
-        if why then EndWave(frame, why, fighters, bombers); GoHome(frame, fighters); GoHome(frame, bombers); return end
+        if why then EndWave(frame, why, fighters, bombers); M.PostOps(frame, bombers); GoHome(frame, fighters); GoHome(frame, bombers); return end
         local who = Assign(bombers, pts)
         S.assign = {}
         local oppCands                         -- (built on first use: only a bomber that is ready to drop needs it)
@@ -607,6 +636,7 @@ function M.Update(frame, plan)
             Log(frame, "wave %d: %d bombers drop on the way first (%d of them on ground units; eco / army on their line, reloaded before their point)", S.waves, nOpp, nOppG)
         end
         S.points = pts
+        M.PostOps(frame, bombers)
         local lead = pts[1]
         for _, f in ipairs(fighters) do Claim(frame, f.uid, CMD_FIGHT, lead.x, lead.z) end
         if wave.scouts then                                   -- the wave's scouts keep the points in sight
@@ -771,6 +801,8 @@ function M.Update(frame, plan)
             local p = pts[who[b.uid]]
             if p then S.assign[b.uid] = p; Claim(frame, b.uid, CMD_ATTACK, p.x, p.z, p.uid) end
         end
+        S.points = pts
+        M.PostOps(frame, bombers)
     end
 end
 

@@ -30,10 +30,14 @@ M.SCHEMA = {
         armyCount = "number", armyValue = "number", armyGround = "number", armyAir = "number", squadHave = "number", squadWant = "number", squadMade = "number", garrisonHave = "number", garrisonWant = "number", garrisonMade = "number", avOwnRate = "number", avEnemyRate = "number", avProjRatio = "number",
         trade = "table", airKills = "number", airLost = "number", hunt = "boolean", airAlarm = "table", airRaid = "table", raidAir = "table", supportHold = "table", blobs = "table",
         anchors = "table",
+        push = "table", goal = "table", bomb = "table", cover = "table", defence = "table", enemyBP = "table", scoutWing = "table", fighters = "table",   -- (2026-12-25: published for weeks,
+        contacts = "table", raidHardF = "number", airPrep = "boolean", armyEffValue = "number", bombScoutRoom = "number", picketHave = "number", picketWant = "number",   -- never listed here)
         pushTrade = "table",   -- death_ledger.Trade("PUSH", 180): { killed, lost } over the last 3 min (needs/portfolio.lua: heavy's results)     -- defence/anchor.lua (ANCHORS): { [guard key] = anchors alive } (needs/guard.lua's `have`)
         rez = "table",         -- rez_broker.Demand(): { want, reclaim, repair, bots, frame } rez bots the work wants (lab_rules' rez floor)
         support = "table",     -- army_groups.lua: { [element] = { want, have, made } } support units the labs still owe (lab_rules "group-support")
     } },
+    -- shared_state.lua (2026-12-25): OUR side -- Near / StaticAt / Static, Post / Drop / Ops / OpsAt, SetGoal / Goal, Backing / Pull / Changed; `on` = decisions use it
+    Shared      = { kind = "table", open = true },
     Strategy    = { kind = "table", open = true },                  -- strategy.lua object: Name / Plan / Assign / Pick / Note
     Needs       = { kind = "table", open = true },                  -- needs.lua (2026-11-26): Set / Drop / List / Mix / Last / LabCost
     Spine       = { kind = "table", open = true },                  -- spine / slot_spine API
@@ -128,6 +132,7 @@ M.EMPTY = EMPTY
 -- The unit controller's read-out.  Always a table, so `mb.intel` needs no `WG and WG.MetalBot and` chain.
 function M.MetalBot(WG) return (WG and WG.MetalBot) or EMPTY end
 function M.Strategy(WG) return WG and WG.Strategy or nil end
+function M.Shared(WG) return WG and WG.Shared or nil end
 function M.Spine(WG) return WG and WG.Spine or nil end
 function M.BombPlan(WG) return WG and WG.BombPlan or nil end
 function M.LabBroker(WG) return WG and WG.LabBroker or nil end

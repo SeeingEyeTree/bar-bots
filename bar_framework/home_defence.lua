@@ -36,7 +36,7 @@ local S = { team = nil, ally = nil, NANO = nil, hp = {}, conJob = {}, started = 
 M.state = S
 
 function M.Init(o)
-    S.team, S.ally, S.NANO = o.teamID, o.allyID, o.NANO
+    S.team, S.ally, S.NANO, S.WG = o.teamID, o.allyID, o.NANO, o.WG
     M.UQ = o.UQ
     for k, v in pairs(o.cfg or {}) do M[k] = v end
     S.hp, S.conJob, S.started, S.repairs, S.lastLog = {}, {}, 0, 0, -1e9
@@ -201,7 +201,7 @@ function M.Update(frame)
 
     -- 3. DECOMMISSION (2026-11-08): our own units the unit controller's area_defence no longer wants (surplus wall Pounders) walk next to a nano
     -- and are listed in WG.DefenceReclaim; up to DECOM_NANOS nanos in reach reclaim each one (the metal comes back).  Empty for every other bot.
-    local list = WG and WG.DefenceReclaim
+    local list = S.WG and S.WG.DefenceReclaim
     if M.DECOMMISSION and list and next(list) and #nanos > 0 then
         for uid, r in pairs(list) do
             if not Spring.GetUnitDefID(uid) or frame - (r.frame or -1e9) > 300 then list[uid] = nil
