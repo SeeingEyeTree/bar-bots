@@ -5,13 +5,15 @@
 --           most one of AHEAD in front of the gun (further only when it reaches FAR_K times as much, and our army there is twice theirs); a spot no known gun of theirs reaches, where our guns and units (war_state.lua) match what of theirs is near.  It is kept while it is still good.
 --   ASK     a finished LAB and at least WORTH in range: MIN Negotiators, one more per PER of worth, MAX at most, asked of the labs (WG.LabOrders "siege").
 --   FIRE    they stand SIDE apart at the spot and shoot what is in range: nanos and labs first, no more of them on a building than it needs; a building that does not die in BAN_S is left for a while.
+--           In-flight missiles count (user 2026-12-24: "make sure the negotiators don't over kill"): a launcher that has just fired leaves its missile on the building for FLY_S, everyone (itself too)
+--           looks for a building not yet covered, and a launcher with none holds its fire.
 --           A building out of sight is shot at by its place (the ground): it does not move.
 --   BACK    stronger enemies near the spot: they go toward home until it is ours again.  Nobody waits for the others: each one walks up when it is made.
 -- Posts "siege" on the shared state.  Off unless the bot sets SIEGE (unit_runtime option).  [SIEGE] rows.
 local WAR = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua")
 local M = {}
 M.CFG = { UNIT = "corvroc", LAB = "coravp", RANGE = 1310, USE = 0.95, AHEAD = { 160, 450, 800 }, FAR_K = 1.3, ARMY_MIN = 4000, ARMY_BACK = 350, BEHIND = 90, LOOK = 90, AWAY = 1800, K_BP = 3, WORTH = 600, MIN = 3, PER = 900, MAX = 6, SIDE = 80, OK = 1.0, NEAR = 1100,
-          BAN_S = 60, KEEP = 0.6, PRIO = 3 }
+          BAN_S = 60, FLY_S = 12, KEEP = 0.6, PRIO = 3 }
 local C, D
 local units, n = {}, 0                      -- [uid] = { t = target uid, tf = since }
 local G = { ban = {} }
@@ -147,6 +149,11 @@ local function Fire(frame)
     local wd = ud and ud.weapons and ud.weapons[1] and WeaponDefs[ud.weapons[1].weaponDef]
     local dmg = wd and wd.damages and (wd.damages[0] or wd.damages[1]) or 500
     local on = {}
+    G.fly = G.fly or {}
+    for k, l in pairs(G.fly) do
+        for i = #l, 1, -1 do if frame >= l[i] then table.remove(l, i) end end
+        if #l == 0 or not D.EI.Records()[k] then G.fly[k] = nil else on[k] = #l end
+    end
     local ids = {}
     for uid in pairs(units) do ids[#ids + 1] = uid end
     table.sort(ids)
@@ -154,6 +161,15 @@ local function Fire(frame)
         local m = units[uid]
         local x, _, z = Spring.GetUnitPosition(uid)
         local t
+        -- (fired since the last look: the reload clock jumped)
+        local rl = Spring.GetUnitWeaponState(uid, 1, "reloadState") or 0
+        if m.rl and rl > m.rl + 30 and m.t then
+            local l = G.fly[m.t] or {}
+            G.fly[m.t] = l; l[#l + 1] = frame + C.FLY_S * 30
+            on[m.t] = (on[m.t] or 0) + 1
+            G.shots = (G.shots or 0) + 1
+        end
+        m.rl = rl
         if x then
             local bs
             for _, b in ipairs(G.list or {}) do
@@ -168,6 +184,8 @@ local function Fire(frame)
                 end
             end
         end
+        local fs = t and 2 or 0
+        if m.fs ~= fs then m.fs = fs; Spring.GiveOrderToUnit(uid, CMD.FIRE_STATE or 45, { fs }, {}) if fs == 0 then G.held = (G.held or 0) + 1 end end
         if t then
             on[t.uid] = (on[t.uid] or 0) + 1
             local see = Spring.GetUnitPosition(t.uid) ~= nil and Spring.IsUnitInLos and Spring.GetUnitDefID(t.uid) ~= nil
@@ -223,7 +241,7 @@ function M.Step(frame)
     end
     if i > 0 then W.Post("siege", { owner = "siege", domain = "ground", phase = G.back and "back" or "hold", x = sx / i, z = sz / i, tx = gx, tz = gz, value = v, speed = 40, units = set }, frame) end
     if frame % 30 == 0 then Fire(frame) end
-    if frame % 1800 == 0 then Log(frame, "%d Negotiators, %d buildings worth %.0f in range", n, S and select(2, Worth(G.list or {}, S.x, S.z)) or 0, S and S.v or 0) end
+    if frame % 1800 == 0 then Log(frame, "%d Negotiators, %d shots, %d times none left to shoot at, %d buildings worth %.0f in range", n, G.shots or 0, G.held or 0, S and select(2, Worth(G.list or {}, S.x, S.z)) or 0, S and S.v or 0) end
 end
 
 return M

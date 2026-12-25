@@ -1410,6 +1410,22 @@ function TS.StackSample(frame)
         end
     end
 end
+-- ECO_CUT.T1_ECO: is the T1 economy built (at most `frac` of the bands' cells still free; again not under twice that)
+function TS.T1Full(frame, frac)
+    if frame - (TS.t1fF or -1e9) < 60 then return TS.t1Full or false end
+    TS.t1fF = frame
+    local free, live = 0, 0
+    for _, s in ipairs(crew and crew.L and crew.L.slots or {}) do
+        if s.state == "free" then free = free + 1; live = live + 1
+        elseif s.state == "mex" or s.state == "wind" or s.state == "ordered" or s.state == "building" then live = live + 1 end
+    end
+    local full = frame > 5 * 1800 and live > 0 and free / live < frac * (TS.t1Full and 2 or 1)
+    if full ~= (TS.t1Full or false) then
+        TS.t1Full = full
+        Spring.Echo(string.format("[ECOCUT] %d:%02d T1 eco %s: %d of %d cells free", math.floor(frame / 1800), math.floor(frame / 30) % 60, full and "FULL, more to the army from here" or "not full any more", free, live))
+    end
+    return full
+end
 -- STACK_OPENING's end: at its frame, or when no opening square is left, every builder goes to the block's jobs and the cells / nano rows are
 -- registered as the block's (an ordinary T1 "slots" block each, retrofitted later; a nano row with an opening nano is the block's built row)
 function TS.StackOpeningEnd(frame)
@@ -2328,6 +2344,13 @@ function widget:Initialize()
                                       if type(sh) ~= "number" then return sh end
                                       -- (match_first.lua GREED: the map is ours and units do not pay now)
                                       local mbG = WG and WG.MetalBot
+                                      -- T1_ECO { SHARE, FULL, MIN, MAX } (user 2026-12-24: "have the cap keep army spending at 25% till full t1 ... T1 eco pays off, t2 takes 3x longer ... build t1 eco as fast as
+                                      -- allowed but put more in army when in t2"): SHARE at most while over FULL of the bands' cells are free (a share over EC.SHARE = an attack still gets
+                                      -- its MAX_S seconds); then MIN to MAX and none of the cuts below
+                                      local T1 = EC.T1_ECO
+                                      local full = T1 and TS.T1Full(f, T1.FULL or 0.25)
+                                      if mbG then mbG.t1Full = full end
+                                      if full then return math.max(T1.MIN or 0.5, math.min(sh, T1.MAX or 0.6)) end
                                       if mbG and mbG.greedNow then mbG.ecoBeat, mbG.greedBeat = true, true; return math.min(sh, mbG.greedNow) end
                                       if mbG and mbG.greedBeat then mbG.ecoBeat, mbG.greedBeat = nil, nil end
                                       local bank, store = Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")
@@ -2389,7 +2412,7 @@ function widget:Initialize()
                                               Spring.Echo(string.format("[ECOCUT] %s a full cut is allowed again (%.0f%% wanted)", Clock(f), 100 * sh))
                                           end
                                       end
-                                      return math.min(sh, cap)
+                                      return math.min(sh, T1 and (T1.SHARE or 0.25) or cap)
                                   end
                               end
                               if not CFG.MANUAL_STANCES then return base end

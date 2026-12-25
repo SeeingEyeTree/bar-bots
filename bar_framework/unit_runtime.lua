@@ -25,7 +25,7 @@
 
 local M = {}
 
-M.OPTIONS = { WAR = true, SIEGE = true, FORWARD_GUARD = true, MAP_CONTROL = true, NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE = true, SCOUT_WAVE = true, ENEMY_MODEL = true, CONTEST = true, RETREAT_LOG = true, RAID_PHASE = true, SCOUT_CAP = true, SHADOW = true, EARLY_PAIR = true, EDGE_GUARD = true, HOLDERS = true, BOMB_PAIR = true, WASP_STRIKE = true, ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, RAID_SCOUTS = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
+M.OPTIONS = { WAR = true, SIEGE = true, FORWARD_GUARD = true, MAP_CONTROL = true, FINISH = true, NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE = true, SCOUT_WAVE = true, ENEMY_MODEL = true, CONTEST = true, RETREAT_LOG = true, RAID_PHASE = true, SCOUT_CAP = true, SHADOW = true, EARLY_PAIR = true, EDGE_GUARD = true, HOLDERS = true, BOMB_PAIR = true, WASP_STRIKE = true, ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, RAID_SCOUTS = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
 -- WAR (user 2026-12-25; nil = off, true or a table of bar_framework/war_state.lua's M.CFG keys): the shared state.  Every unit and gun of ours by place
 -- whoever owns it, what each fighting system is doing, one shared objective.  click_army, heavy_push, area_defence, bomb_run, defence_interrupts and the
 -- stun kills post to it and decide with it: allies beside a group count, a target only winnable together is attacked together, the ground goes in with
@@ -2395,6 +2395,8 @@ function widget:Initialize()
     if NET.skr then NET.skr.Init{ ARMY = ARMY, MM = MM, EI = EI, cfg = K.SKIRMISH, CONTEST = { Main = function() return NET.contest and NET.contest.Main and NET.contest.Main() or NET.ep and NET.ep.Main and K.EARLY_PAIR.FRONT and NET.ep.Main() or nil end } } end
     -- SIEGE (2026-12-24): Negotiators beside our forward guns, on the buildings in their range (bar_framework/siege.lua)
     NET.mc = K.MAP_CONTROL and MM and EI and UQ and Load("map_control") or nil                       -- MAP_CONTROL: is there time to be greedy, do units pay (mb.mapControl)
+    NET.fin = K.FINISH and EI and Load("finish") or nil                                             -- FINISH: their army is nearly gone, every group at its own place in their base (mb.finish)
+    if NET.fin then NET.fin.Init{ EI = EI, WG = WG, cfg = K.FINISH } end
     if NET.mc then NET.mc.Init{ teamID = myTeamID, MM = MM, EI = EI, UQ = UQ, WG = WG, cfg = K.MAP_CONTROL } end
     NET.fwg = K.FORWARD_GUARD and ARMY and Load("forward_guard") or nil                       -- FORWARD_GUARD: the forward crew's two Pounders
     if NET.fwg then NET.fwg.Init{ ARMY = ARMY, WG = WG, cfg = K.FORWARD_GUARD } end
@@ -3430,6 +3432,7 @@ function widget:GameFrame(frame)
     if NET.siege then S("siege", NET.siege.Step, frame) end
     if NET.fwg then S("fwd guard", NET.fwg.Step, frame) end
     if NET.mc then S("map_control", NET.mc.Step, frame) end
+    if NET.fin then S("finish", NET.fin.Step, frame) end
     if NET.eg then S("edge_guard", NET.eg.Step, frame) end          -- EDGE_GUARD (2 Hz, paces itself)
     if NET.shd then S("shadow_net", NET.shd.Step, frame) end          -- SHADOW (3 Hz, paces itself)
     if NET.LOG_SCT and frame % 450 == 0 then S("sct", NET.SctSnap, frame) end   -- SCT log channel

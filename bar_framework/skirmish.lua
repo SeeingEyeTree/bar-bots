@@ -174,6 +174,8 @@ local function Plan(frame, ids)
         local ax, az = 0, 0
         for _, uid in ipairs(ids) do ax, az = ax + free[uid].x, az + free[uid].z end
         ax, az = ax / #ids, az / #ids
+        local fin = WG and WG.MetalBot and WG.MetalBot.finish
+        if fin and frame - fin.f <= 90 then return fin.For("ban:" .. key, ax, az) end     -- (finish.lua: each group its own place)
         G.pressBy = G.pressBy or {}
         local T, best, bd, old = G.pressBy[key], nil, nil, nil
         for _, rec in ipairs(EI.EcoRecords and EI.EcoRecords() or {}) do
@@ -267,7 +269,8 @@ local function Plan(frame, ids)
         local parts = P and C.GROUPS and m.why == "building" and Split(m.ids)
         local taken = {}
         for i, g in ipairs(parts or {}) do
-            local T = i == 1 and comAt or Press(g.ids, g.key, taken, C.GROUPS.APART or 1200) or { x = m.x, z = m.z }
+            local fin = WG and WG.MetalBot and WG.MetalBot.finish
+            local T = not fin and i == 1 and comAt or Press(g.ids, g.key, taken, C.GROUPS.APART or 1200) or { x = m.x, z = m.z }
             taken[#taken + 1] = T
             g.x, g.z, g.why, g.short = T.x, T.z, "building", (P.STAND or 0.85) * units[g.ids[1]].r
             squads[#squads + 1] = g

@@ -8,7 +8,7 @@
 --   greed = CONTROL for HOLD_S, no PROGRESS, and our army is not under EVEN x theirs known.  match_first.lua GREED spends it (units pause, cons and economy).
 -- [MC] rows.  Off unless the bot sets MAP_CONTROL (unit_runtime option).
 local M = {}
-M.CFG = { ON_OUR = 500, SOON_S = 30, FWD = 0.45, FWD_MIN = 600, VIEW = 0.15, WINDOW_S = 60, KILL_K = 1.3, KILL_MIN = 1200, HOLD_S = 8, EVEN = 0.9, AGE_S = 45, FROM = 270 }
+M.CFG = { ON_OUR = 500, SOON_S = 30, FWD = 0.45, FWD_MIN = 350, VIEW = 0.15, WINDOW_S = 60, KILL_K = 1.3, KILL_MIN = 1200, HOLD_S = 8, EVEN = 0.8, AGE_S = 45, FROM = 270 }
 local C, D
 local ev, S = {}, {}
 local function Log(f, fmt, ...) Spring.Echo(string.format("[MC] %d:%02d ", math.floor(f / 1800), math.floor(f / 30) % 60) .. string.format(fmt, ...)) end
@@ -69,7 +69,7 @@ function M.Step(frame)
     elseif soon > math.max(C.ON_OUR, home) then why = "they can be here soon"
     elseif fwd < C.FWD_MIN then why = "none of ours past the middle"
     elseif view < C.VIEW and seen <= 0 then why = "nothing seen of them"
-    elseif def and frame - (def.frame or -1e9) <= 150 and (def.incomingShort or not def.covered) then why = "a threat is not covered" end
+    elseif def and frame - (def.frame or -1e9) <= 150 and def.incomingShort then why = "a threat is not covered" end
     local control = why == nil
     if not control then S.since = nil elseif not S.since then S.since = frame end
     local progress = killed >= C.KILL_MIN and killed >= C.KILL_K * lost

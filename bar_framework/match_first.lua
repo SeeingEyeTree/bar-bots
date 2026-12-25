@@ -114,7 +114,7 @@ local function MixTick(C, frame, D, LO)
         if owed > 0 then LO.Request("mix" .. i, { picks = { ud.name }, n = math.min(owed, 2), tier = "urgent", held_ok = true, over_cons = true, budget = false, require = false })
         else LO.Drop("mix" .. i) end
     end
-    local want = (S.t2 and (X.SHARE_THEN or 0.3) or X.SHARE or 0.4) * S.made
+    local want = (mbx.t1Full and X.SHARE_FULL or S.t2 and (X.SHARE_THEN or 0.3) or X.SHARE or 0.4) * S.made
     -- (the T2 lab is due: the nanos build it, not more army -- while the metal is spent.  Game pnd1: due 7:54, Blitz in the base at 8:39, stood 9:59 with 9.5k banked)
     if S.spent >= C.SPENT and not S.t2 then
         local bank, inc = Spring.GetTeamResources(D.teamID, "metal") or 0, math.max(1, D.income or 0)
@@ -235,7 +235,9 @@ function M.Tick(CFG, frame, D)
     if S.greedTill then t2Army = nil; if S.t2On then Release(NANO); S.t2On = false end end
     if type(t2Army) == "table" then
         local e, cap = Spring.GetTeamResources(D.teamID, "energy")
-        local owed = (t2Army.SHARE or 0.35) * (S.made or 0) - (S.spent - (S.spent0 or 0))
+        -- SHARE_FULL (nil = off; user 2026-12-24): the T1 economy is built (mb.t1Full): this share, counted from that moment on
+        if mb.t1Full and t2Army.SHARE_FULL and not S.fullF then S.fullF, S.made, S.spent0 = frame, 0, S.spent; Log(frame, "T1 eco full: the army's part is %.0f%% from here", 100 * t2Army.SHARE_FULL) end
+        local owed = (S.fullF and t2Army.SHARE_FULL or t2Army.SHARE or 0.35) * (S.made or 0) - (S.spent - (S.spent0 or 0))
         local dry = (e or 0) < (t2Army.E_MIN or 0.15) * (cap or 0) and (Spring.GetTeamResources(D.teamID, "metal") or 0) > (t2Army.BANK_S or 5) * (D.income or 0)
         if dry then S.dryAt = frame end
         t2Army = owed > (S.t2On and -500 or 500) and not (S.dryAt and frame - S.dryAt < 300)       -- (10 s without it after the last dry second)

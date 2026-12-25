@@ -272,6 +272,15 @@ function M.New(X, cfg)
         local best, bs
         local movers = Movers(frame)
         local mb = WG and WG.MetalBot
+        local fin = mb and mb.finish
+        if fin and frame - fin.f <= 90 then                             -- (finish.lua: the place it gives; its own sums below only when that one is too strong)
+            local q = fin.For("gators", body.x, body.z)
+            local def = q and Known(frame, q.x, q.z, D.DEF_R)
+            if q and dfld.Cost(q.x, q.z) and def * k <= ours + Ally(frame, q.x, q.z) then
+                P.leadNote = "FINISH"
+                return { x = q.x, z = q.z, n = q.n, v = q.v, v0 = q.v, key = q.com and -1 or q.key, com = q.com, def = def }
+            end
+        end
         local all = 0
         for _, m in ipairs(movers) do all = all + m.need * (C.MICRO.NEED_VALUE or 20) end
         local est = math.max(all, mb and mb.enemyModel and mb.enemyModel.armyEst or 0)
@@ -371,6 +380,16 @@ function M.New(X, cfg)
         end
         for _, u in ipairs(c.list) do X.Move(frame, u.uid, u.x, u.z); X.SetTarget(u.uid, nil) end
         return "free wait"
+    end
+    -- FINISH (finish.lua): their army is nearly gone, so a group behind or beside the body goes at a place of its own in their base, straight from where it is
+    local function Own(frame, c, i, ours)
+        local fin = WG and WG.MetalBot and WG.MetalBot.finish
+        if not (fin and G.DIVE and dfld and frame - fin.f <= 90 and #c.list >= 3) then return end
+        local at = fin.For("gators:" .. i, c.x, c.z)
+        if not at or Known(frame, at.x, at.z, G.DIVE.DEF_R) * G.DIVE.K > ours then return end
+        if Dist(c.x, c.z, at.x, at.z) <= G.DIVE.REACH and DiveHit(frame, c, at) then return "raid" end
+        for _, u in ipairs(c.list) do X.Move(frame, u.uid, at.x, at.z); X.SetTarget(u.uid, nil) end
+        return "go"
     end
     -- [PULL] rows: unit-seconds driven toward home by what the group was doing, with nothing of theirs known within 2000 (quiet) and with something (hot)
     local pull, prev, pullF = {}, {}, nil
@@ -678,7 +697,7 @@ function M.New(X, cfg)
                 end
             end
             if not mode and not isBody then
-                mode = Free(frame, c, body, ours, zones, blasts, hx, hz)
+                mode = Own(frame, c, _, ours) or Free(frame, c, body, ours, zones, blasts, hx, hz)
                 if not mode then
                     mode = "join"
                     for _, u in ipairs(c.list) do X.Move(frame, u.uid, body.x, body.z); X.SetTarget(u.uid, nil) end

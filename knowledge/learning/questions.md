@@ -1815,3 +1815,40 @@ User: "The concave logic you are using to get flaking damge works really well in
 - **Change:** `AHEAD.INC_MAX = 1000`: above it the army share is the normal one (at most 45% for longer than a minute).
 - **Also seen:** the Banishers stand in 3-4 groups of 6 at buildings of the middle (6100-7700), "together" 40-60%: with 60k more army they should be one line forward.  Look at it once the share is fixed.
 - **Negotiators (#251):** six killed 41.0k metal without a loss from 12:11 on (air labs 19.5k, vehicle labs 9.7k, nanos 5.3k).  Confirmed.
+
+### #256 A won game is not finished because every group works on the nearest building (2026-12-24, game lu4b v Blitz) -- `built, to be tested`
+
+- Ground army 53k v 4k at 16:00 and 106k v 2k at 19:00, won only on points at 20:00.  Their income went on growing (1131 at 16:00, 1355 at 18:00): the metal was there, the units were not, so each minute left to them was a new army.
+- **What the groups did:** Banisher groups go for the building nearest to them (the rim), the Gator / Brute body changed its place every 10-20 s by "worth / way squared", which also means near, and the groups behind it
+  walked to the body first.  45k of 133k stood in our own quarter at 20:00.  Their base (labs' nanos, ~90 mexes, commander with 0-1 guards) had nothing in front of it.
+- **Principle:** near targets are right while a way back matters.  Once nothing can punish a unit, what counts is how much build power and income falls per minute, so the groups should be spread over the whole base at once.
+- **Change:** `finish.lua` (option `FINISH`, `[FIN]` rows): on at 4 x their estimated army and 15k of ground army; every group gets a place of its own by worth over the way, labs / nanos / commander first, straight from where it stands.
+- **Expected:** v Blitz the game ends on their commander or with their income under 200 within 3 minutes of the first `[FIN]` row.  If groups die one by one at the base's guns K is too low.
+
+### #257 T1 eco first, then army: 25% until the bands are full (user 2026-12-24) -- `built, to be tested`
+
+- User: "Have the cap keep army spending at 25% till full t1.  T1 eco will almost always pay off ... t2 takes 3x longer ... build t1 eco as fast as allowed but put more in army when in t2."
+- **Before:** the share was a matter of the clock and of threats; lu4b spent 25% of its metal on army at 6-8, 46% at 10-12, 41% at 12-14, while the T1 bands filled only at 13:06.
+- **Change:** `ECO_CUT.T1_ECO`: 25% at most while over a quarter of the band cells are free (an attack that calls for more still gets its one minute), then 50-60% and none of the eco cuts; the opening's mix and the T2 labs'
+  army follow the same two numbers.
+- **eco_sim (no enemy):** income at 10:00 502 v 470, at 12:00 916 v 882, at 14:00 1368 v 1462 (4 seeds each, ranges overlap): no difference, since without an enemy the share is low anyway.
+- **Expected in games:** army 20-30% of the metal at 8-12 (was 25-46%), bands full before 12:00.  Risk: the army at 10:00 against bots that spend 35-50% there; under 0.6 x theirs is too little.
+- **First game (lu7m v MASS, 2026-12-24): lost on points at 20:00** (82.8k v 92.2k army, income 1217 v 1786).  The cap did not hold: army 40% of the metal at 8-10, 42% at 10-12, 46% at 12-14.  Orders outside the share
+  (the opening's mix and matching are `budget = false`; the T2 labs' own build power) are not touched by it.  The bands were full only at 15:05, 7.1k of eco was lost between 8:00 and 10:00.  So this game says nothing yet
+  about whether 25% is right; first the cap has to bind.
+
+### #258 Build power in use falls to ~50% from 9:00 on: more nanos than the income can feed (user 2026-12-24) -- `studied, no change made yet`
+
+- User: "At 11:15 we are at ~50% build power in use and have 30k in nanos ... where are the idle nanos and why are they being built."  Two replays read with a probe (each builder's `GetUnitCurrentBuildPower` every 10 s): lu5m v MASS,
+  lu4b v Blitz.
+- **Use:** nanos 70-85% until 8:00; at 11:00-13:00 42-48% v MASS and 63-75% v Blitz.  In whole nanos unused at 12:00: 60 of 108 and 24 of 101; at 13:00 80 of 138 and 38 of 131 (230 metal + 3200 energy each).
+- **Not stranded:** they are unused everywhere at about the same rate (11:00 v MASS: 35-72% in almost every 600 x 600 cell), and only 5-18% (MASS) and 14-25% (Blitz) of them had no target at 11:00-14:00.  They share a metal bank of 0-70.  Carrying them does not
+  help then: a nano added to a job only takes metal from another job.  Carrying helps for the 5-25% with nothing to do, and when T2 needs them where T1 is finished.
+- **Two different shortages.**  v MASS 8:00-10:30: 5,000 metal banked with 7-18% energy.  Energy held everything up, the bank looked like "metal to spend", and more nanos were ordered (they cost 3200 energy each).  From 11:00: metal empty, energy
+  81-97% full.
+- **Who orders them (10:00-14:00, 93 v MASS / 116 v Blitz):** the T2 areas (20 of their own each, no look at the bank) 49 / 55, the lab spine 43 / 39, the bands' budget (it does look) 1 / 22.  About 6 in 10 were begun with the metal bank empty.
+- **What they gave:** a new nano ran at 34-35% (MASS) and 50-52% (Blitz) in its first two minutes.  In 91-100% of the cases two nanos or more within 1500 were under 50%.
+- **Reclaim** by our builders was 4-55 m/s of 430-930: not the main reason.
+- **Metal per second one nano spends (200 BP, no stall):** wind 5.1, T1 mex 5.4, Shiva 6.3, Banisher 6.7, moho 8.5, nano 8.7, Incisor 10.4, Brute 12.1, fusion 12.2, labs 18-24.  T2 army needs twice the build power of Brutes; the T1 bands need the most.
+- **Principle:** build power is worth its price only while a resource is left over that it can spend.  With both banks looked at (the scarcer one decides) the question "carry or build" comes third: first is anything short of build power, then is
+  one in reach, then is one to carry.
