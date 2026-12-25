@@ -1785,3 +1785,33 @@ User: "The concave logic you are using to get flaking damge works really well in
   Wasps, the forward crew, the Negotiators, the Tigers (click_army).  Ask it: Gators (who is beside us; where the Shurikens go in), Shurikens and the bomber wave (where the ground goes in), Banishers and Brutes
   (guns and others beside them), the crew and the Negotiators (is this ground ours).  The rule is in CLAUDE.md and `tests/check_war_state.py` fails on a new module that breaks it.
 - **Expected:** `together` in the [WAR] rows above 30% in the fights of the first 13 minutes; no fewer attacks.
+
+### #253 Two Pounders ahead of the forward cons (user 2026-12-24) -- `built, being tested`
+
+- **User:** "it would be good to make two pounders then the 3 cons.  The two pounders can protect the cons as they go forward and help get started.  Have the pounders walk forward before the cons since they
+  are slower the cons can catch up while the pounders make space."
+- **Numbers:** a Pounder walks 40, a construction vehicle 51 elmos a second; 220 metal each.  Built first in the same lab they get ~10-15 s of start.
+- **Change:** `FORWARD_CREW.ESCORT` (orders them, the only Pounders the ban lets through) + `forward_guard.lua`: straight to where the post will be, then in front of the front guns, back with the crew when it goes back.
+- **Expected:** the post begun without a con lost; fewer stops on the way; the first gun not later than 30 s after the post is reached.
+- **Results so far:** lu1b (Blitz, before the escort): won 16:40, all 3 cons alive to the end, 13 guns 160 apart.  lu1m (MASS): lost at ~15:00 (22k v 32k of metal placed from 6:00 to 8:00); the crew went back 900 and
+  was run down there -> it now keeps going back while it is followed.
+
+### #254 Greed while the map is ours (user 2026-12-24) -- `built, being tested`
+
+- **User:** "it needs to be better at finding spots to greed and knowing when making units can make progress.  I did not see many things that jumped out to me where it could have gotten damage done, but it was
+  fighting on the enemy side so it would always have more time to rush units if needed.  Try adding a little bit more greed with the map control."
+- **The mechanic:** the distance between their army and our base is time.  An army that stands on their side does two jobs: it keeps their units from coming, and it tells us when they do.  Units made while
+  nothing can come and nothing can be broken into are metal that does not grow; the same metal in cons and mexes is back in about a minute.
+- **What the bot did (lu1b, lu1m, lu2n):** unit orders paused only for slow enemy units (`SLOW`, 0-9 s in these games), the eco beat of the army share (`ECO_CUT.BEAT`, from 7:00) never fired in the three games;
+  lu1m at 7:46 had 5.4k of army v 2.8k known and still put 7.4k more into army in a minute while its income was 229 v ~340.
+- **Change:** `map_control.lua` (`mb.mapControl`: control, progress, greed; `[MC]` rows) and `MATCH_FIRST.GREED`: 40 s without unit orders and with 2 more cons, 20 s of units, repeated while it holds, until 14:00.
+- **eco_sim (no enemy, so the most it can give):** income at 8:00 292 v 246 (4 seeds).
+- **Expected v MASS:** 60-150 s of greed before 9:00, income at 8:00 at least 85% of theirs (was 75%), no raid that reaches the base in those seconds unmet.  If the army at 9:00 is under 0.6 x theirs it is too much.
+
+### #255 Far ahead and not finishing: the lead went into more economy (2026-12-24, game lu3m v MASS) -- `built, to be tested`
+
+- 129k of army v 22k at 20:00, income 2760 v 578, their base standing.  From 14:03 `ECO_CUT.AHEAD` held the army at 25% (19-33% real) while they put 60-70% of theirs into units: 21-27k a minute each side, a line that
+  hardly moved.  Greed pays while the enemy cannot be broken; once the income is twice theirs and past ~1,000 the same rule gives the game away.
+- **Change:** `AHEAD.INC_MAX = 1000`: above it the army share is the normal one (at most 45% for longer than a minute).
+- **Also seen:** the Banishers stand in 3-4 groups of 6 at buildings of the middle (6100-7700), "together" 40-60%: with 60k more army they should be one line forward.  Look at it once the share is fixed.
+- **Negotiators (#251):** six killed 41.0k metal without a loss from 12:11 on (air labs 19.5k, vehicle labs 9.7k, nanos 5.3k).  Confirmed.

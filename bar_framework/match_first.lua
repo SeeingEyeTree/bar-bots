@@ -17,10 +17,13 @@
 --   * SLOW { STEP = 440, PAUSE_S = 30, K = 0.4, CONS = 2, CON = "corcv" } (user 2026-12-24: "If you see pounders or any other slow unit or investment in static that mean you can cut unit
 --     production for a tiny bit ~30 seconds and focus on getting cons for eco"): while our side is covered and nothing fast is coming, their slow units do not count for MATCH, and each STEP more
 --     metal of slow units + ground towers known (at least K of their army + towers) = PAUSE_S without army orders and with CONS more cons.  Ends at once when a threat is not covered.  Until the T2 lab.
+--   * GREED { S = 40, REST_S = 20, CONS = 2, CON = "corcv", UNTIL = 14:00, CREDIT = 0.4, SHARE = 0.1 } (user 2026-12-24: "a little bit more greed with the map control"): while map_control.lua says
+--     mb.mapControl.greed (nothing of theirs near us, our army on their side, units not paying now): S seconds without army orders and with CONS more cons, REST_S of army, and so on; ends at once
+--     with the control.  CREDIT of the metal of those seconds counts for SPENT (the T2 lab does not come later for it).  mb.greedNow: macro_runtime's army share is SHARE at most meanwhile.
 -- [MF] rows.
 local M = {}
 M.DEFAULTS = { UNIT = "corgator", BIG = "corraid", BIG_INC = 180, LABS = { "corvp", "coravp" }, MIN = 400, ON = 1.1, OFF = 1.2, PAUSE_S = nil, SPENT = 5000, FROM = 4 * 60 * 30, UNTIL = 10 * 60 * 30,
-               AHEAD = 2, CONS = 6, MIN_COST = 60, LOG_S = 30, MIX = false, SLOW = false }
+               AHEAD = 2, CONS = 6, MIN_COST = 60, LOG_S = 30, MIX = false, SLOW = false, GREED = false }
 local BPR = VFS.Include("LuaUI/Widgets/bar_framework/build_priority.lua")
 local S = { alive = {}, spent = 0, built = {}, made = 0, high = {}, nanos = {}, on = false, logF = -1e9 }
 
@@ -148,6 +151,30 @@ local function SlowTick(C, frame, em, mb, foe, ours, LO)
     return fast, S.pauseTill ~= nil
 end
 
+-- GREED: -> our orders pause now
+local function GreedTick(C, frame, mb, LO, income)
+    local X, mc = C.GREED, mb.mapControl
+    local ok = mc and frame - mc.f <= 90 and frame <= (X.UNTIL or 14 * 60 * 30)
+    if S.greedTill and (frame >= S.greedTill or not (ok and mc.control)) then
+        Log(frame, "GREED ends after %.0f s%s", (frame - S.greedF) / 30, ok and mc.control and "" or ": " .. tostring(mc and mc.why or "no word"))
+        S.greedTill, S.greedRest = nil, frame + (X.REST_S or 20) * 30
+        LO.Drop("greedcon")
+    end
+    local cd = UnitDefNames[X.CON or "corcv"]
+    if not S.greedTill and ok and mc.greed and frame >= (S.greedRest or 0) then
+        S.greedF, S.greedTill, S.greeds = frame, frame + (X.S or 40) * 30, (S.greeds or 0) + 1
+        S.greedCon = cd and (S.built[cd.id] or 0) or 0
+        Log(frame, "GREED %d: no army orders for %d s, %d more cons (income %.0f, ours %.0f; last minute killed %.0f lost %.0f)", S.greeds, X.S or 40, X.CONS or 2, income, mc.ours, mc.killed, mc.lost)
+    end
+    mb.greedNow = S.greedTill and (X.SHARE or 0.1) or nil
+    if not S.greedTill then return false end
+    S.credit = (S.credit or 0) + (X.CREDIT or 0.4) * income
+    for _, k in ipairs({ "match", "mixvs", "mix2", "mix3", "mix4" }) do LO.Drop(k) end
+    local n = cd and (X.CONS or 2) - ((S.built[cd.id] or 0) - S.greedCon) or 0
+    if n > 0 then LO.Request("greedcon", { picks = { cd.name }, n = 1, tier = "urgent", held_ok = true, over_cons = true, budget = false, require = false }) else LO.Drop("greedcon") end
+    return true
+end
+
 local function Release(NANO)
     for n in pairs(S.nanos) do NANO.Release(n) end
     for id in pairs(S.high) do if Spring.GetUnitDefID(id) then BPR.SetLow(id) end end
@@ -176,10 +203,11 @@ function M.Tick(CFG, frame, D)
     local foe = em and em.cls and em.cls.army or 0
     local pause
     if C.SLOW and LO then foe, pause = SlowTick(C, frame, em, mb, foe, ours, LO) end
+    if C.GREED and LO and not pause then pause = GreedTick(C, frame, mb, LO, D.income or 0) end
     local was = S.on
     if S.on then S.on = foe >= C.MIN and ours < C.OFF * foe else S.on = foe >= C.MIN and foe > C.ON * ours end
     local late = frame >= C.UNTIL                       -- (the T2 lab waits no longer; matching goes on: game match1, off at 10:00, ours 13k -> 18k by 14:00, theirs 9k -> 34k at half our income)
-    local ready = late or S.spent >= C.SPENT and (C.MIX or not S.on)
+    local ready = late or S.spent + (S.credit or 0) >= C.SPENT and (C.MIX or not S.on)
     mb.matchFirst = { on = S.on, foe = foe, ours = ours, spent = S.spent, ready = ready }
     if S.on ~= was or frame - S.logF >= C.LOG_S * 30 and (S.on or S.spent < C.SPENT and frame >= C.FROM and not late) then
         S.logF = frame
@@ -204,6 +232,7 @@ function M.Tick(CFG, frame, D)
     -- BANK_S seconds of income of metal unspent (low energy alone says nothing: it is always near empty) (games plan2 / plan2n: always on = income flat
     -- at 340-400 from 10:00 to 14:00, energy near empty with 5k metal banked: a Banisher takes 23k energy, and the nanos no longer built any)
     local t2Army = C.MIX and S.t2 and C.MIX.T2_ARMY
+    if S.greedTill then t2Army = nil; if S.t2On then Release(NANO); S.t2On = false end end
     if type(t2Army) == "table" then
         local e, cap = Spring.GetTeamResources(D.teamID, "energy")
         local owed = (t2Army.SHARE or 0.35) * (S.made or 0) - (S.spent - (S.spent0 or 0))

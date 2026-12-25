@@ -864,7 +864,7 @@ end
 -- may the starter lab take a con now?  (the pack: one per PER_CON units)
 function TS.PackLetsCon()
     local P, pk = CFG.OPENING_PACK, TS.pack
-    return not (P and pk and pk.from and not pk.done) or pk.sinceCon >= (TS.conFloat and CFG.CON_FLOAT.PER or P.PER_CON or 4)
+    return not (P and pk and pk.from and not pk.done) or TS.conFloat == 2 or pk.sinceCon >= (TS.conFloat and CFG.CON_FLOAT.PER or P.PER_CON or 4)
 end
 function TS.PackCreated(unitID, unitDefID, builderID)
     local pk = TS.pack
@@ -1073,6 +1073,8 @@ local function MaybeQueueNextCon(frame, res)
     if TS.conOrderOpen or not TS.lastConFrame or not TS.conDefID then return end
     local CF = CFG.CON_FLOAT
     TS.conFloat = CF and frame < (CF.UNTIL or 7 * 60 * 30) and res.metal >= (CF.BANK or 250) and TS.queuedCount >= 3
+    -- MORE: with this much unspent the cons come back to back, no units between them (game lu1m: 435-579 in the bank 3:30-4:30, con #6 out at 4:40)
+    if TS.conFloat and CF.MORE and res.metal >= CF.MORE then TS.conFloat = 2 end
     local conLab, conDef, conAir = LineConSource()
     if not (conLab and spGetUnitDefID(conLab)) then return end
     if conLab == TS.botLabID and not TS.PackLetsCon() then return end          -- OPENING_PACK
@@ -2324,6 +2326,10 @@ function widget:Initialize()
                                       local dt = lastF and (f - lastF) / 30 or 0
                                       lastF = f
                                       if type(sh) ~= "number" then return sh end
+                                      -- (match_first.lua GREED: the map is ours and units do not pay now)
+                                      local mbG = WG and WG.MetalBot
+                                      if mbG and mbG.greedNow then mbG.ecoBeat, mbG.greedBeat = true, true; return math.min(sh, mbG.greedNow) end
+                                      if mbG and mbG.greedBeat then mbG.ecoBeat, mbG.greedBeat = nil, nil end
                                       local bank, store = Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")
                                       if bank and store and store > 0 and bank > (EC.FLOAT or 0.5) * store then return sh end     -- metal piles up: the army takes nothing from the eco
                                       -- AHEAD { K, MIN, VIEW, SHARE } (2026-12-23, game n18: army 48k v 15k at 14:00, 57% of the metal still into army, theirs 29%; income at 20:00
@@ -2341,6 +2347,8 @@ function widget:Initialize()
                                           local incNow = select(4, Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")) or 0
                                           incA = incA and incA + (incNow - incA) * math.min(1, dt / 30) or incNow
                                           if AH.FOE_INC and (not em or (em.inc or 1e9) > AH.FOE_INC * (ah and 1.25 or 1) * incA) then now = false end
+                                          -- INC_MAX (nil = off; 2026-12-24, lu3m: 25% army from 14:03 with 996-2760 m/s against 474-707, 129k v 22k at 20:00 and the game not finished): from this income on the lead is spent
+                                          if AH.INC_MAX and incA >= AH.INC_MAX * (ah and 1 or 0.9) then now = false end
                                           if now ~= ah and f - ahF >= 300 then
                                               ah, ahF = now, f
                                               Spring.Echo(string.format("[ECOCUT] %s %s: our army %.0f, theirs about %.0f, %.0f%% of their base in view, income %.0f v about %.0f", Clock(f), now and string.format("far ahead, army at most %.0f%%", 100 * (AH.SHARE or 0.25)) or "no longer far ahead", us, foe, 100 * (v and v.cov180 or 0), incA, em and em.inc or -1))

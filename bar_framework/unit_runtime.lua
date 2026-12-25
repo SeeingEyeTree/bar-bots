@@ -25,7 +25,7 @@
 
 local M = {}
 
-M.OPTIONS = { WAR = true, SIEGE = true, NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE = true, SCOUT_WAVE = true, ENEMY_MODEL = true, CONTEST = true, RETREAT_LOG = true, RAID_PHASE = true, SCOUT_CAP = true, SHADOW = true, EARLY_PAIR = true, EDGE_GUARD = true, HOLDERS = true, BOMB_PAIR = true, WASP_STRIKE = true, ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, RAID_SCOUTS = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
+M.OPTIONS = { WAR = true, SIEGE = true, FORWARD_GUARD = true, MAP_CONTROL = true, NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE = true, SCOUT_WAVE = true, ENEMY_MODEL = true, CONTEST = true, RETREAT_LOG = true, RAID_PHASE = true, SCOUT_CAP = true, SHADOW = true, EARLY_PAIR = true, EDGE_GUARD = true, HOLDERS = true, BOMB_PAIR = true, WASP_STRIKE = true, ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, RAID_SCOUTS = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
 -- WAR (user 2026-12-25; nil = off, true or a table of bar_framework/war_state.lua's M.CFG keys): the shared state.  Every unit and gun of ours by place
 -- whoever owns it, what each fighting system is doing, one shared objective.  click_army, heavy_push, area_defence, bomb_run, defence_interrupts and the
 -- stun kills post to it and decide with it: allies beside a group count, a target only winnable together is attacked together, the ground goes in with
@@ -2394,6 +2394,10 @@ function widget:Initialize()
     NET.skr = K.SKIRMISH and ARMY and MM and EI and Load("skirmish") or nil
     if NET.skr then NET.skr.Init{ ARMY = ARMY, MM = MM, EI = EI, cfg = K.SKIRMISH, CONTEST = { Main = function() return NET.contest and NET.contest.Main and NET.contest.Main() or NET.ep and NET.ep.Main and K.EARLY_PAIR.FRONT and NET.ep.Main() or nil end } } end
     -- SIEGE (2026-12-24): Negotiators beside our forward guns, on the buildings in their range (bar_framework/siege.lua)
+    NET.mc = K.MAP_CONTROL and MM and EI and UQ and Load("map_control") or nil                       -- MAP_CONTROL: is there time to be greedy, do units pay (mb.mapControl)
+    if NET.mc then NET.mc.Init{ teamID = myTeamID, MM = MM, EI = EI, UQ = UQ, WG = WG, cfg = K.MAP_CONTROL } end
+    NET.fwg = K.FORWARD_GUARD and ARMY and Load("forward_guard") or nil                       -- FORWARD_GUARD: the forward crew's two Pounders
+    if NET.fwg then NET.fwg.Init{ ARMY = ARMY, WG = WG, cfg = K.FORWARD_GUARD } end
     NET.siege = K.SIEGE and ARMY and MM and EI and Load("siege") or nil
     if NET.siege then NET.siege.Init{ ARMY = ARMY, MM = MM, EI = EI, WG = WG, cfg = K.SIEGE } end
     NET.hold = K.HOLDERS and ARMY and MM and EI and Load("holders") or nil
@@ -2941,6 +2945,7 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
         if HOST and WG.Strategy then WG.Strategy:Assign(HOST, unitID, unitDefID) end
         return
     end
+    if NET.fwg and NET.fwg.Take(unitID, unitDefID) then return end     -- FORWARD_GUARD
     if NET.wv and NET.wv.Take(unitID) then return end     -- SCOUT_WAVE: the scouts it ordered
     if NET.bp and NET.bp.TakeScout(unitID, unitDefID) then return end     -- BOMB_PAIR: the air scout that flies ahead of the bombers
     if NET.sw and NET.sw.Take(unitID, unitDefID) then return end     -- SCOUT_WING: a scout lab's unit is the wing's, before PICKET / scout_net
@@ -3192,6 +3197,7 @@ end
 function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDefID, attackerTeam)
     if NET.LOG_SCT and teamID == myTeamID then NET.Safe("sct", NET.SctDeath, unitID, unitDefID, attackerDefID) end
     if NET.dl then NET.Safe("death_ledger", NET.dl.OnDestroyed, unitID, unitDefID, teamID, attackerID, attackerDefID, attackerTeam, Spring.GetGameFrame()) end
+    if NET.mc then NET.Safe("map_control", NET.mc.Dead, unitDefID, teamID == myTeamID, attackerTeam ~= nil and attackerTeam ~= myTeamID, Spring.GetGameFrame()) end
     if NET.sw and teamID == myTeamID then NET.sw.Lost(unitID) end     -- SCOUT_WING
     if NET.wv and teamID == myTeamID then NET.wv.Lost(unitID) end
     if NET.bp and teamID == myTeamID then NET.Safe("bomb_pair", NET.bp.Lost, unitID) end
@@ -3199,6 +3205,7 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDef
     if NET.ep and teamID == myTeamID then NET.Safe("early_pair", NET.ep.Lost, unitID) end   -- EARLY_PAIR
     if NET.hold and teamID == myTeamID then NET.Safe("holders", NET.hold.Lost, unitID) end
     if NET.skr and teamID == myTeamID then NET.Safe("skirmish", NET.skr.Lost, unitID) end
+    if NET.fwg and teamID == myTeamID then NET.Safe("fwd guard", NET.fwg.Lost, unitID) end
     if NET.siege and teamID == myTeamID then NET.Safe("siege", NET.siege.Lost, unitID) end
     if NET.eg and teamID == myTeamID then NET.Safe("edge_guard", NET.eg.Lost, unitID) end   -- EDGE_GUARD
     if NET.shd and teamID == myTeamID then NET.Safe("shadow_net", NET.shd.Lost, unitID) end   -- SHADOW
@@ -3421,6 +3428,8 @@ function widget:GameFrame(frame)
     if NET.hold then S("holders", NET.hold.Step, frame) end
     if NET.skr then S("skirmish", NET.skr.Step, frame) end
     if NET.siege then S("siege", NET.siege.Step, frame) end
+    if NET.fwg then S("fwd guard", NET.fwg.Step, frame) end
+    if NET.mc then S("map_control", NET.mc.Step, frame) end
     if NET.eg then S("edge_guard", NET.eg.Step, frame) end          -- EDGE_GUARD (2 Hz, paces itself)
     if NET.shd then S("shadow_net", NET.shd.Step, frame) end          -- SHADOW (3 Hz, paces itself)
     if NET.LOG_SCT and frame % 450 == 0 then S("sct", NET.SctSnap, frame) end   -- SCT log channel

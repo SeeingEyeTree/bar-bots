@@ -10,7 +10,7 @@
 -- Posts "siege" on the shared state.  Off unless the bot sets SIEGE (unit_runtime option).  [SIEGE] rows.
 local WAR = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua")
 local M = {}
-M.CFG = { UNIT = "corvroc", LAB = "coravp", RANGE = 1310, USE = 0.95, AHEAD = { 160, 450, 800 }, FAR_K = 1.3, BEHIND = 90, LOOK = 90, AWAY = 1800, K_BP = 3, WORTH = 600, MIN = 3, PER = 900, MAX = 6, SIDE = 80, OK = 1.0, NEAR = 1100,
+M.CFG = { UNIT = "corvroc", LAB = "coravp", RANGE = 1310, USE = 0.95, AHEAD = { 160, 450, 800 }, FAR_K = 1.3, ARMY_MIN = 4000, ARMY_BACK = 350, BEHIND = 90, LOOK = 90, AWAY = 1800, K_BP = 3, WORTH = 600, MIN = 3, PER = 900, MAX = 6, SIDE = 80, OK = 1.0, NEAR = 1100,
           BAN_S = 60, KEEP = 0.6, PRIO = 3 }
 local C, D
 local units, n = {}, 0                      -- [uid] = { t = target uid, tf = since }
@@ -98,6 +98,21 @@ local function Look(W, frame)
             w = w * C.FAR_K
         end
     end)
+    -- behind a strong group of ours that goes at them (game lu2n: six stood idle from 12:12, the guns' ground reached nothing any more, our army 3,000 further on)
+    for _, op in pairs(W.Ops()) do
+        if op.domain == "ground" and op.strike and op.phase ~= "back" and op.value >= C.ARMY_MIN then
+            local l = max(1, Dist(op.x, op.z, fx, fz))
+            local ux, uz = (fx - op.x) / l, (fz - op.z) / l
+            local x, z = op.x - ux * C.ARMY_BACK, op.z - uz * C.ARMY_BACK
+            local v, k = Worth(list, x, z)
+            if v > top then top = v end
+            local w = C.FAR_K ^ 3
+            if v >= C.WORTH and (not bv or v / w > bs or v / w == bs and x < best.x) and Dist(x, z, hx, hz) >= C.AWAY then
+                local ok, mo, own = Ours(W, frame, x, z)
+                if ok and mo <= 0.5 * own then best, bv, bk, bs = { x = x, z = z, ux = ux, uz = uz }, v, k, v / w end
+            end
+        end
+    end
     if not best and frame - (G.noF or -1e9) >= 1800 then G.noF = frame; Log(frame, "no spot: %d buildings known, %.0f at most in range of our guns' ground", #list, top) end
     local S = G.spot
     if S then
@@ -110,7 +125,7 @@ local function Look(W, frame)
     if best then
         best.v = bv
         G.spot, G.back = best, nil
-        Log(frame, "spot (%.0f, %.0f) beside our guns: %d buildings worth %.0f in range, %d Negotiators", best.x, best.z, bk, bv, n)
+        Log(frame, "spot (%.0f, %.0f) on our ground: %d buildings worth %.0f in range, %d Negotiators", best.x, best.z, bk, bv, n)
     end
 end
 

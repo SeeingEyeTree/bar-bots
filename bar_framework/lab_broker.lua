@@ -322,9 +322,9 @@ end
 -- An order from outside the wants (the macro's cons for the air lab).  opts.ahead: insert ahead of a busy queue.
 function LB.Order(lb, labID, defID, frame, opts)
     opts = opts or {}
-    if not Allowed(lb, defID) then return end
+    if not opts.force and not Allowed(lb, defID) then return end          -- (force: the one unit a UNIT_BAN lets through, e.g. the forward crew's two Pounders)
     local lab = { id = labID, defID = Spring.GetUnitDefID and Spring.GetUnitDefID(labID), nOrdered = 0 }
-    defID = Swapped(lb, defID, lab)
+    if not opts.force then defID = Swapped(lb, defID, lab) end
     local w = lb.byName.external
     if not w then w = { name = "external", prio = 0, pick = function() end, mode = "ahead", seq = 0, log = false }; lb.byName.external = w; lb.stats.external = 0 end
     local how = opts.ahead and not LB.Held(lb, labID, frame) and (lb.queueLen(labID) or 0) > 0 and "ahead" or "tail"

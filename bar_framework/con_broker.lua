@@ -69,10 +69,10 @@ end
 -- The way a constructor is ordered from a lab: through the lab broker when the bot's lab controller published one (WG.LabBroker =
 -- { LB = <lab_broker module>, lb = <its instance> }: its grace / pending gates then know about the order), else straight to the
 -- lab.  ahead = in front of a busy queue (after the unit being built), else at the tail.
-function CB.OrderCon(WG, labID, defID, frame, ahead)
+function CB.OrderCon(WG, labID, defID, frame, ahead, force)
     local lbk = WG and WG.LabBroker
     if lbk and lbk.lb then
-        lbk.LB.Order(lbk.lb, labID, defID, frame or 0, { ahead = ahead })
+        lbk.LB.Order(lbk.lb, labID, defID, frame or 0, { ahead = ahead, force = force })
     elseif ahead then
         local busy = Spring.GetUnitWorkerTask and select(2, Spring.GetUnitWorkerTask(labID))
         local alt, internal, ctrl = (CMD and CMD.OPT_ALT) or 128, (CMD and CMD.OPT_INTERNAL) or 8, (CMD and CMD.OPT_CTRL) or 64

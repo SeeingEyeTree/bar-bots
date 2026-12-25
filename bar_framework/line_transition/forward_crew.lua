@@ -44,6 +44,9 @@ M.DEFAULTS.ADVANCE = false
 M.DEFAULTS.PLAN = false
 -- PATTERN { SIDE, ROW, ... } (user 2026-12-24, his drawing): what the crew does at its post, and when it runs: line_transition/forward_pattern.lua.  Off unless the bot sets it.
 M.DEFAULTS.PATTERN = false
+-- ESCORT { UNIT, N } (user 2026-12-24: "make two pounders then the 3 cons ... Have the pounders walk forward before the cons since they are slower"): made first, in the same lab; forward_guard.lua
+-- (the unit controller's FORWARD_GUARD) moves them, from what mb.fwdCrew says.  Off unless the bot sets it.
+M.DEFAULTS.ESCORT = false
 
 local BPR = VFS.Include("LuaUI/Widgets/bar_framework/build_priority.lua")
 
@@ -473,7 +476,7 @@ function M.Install(X)
         if C.AFTER_SPENT and not S.orderF and ((mb and mb.matchFirst or {}).spent or 0) < C.AFTER_SPENT then go = false end
         if not go and T.vpGo and not T.packHold and frame - (S.holdF or -1e9) > 900 then S.holdF = frame; Log(frame, "held: our army %.0f, theirs seen %.0f", X.ArmyMatches(T, 0, true)) end
         if S.made + S.pending < C.N and T.vpGo and not T.packHold and go then                  -- the opening pack is out
-            if S.orderF and frame - S.orderF > C.ORDER_S * 30 then S.over = #S.men == 0; if S.over then Log(frame, "no cons: the lab is gone") end end
+            if S.orderF and frame - S.orderF > (C.ORDER_S + (S.guardN and S.guardN > 0 and 45 or 0)) * 30 then S.over = #S.men == 0; if S.over then Log(frame, "no cons: the lab is gone") end end
             local cd, ld = UnitDefNames[C.UNIT], UnitDefNames[C.LAB]
             local labs = {}
             for _, lab in ipairs(cd and ld and not S.orderF and Spring.GetTeamUnitsByDefs(T.teamID, ld.id) or {}) do labs[#labs + 1] = lab end
@@ -484,9 +487,15 @@ function M.Install(X)
             end
             for _, lab in ipairs(labs) do
                 if not Spring.GetUnitIsBeingBuilt(lab) and not (T.t2dEating and T.t2dEating[lab]) then
-                    for _ = 1, C.N do X.LT.OrderCon(T.WG, lab, cd.id, frame, true) end
+                    local gd = C.ESCORT and UnitDefNames[C.ESCORT.UNIT or "corlevlr"]
+                    local function Cons() for _ = 1, C.N do X.LT.OrderCon(T.WG, lab, cd.id, frame, true) end end
+                    local function Guards() for _ = 1, gd and (C.ESCORT.N or 2) or 0 do X.LT.OrderCon(T.WG, lab, gd.id, frame, true, true) end end
+                    -- (an order goes in ahead of the queue: the last one given comes out first; an empty queue takes them as given)
+                    if #(Spring.GetFactoryCommands and Spring.GetFactoryCommands(lab, 5) or {}) > 0 then Cons(); Guards() else Guards(); Cons() end
+                    S.guardN = gd and (C.ESCORT.N or 2) or 0
+                    if gd then Log(frame, "%d %s first, to walk ahead", S.guardN, gd.name) end
                     local lbk = T.WG and T.WG.LabBroker                          -- (nothing else in this lab until they are out: f1's came 24 s apart and met the first raid one by one)
-                    if lbk and lbk.lb and lbk.LB.Hold then lbk.LB.Hold(lbk.lb, lab, frame + C.ORDER_S * 30) end
+                    if lbk and lbk.lb and lbk.LB.Hold then lbk.LB.Hold(lbk.lb, lab, frame + (C.ORDER_S + (gd and 30 or 0)) * 30) end
                     S.lab, S.orderF, S.pending = lab, frame, C.N
                     if C.PLAN then BPR.SetHigh(lab, frame) end
                     Log(frame, "%d %s ordered from lab %d", C.N, C.UNIT, lab)
@@ -500,7 +509,7 @@ function M.Install(X)
             S.nanoF = frame
             local cur = Spring.GetUnitIsBuilding(S.lab)
             local x, _, z = Spring.GetUnitPosition(S.lab)
-            if cur and x and X.ForwardCrewOwns(T, cur) then
+            if cur and x and (X.ForwardCrewOwns(T, cur) or S.guard and S.guard[cur]) then
                 for i, nid in ipairs(T.BP.NanosInRange and T.BP.NanosInRange(x, z) or {}) do
                     if i > C.NANOS then break end
                     T.BP.NANO.Assist(T.BP.NANO.PRIO.DECOM + 0.1, nid, cur)
@@ -508,6 +517,23 @@ function M.Install(X)
             end
         end
         local list = Alive(S)
+        if C.ESCORT and mb and S.orderF then                                          -- where the crew is and where it is going, for its escort
+            local ax, az, hx, hz = S.ax, S.az, S.hx, S.hz
+            if not ax then
+                hx, _, hz = Spring.GetUnitPosition(S.lab)
+                local fx, fz = mb.foeSeen and mb.foeBX or hx and Game.mapSizeX - hx, mb.foeSeen and mb.foeBZ or hz and Game.mapSizeZ - hz
+                local l = hx and max(1, Dist(hx, hz, fx, fz))
+                if hx then ax, az = (fx - hx) / l, (fz - hz) / l; S.gl = l end
+            end
+            if ax then
+                local x, z
+                for _, m in ipairs(list) do local a, _, b = Spring.GetUnitPosition(m.uid); if a and not x then x, z = a, b end end
+                local l = S.fx and Dist(hx, hz, S.fx, S.fz) or S.gl or 6000
+                local way = l - max(C.DIST, S.stopAt or (C.PLAN and l * (1 - (C.PLAN.FIRST or 0.5))) or 0)
+                mb.fwdCrew = { f = frame, x = x, z = z, ax = ax, az = az, sx = hx + ax * way, sz = hz + az * way, px = S.wall and S.px, pz = S.wall and S.pz, flee = S.flee ~= nil,
+                               front = S.wall and S.wall.rows and 80 + (S.wall.rows - 1) * 112 or 80 }
+            end
+        end
         if #list == 0 then
             if S.made >= C.N and #S.men == 0 then
                 S.over = true
@@ -615,6 +641,13 @@ function M.Install(X)
                     return
                 end
             end
+        end
+        if S and (S.guardN or 0) > 0 and builderID and builderID == S.lab and (UnitDefs[defID] or {}).name == (S.C.ESCORT.UNIT or "corlevlr") then
+            S.guardN = S.guardN - 1
+            S.guard = S.guard or {}; S.guard[uid] = true
+            local mb = T.WG and T.WG.MetalBot
+            if mb then mb.fwdGuards = mb.fwdGuards or {}; mb.fwdGuards[uid] = true end
+            return
         end
         if S and S.pending > 0 and builderID and builderID == S.lab and (UnitDefs[defID] or {}).name == S.C.UNIT then
             S.pending, S.made = S.pending - 1, S.made + 1
