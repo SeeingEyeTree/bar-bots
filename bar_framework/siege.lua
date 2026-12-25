@@ -13,7 +13,7 @@
 local WAR = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua")
 local M = {}
 M.CFG = { UNIT = "corvroc", LAB = "coravp", RANGE = 1310, USE = 0.95, AHEAD = { 160, 450, 800 }, FAR_K = 1.3, ARMY_MIN = 4000, ARMY_BACK = 350, BEHIND = 90, LOOK = 90, AWAY = 1800, K_BP = 3, WORTH = 600, MIN = 3, PER = 900, MAX = 6, SIDE = 80, OK = 1.0, NEAR = 1100,
-          BAN_S = 60, FLY_S = 12, KEEP = 0.6, PRIO = 3 }
+          BAN_S = 60, FLY_S = 9, KEEP = 0.6, PRIO = 3 }
 local C, D
 local units, n = {}, 0                      -- [uid] = { t = target uid, tf = since }
 local G = { ban = {} }

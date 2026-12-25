@@ -1869,3 +1869,13 @@ User: "The concave logic you are using to get flaking damge works really well in
 - **Principle:** a switch to a new unit is over when the new lab works, not when it is decided; until then the old labs go on.
 - **Change:** `SHIVA.FILL_OWED = 10`: Tigers too while T1 is full and over 10 s of the army's part is unspent.
 - **Expected:** army 40-55% of the metal from T1 full on, T2 vehicle labs never idle for a minute.
+
+### #260 Negotiator overkill: the waste is missiles at half-dead units, not two on one building (user 2026-12-24) -- `changed, result open`
+
+- Probe on lu5m (v MASS, 11:55-14:26, before the change), 36 missiles of 1,700 damage, 8 s in the air, 15 s reload: 25 at units, 13 of those with under 150 health left; 7 of 36 at something already covered, three of them on one nano being built.
+- **Change:** missiles in the air count (`FLY_S = 9`), and they fire only at buildings.
+- lu9m (v MASS, with it): 29 shots, 7.8k killed for 11.4k lost, against 41.0k / 0 (lu3m) and 23.1k / 8.8k (lu5m).  Not shown to be the change: the spot was at x 5,500-6,000 with 1-11 buildings in range, and seven were overrun there at
+  16:59-17:14.  They stood in front of a line that was falling back.  Open: they should leave when the line does, not when the enemy's worth passes ours.
+
+**lu9m v MASS as a whole:** draw on points (127k v 63k army, income 1,735 v 2,848).  The cap held (ground army 32-37% after T1 full, 24-38% before).  Ground even at 11:00-13:00, ahead from 14:00, and the front still never passed the middle:
+at 16:00-20:00 50-60% of our ground army stood in our own first two quarters while their income doubled ours.  The lead was not used (#256 needs 4 x; here it was 2-3 x).
