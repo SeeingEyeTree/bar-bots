@@ -1902,3 +1902,5 @@ at 16:00-20:00 50-60% of our ground army stood in our own first two quarters whi
 - **Change.** REORDER.RUNOUT 1.5 (fusions first once the metal bank lasts 1.5 x the energy bank and over 3 s; last only while energy lasts longer), BAND_T2.FLOAT and LINE_WIND_FLOAT (over 5 s of metal income banked, both
   banks count over 20 s: wind / fusion instead of a mex).
 - **Expected:** income level to 12:00, higher after.  **eco_sim, 4 seeds:** 14:00 1,303 -> 1,477 m/s on average, up on all four; 8:00-12:00 about level.  Real game ec1m (MASS, 20 min): the first T2 area's 4 fusions went first; income 2,580 v 76 at 20:00, their commander killed 19:52 (their income led to 13:00: 700 v 634).
+- **Real games on the deployed version (CORE_v5_HUMAN, one each):** Wasp 14 min won, Blitz 16 min LOST (income 274 v 594 at 12:00), Blitz again 15 min won (475 v 247 at 12:00; 1,032 v 586 at 15:00).  0 Lua errors in all three.
+  Same settings, opposite results against Blitz: the early fights (first Gators dead at 5:18, 22 constructors lost) decide it more than this change does.  Three games do not show what the change is worth.
