@@ -863,6 +863,8 @@ function M.New(o)
                     local by = {}
                     for k, n in pairs(s.by) do by[#by + 1] = k .. " " .. n end
                     table.sort(by)
+                    local fs = air.wing.FollowStats()
+                    if fs then Spring.Echo(string.format("[WING] %s follow-up: %d target looks with our ground there, %d without (left alone), %d raid looks with nobody to kill them", Clock(frame), fs.ok, fs.no, fs.left)) end
                     if air.wing.cfg.ESCORT then
                         local nE, sc = air.wing.Escorts()
                         Spring.Echo(string.format("[WING] %s escort: fighters %d (want %d), %d with the Shurikens, scout %s | ran from fighters %d, held for fighters over the raid %d s, escort lost %d",
@@ -879,6 +881,12 @@ function M.New(o)
                         Spring.Echo(string.format("[WING] %s the labs are asked for %d Shurikens (have %d)", Clock(frame), want, air.Stunners()))
                     end
                 else LO.Drop("defence:stun") end
+                if wc.SCOUT_MIN then                                   -- (user 2026-12-25: "have 1 air scout follow the shuriken once there are 10 or so")
+                    if air.Stunners() >= wc.SCOUT_MIN then
+                        LO.Request("defence:wing_scout", { picks = { ROLES.Get("scout_air") }, tier = "urgent", require = false, budget = false,
+                            n = function() local _, sc = air.wing.Escorts(); return sc and 0 or 1 end })
+                    else LO.Drop("defence:wing_scout") end
+                end
                 -- WING.ESCORT (user 2026-12-22: "make figs with the air to ground ... a floor of 1 fig per 4 shuriken"): at the same tier as the Shurikens,
                 -- so the two take turns in the labs (game 20261222_182221: ~90 urgent Shuriken orders, 1 fighter, 77 of 80 Shurikens shot by fighters)
                 if air.wing.cfg.ESCORT then

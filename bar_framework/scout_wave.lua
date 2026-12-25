@@ -158,6 +158,8 @@ local function Go(uid, x, z, frame)
     return x, z
 end
 
+function M.Let(uid) units[uid] = nil end      -- (the Shurikens' own scout, stun_wing.lua)
+
 function M.Step(frame)
     local MM = D.MM
     if not (MM and MM.Ready and MM.Ready() and D.EI) or frame % 15 ~= 0 then return end

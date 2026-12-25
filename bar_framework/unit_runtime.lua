@@ -2455,7 +2455,7 @@ function widget:Initialize()
             NET.ad = ADm.New{ cfg = type(K.AREA_DEFENCE) == "table" and K.AREA_DEFENCE or nil, label = "unit_runtime",
                 ARMY = ARMY, UQ = UQ, TM = TM, EI = EI, MM = MM, CA = CA, HOST = HOST, LIFT = NET.lift, WG = WG, WAR = NET.war,
                 combatUnits = combatUnits, musterPool = musterPool, responding = responding, teamID = myTeamID, allyID = myAllyID,
-                tookScout = function(uid) NET.pk.units[uid] = nil end,      -- (AIR.WING.ESCORT: a picket scout now flies with the Shurikens)
+                tookScout = function(uid) NET.pk.units[uid] = nil; if NET.wv and NET.wv.Let then NET.wv.Let(uid) end end,      -- (AIR.WING.ESCORT: a picket scout now flies with the Shurikens)
                 raidAt = function() if NET.ep and NET.ep.Front then return NET.ep.Front() end end,      -- (AIR.WING.STRIKE: whom a few Shurikens go along with)
                 -- a Tzar the walls no longer want: to the raid groups' stop element, else an ordinary army unit
                 giveBack = function(uid, defID)

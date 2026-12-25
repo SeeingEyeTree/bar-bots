@@ -1964,3 +1964,26 @@ recorder. Three games, different opponents: strong hints, not proof.
 - **Start / stop:** all of them stood still 5:41-5:44 and again ~5:53. Likely (not proven) the switch from "fight" to "join the main group" when the runaways left the group's view.
 - **Constructors:** con #9 at the back of the lab's queue 5:05 -> out 6:47; 8 cons at 6:00 v 11-12. None had been killed by then.
 - **Open:** ground units killing what Shurikens stun (JOIN_STRIKE exists; measure it again), Brutes closing in.
+
+### #267 Shurikens: always bring follow-up (user 2026-12-25) -- `changed, six games`
+> "There is not point having the shuriken stun units that are further than the army can reach. That does not apply for raids or the open feild as much ... you just always want to bring follow up on shuriken stuns." / "have 1 air scout follow the shuriken once there are 10 or so"
+- **Before (4 games, 424 stuns):** 42% had none of our guns within 7 s, 47% died while stunned, 92% were on our own third.  A raid pack had no "is our ground near" test at all, and once in it re-centred on whatever stood within 1000: one unit further each time, up the reinforcement line to the lab.
+- **Change 1, `FOLLOW_UP`:** a target counts only if our ground or static guns can have it in range in 2.5 s (strike) / 4 s (raid), half as long again once it is stunned; a raider near the eco always counts.
+- **Change 2, `SCOUT_MIN = 10`:** the wing orders its own Finch.  The scout wave used to take every one ("scout no" in every earlier game).
+- **Change 3, `ESC_STAND = 1.5`:** most packs that ran, ran from ONE fighter with 3-16 of ours along.  They stay when 1.5 of our fighters within 2000 stand against each of theirs.  First try (only the wing's own escort, within 1200) missed: 68 of 73 runs had 1.5 x theirs within 2200.
+- **After:**
+
+| games | stuns | nobody within 7 s | killed while stunned | kills a game | Shurikens lost by 14:00 |
+|---|---|---|---|---|---|
+| before (trl1, trl3, trl4, + 1) | 424 | 42% | 47% | ~50 | 0-19 |
+| fu1 (1 + 2) | 188 | 15% | 76% | 71 | 0, 16 |
+| fu2 (+ 3, first try) | 235 | 25% | 74% | 87 | 14, 18 |
+| fu3 (+ 3, all fighters) | 216 | 4% | 62% | 67 | 30, 12 |
+
+- fu3: 131 of 216 stuns on their side of the map (8% past our third before).  There 47% die: the open part.  Six of six won, all v the Blitz bots, so no evidence yet against others.
+- **Principle:** a stun is worth what kills the unit before it wakes.  Ask "who shoots it, and when" before "what can I reach".
+- **Open:** on their side the ground needs to close in on what is stunned; one game lost 30 Shurikens (17 to fighters, 10 to Flashes).
+
+### #268 Build power in use up to ~70% (user 2026-12-25) -- `being studied`
+> "It is at 55% later in the game right now and that means that half the nanos that get built are not strictly needed so that metal theorticly could have gone into eco or army. ... Transporting around nanos that do exist and building more nanos as needed. ... it is better to over build and spend all the metal than under build and float. Just try and get some improvements there."
+- **Judge it on:** BAR's own "build power in use" graph, late game, 55% -> ~70%, with the bank no higher than before (a float is worse than idle nanos).

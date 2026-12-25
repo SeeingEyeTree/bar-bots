@@ -1471,3 +1471,9 @@ Keep it light: a measure that does not separate before from after on real runs i
   against bots (they rarely run): NOT proven. (c) before: 102 s, and 52 s in trl1; trl3 / trl4: at most 63 s, 12 cons queued by 6:42, but the jump itself did not fire in them.
 - **Slip:** without the "con #4 on" limit the jump also reordered the opening (trl2: con #5 at 4:48).
 - **Games:** v5 won trl1 (commander), trl3, trl4 (phi); trl2 (the slip) had no winner line and v5 behind on income (911 v 1660).
+
+## #136 (2026-12-25) Stuns nobody follows up, and packs that run from one fighter (CORE_v5_BANDS_VECH, question #267)
+- **Problem.** 42% of the units Shurikens stunned had no gun of ours within 7 s; most packs that ran did so from one enemy fighter.
+- **Root cause.** No "can our ground get there" test for raid packs; the danger test counted their fighters and never ours.
+- **Measure.** `[WING] ... follow-up:` rows (targets looked at with / without our ground there) and `[WING] pack N runs: / stays:`.  The stuns themselves were counted from replays (each enemy unit stunned near a Shuriken, seconds until one of our guns has it in range).
+- **Before -> after:** nobody within 7 s 42% -> 4% (15%, 25% on the way); killed while stunned 47% -> 62-76%; stunned units killed a game ~50 -> 67-87.

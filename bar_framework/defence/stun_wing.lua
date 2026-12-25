@@ -68,6 +68,9 @@ M.CFG = {
     FLEE_R    = 1800,    -- ... or this close and coming at them: closing at CLOSING /s or more (a Valiant does 298; at 60 and 2200 they ran from
     CLOSING   = 150,     --     patrols that never came, game 20261222_184344)
     RAID_CAP  = false,   -- n (air1, 9:05: "2 units need 30", all 15 waited at home and no strike went out 7:35-10:50): this many + those for its AA answer any raid, counted as for a strike
+    ESC_STAND = false,   -- n (#267, 2026-12-25: 13 Shurikens with 3-16 fighters ran from ONE enemy fighter, most of the runs of 5 games): with n of our
+                         -- fighters within STAND_R per enemy fighter there they do not run, and they go to a raid with fighters over it
+    STAND_R   = 2000,
     SAFE_R    = 450,     -- this close to the AA they run to = there
     CLEAR_S   = 4,       -- no such fighter for this long: over
     FIG_HOLD_R = 1500,   -- no pack goes to a raid with an enemy fighter this close to it (the escort clears it first if it is ESC_VS x as many)
@@ -84,6 +87,13 @@ M.CFG = {
     -- easily ... only when there is a decent picture of what is there"; question #87; false = off, true or a table of M.STRIKE's keys): with no raid to
     -- answer, the Shurikens stun a small enemy group that is next to our own ground units, hold it while those kill it, and go home.
     STRIKE    = false,
+    -- FOLLOW_UP { T, T_RAID, T_GO, K, ECO_R, MIN_V } (false = off; user 2026-12-25: "going too deep ... there is always a unit behind the first ones all the way to the lab.  There is no point having the
+    -- shuriken stun units that are further than the army can reach ... you just always want to bring follow up"; 424 stuns in 4 games: 42% with none of our ground within 7 s, 25% of those died
+    -- stunned; 31% with some within 2 s, 81% died; question #267).  A target counts when ground units / guns of ours worth K x it have it in range within T s (strikes), T_RAID s (raids: a stun lets
+    -- them catch up), T_GO s when a pack is sent; or it is a raider within ECO_R of our eco.  So the pack stays on the front ones and does not follow the line of units behind them.
+    FOLLOW_UP = false,
+    SCOUT_MIN = false,   -- n: from this many Shurikens on the labs are asked for an air scout of their own (area_defence), it flies SCOUT_NEAR from the target, beside the pack (user 2026-12-25)
+    SCOUT_NEAR = 500,
     AA_NAMES  = { cormist = true, corsent = true, coraak = true, corcrash = true, armsam = true, armyork = true, armaak = true, armjeth = true },
 }
 
@@ -239,6 +249,23 @@ function M.New(o)
             end
         end
         return best, n
+    end
+    -- the enemy fighters round (x, z) are the escort's job: enough of it is near (all = those free to fly out with a new pack, wherever they are)
+    local function Stands(x, z, r, all)
+        if not C.ESC_STAND then return false end
+        local _, n = Danger(x, z, r, true)
+        local have = 0
+        if all then
+            for uid, at in pairs(esc) do if uid ~= scout and not at then have = have + 1 end end
+        else                                 -- any fighter of ours, not only the pack's (fu2: 68 of 73 runs had 1.5 x theirs within 2200, few of them within 1200)
+            for defID, uids in pairs(OwnByDef()) do
+                if IsFig(defID) then for _, uid in ipairs(uids) do
+                    local ex, _, ez = Spring.GetUnitPosition(uid)
+                    if ex and (ex - x) ^ 2 + (ez - z) ^ 2 <= C.STAND_R ^ 2 then have = have + 1 end
+                end end
+            end
+        end
+        return have >= C.ESC_STAND * n, n
     end
     -- our nearest ground AA to run to: not one the enemy fighter is nearer to than they are; none: home
     local function SafeAA(x, z, foe)
@@ -410,6 +437,45 @@ function M.New(o)
 
     -- 1 Hz: who escorts, which scout, where our AA stands
     local TAKE = { HOME_GUARD = true, AIR_SCREEN = true, MUSTER = true, LINE = true, BLOB = true }
+    -- FOLLOW_UP: ours that can kill what is stunned near (x, z), and what of it has (tx, tz) in range within s seconds
+    local FU = C.FOLLOW_UP and { T = 2.5, T_RAID = 4, T_GO = 6, K = 0.5, ECO_R = 600, MIN_V = 60, R = 1500 } or nil
+    if FU then for k, v in pairs(type(C.FOLLOW_UP) == "table" and C.FOLLOW_UP or {}) do FU[k] = v end end
+    local fus = { ok = 0, no = 0, left = 0 }
+    local function Killers(x, z)
+        local l = {}
+        for _, uid in ipairs(Spring.GetUnitsInCylinder(x, z, FU.R, SW.team or Spring.GetMyTeamID()) or {}) do
+            local defID = Spring.GetUnitDefID(uid)
+            local d = defID and UnitDefs[defID]
+            if d and not d.canFly and #(d.weapons or {}) > 0 and not (d.customParams or {}).iscommander and not Kind(defID).aa and not C.AA_NAMES[d.name] then
+                local v = (d.metalCost or 0) + (d.energyCost or 0) / 70
+                local _, _, _, _, b = Spring.GetUnitHealth(uid)
+                if v >= FU.MIN_V and (b or 1) >= 1 then
+                    local ux, _, uz = Spring.GetUnitPosition(uid)
+                    l[#l + 1] = { x = ux, z = uz, v = v, r = 0.95 * (d.maxWeaponRange or 200), sp = d.speed or 0 }
+                end
+            end
+        end
+        return l
+    end
+    local function Followed(l, defID, x, z, s)
+        local d = UnitDefs[defID or -1]
+        local want, v = FU.K * (d and (d.metalCost or 0) + (d.energyCost or 0) / 70 or 100), 0
+        for _, m in ipairs(l) do
+            local reach = m.r + m.sp * s
+            if (m.x - x) ^ 2 + (m.z - z) ^ 2 <= reach * reach then v = v + m.v; if v >= want then return true end end
+        end
+        return false
+    end
+    local function NearEco(area, x, z) return area and area.Dist and area.Dist(x, z) <= FU.ECO_R or false end
+    -- a raid or a group: is there anybody to kill what they stun?
+    local function AnyFollowed(t, s)
+        local l = Killers(t.x, t.z)
+        for _, id in ipairs(t.ids or {}) do
+            local ex, _, ez = Spring.GetUnitPosition(id)
+            if ex and Followed(l, Spring.GetUnitDefID(id), ex, ez, s) then return true end
+        end
+        return false
+    end
     local function Escort(frame, nS)
         local by = OwnByDef()
         ourAA = {}
@@ -456,7 +522,7 @@ function M.New(o)
             for _, uid in ipairs(sd and by[sd.id] or {}) do
                 local role = ARMY.RoleOf(uid)
                 local x, _, z = Spring.GetUnitPosition(uid)
-                if x and (role == nil or role == "PICKET") and not (Spring.GetUnitIsBeingBuilt and Spring.GetUnitIsBeingBuilt(uid)) then
+                if x and (role == nil or role == "PICKET" or C.SCOUT_MIN and role == "WAVE" and WG and WG.LabOrders and WG.LabOrders.Origin(uid) == "defence:wing_scout") and not (Spring.GetUnitIsBeingBuilt and Spring.GetUnitIsBeingBuilt(uid)) then
                     local d = (x - (SW.waitX or x)) ^ 2 + (z - (SW.waitZ or z)) ^ 2
                     if not bd or d < bd then scout, bd = uid, d end
                 end
@@ -554,6 +620,16 @@ function M.New(o)
                         end
                     end
                     t.x, t.z = t.x / #t.ids, t.z / #t.ids
+                    if FU then                                          -- (only the ones our ground gets at: the front ones)
+                        local l, ids2, x2, z2 = Killers(t.x, t.z), {}, 0, 0
+                        for _, id in ipairs(t.ids) do
+                            local ex, _, ez = Spring.GetUnitPosition(id)
+                            local did = ex and Spring.GetUnitDefID(id)
+                            if ex and Followed(l, did, ex, ez, FU.T_GO) then ids2[#ids2 + 1] = id; x2, z2 = x2 + ex, z2 + ez end
+                        end
+                        t.alone = #ids2 == 0
+                        if #ids2 > 0 then t.v = t.v * #ids2 / #t.ids; t.ids, t.x, t.z = ids2, x2 / #ids2, z2 / #ids2 end
+                    end
                     t.what = (UnitDefs[r.defID] or {}).name
                     local pool = {}
                     for _, s in ipairs(free) do if (s.x - t.x) ^ 2 + (s.z - t.z) ^ 2 <= ST.GO_R ^ 2 then pool[#pool + 1] = s end end
@@ -567,7 +643,8 @@ function M.New(o)
                     if #pool >= ST.MIN and not held then
                         local no
                         t.mates, t.mx, t.mz, t.ml = Mates(t.x, t.z, ST.MATE_R)
-                        if t.mates < ST.MATE_K * t.v then no = "no ground units there"
+                        if t.alone then no = "no follow-up"
+                        elseif t.mates < ST.MATE_K * t.v then no = "no ground units there"
                         elseif t.v < ST.MIN_V then no = "not worth it"
                         else
                             local aaW
@@ -603,7 +680,7 @@ function M.New(o)
                             elseif Resting(t, frame) then no = "resting"
                             else
                                 no = Guarded(frame, recs, t.x, t.z, #pool)
-                                if not no and C.ESCORT and Danger(t.x, t.z, C.FIG_HOLD_R, true) then no = "fighters" end
+                                if not no and C.ESCORT and Danger(t.x, t.z, C.FIG_HOLD_R, true) and not Stands(t.x, t.z, C.FIG_HOLD_R, true) then no = "fighters" end
                                 if not no and Picture(t.x, t.z) < ST.PIC then no = "picture" end
                             end
                         end
@@ -642,7 +719,7 @@ function M.New(o)
                 local b = min(d, ST.FOLLOW_R + k * AN.BACK)
                 gx, gz = rx + dx / d * b, rz + dz / d * b
             end end
-            if Guarded(frame, recs, gx, gz) or (C.ESCORT and Danger(gx, gz, C.FLEE_R)) then rx = nil
+            if Guarded(frame, recs, gx, gz) or (C.ESCORT and Danger(gx, gz, C.FLEE_R) and not Stands(gx, gz, C.FLEE_R)) then rx = nil
             else
                 local n, most = 0, max(ST.FOLLOW, min(ST.FOLLOW_MAX, floor(ST.FOLLOW_F * #free)))
                 table.sort(free, function(a, b) return a.uid < b.uid end)
@@ -661,6 +738,7 @@ function M.New(o)
         end
     end
 
+    function SW.FollowStats() return FU and fus or nil end
     function SW.Escorts() local n = 0; for _ in pairs(esc) do n = n + 1 end; return n, scout end
 
     function SW.Plan(frame, ids, threats, hx, hz)
@@ -700,7 +778,8 @@ function M.New(o)
             if not taken[t.id] and (t.dEco or 0) <= C.GO_R then
                 local need = RaidNeed(t)
                 local go = max(C.MIN_PACK, ceil(((t.dEco or 0) <= C.URGENT_R and 1 or C.SAFE) * need))
-                if need >= C.SMALL or (need > 0 and (t.dEco or 0) <= C.URGENT_R) then
+                if FU and not NearEco(t.area, t.x, t.z) and (t.dEco or 0) > FU.ECO_R and not AnyFollowed(t, FU.T_GO) then fus.left = fus.left + 1      -- (nobody there to kill them)
+                elseif need >= C.SMALL or (need > 0 and (t.dEco or 0) <= C.URGENT_R) then
                     cand[#cand + 1] = { t = t, need = need, go = go }
                     if #home < go and (not short or go > short.go) then short = cand[#cand] end
                 end
@@ -711,7 +790,7 @@ function M.New(o)
             if not saving and not alarm and #home >= c.go and not Resting(c.t, frame) then
                 local nFig = 0
                 if C.ESCORT then _, nFig = Danger(c.t.x, c.t.z, C.FIG_HOLD_R, true) end
-                if nFig == 0 then Launch(frame, c.t, c.need, home)
+                if nFig == 0 or Stands(c.t.x, c.t.z, C.FIG_HOLD_R, true) then Launch(frame, c.t, c.need, home)
                 else
                     stats.figHeld = stats.figHeld + 1
                     local nE, aa = 0, 0
@@ -794,11 +873,18 @@ function M.New(o)
 
     local function Foes(frame, p)
         local out = {}
+        if FU and (not p.kl or frame - p.klF >= 9) then p.kl, p.klF = Killers(p.x, p.z), frame end
         for _, eid in ipairs(Spring.GetUnitsInCylinder(p.x, p.z, C.ENGAGE_R, Spring.ENEMY_UNITS or -4) or {}) do
             local defID = Spring.GetUnitAllyTeam(eid) ~= o.allyID and Spring.GetUnitDefID(eid)
             local k = defID and Kind(defID)
             local x, _, z = Spring.GetUnitPosition(eid)
-            if k and k.mobile and x and (not p.strike or AN and k.aa or Reach(p.ml or {}, x, z, ST.REACH + ST.REACH_IN)) then
+            local take = k and k.mobile and x and (not p.strike or AN and k.aa or Reach(p.ml or {}, x, z, ST.REACH + ST.REACH_IN))
+            if take and FU and not k.aa then
+                local sd = seen[eid]
+                take = Followed(p.kl, defID, x, z, (p.strike and FU.T or FU.T_RAID) * (sd and sd.st and 1.5 or 1)) or not p.strike and NearEco(p.area, x, z)
+                if take then fus.ok = fus.ok + 1 elseif k.armed then fus.no = fus.no + 1 end
+            end
+            if take then
                 local hp, mhp, _, _, build = Spring.GetUnitHealth(eid)
                 local emp = hp and select(3, Spring.GetUnitHealth(eid)) or nil
                 if not (build and build < 1) then
@@ -897,6 +983,10 @@ function M.New(o)
         for _, s in ipairs(mine) do p.cx, p.cz = p.cx + s.x / #mine, p.cz + s.z / #mine end
         if C.ESCORT then
             local foe, n = Danger(p.cx, p.cz, C.FLEE_R)
+            if foe and Stands(p.cx, p.cz, C.FLEE_R) then
+                foe = nil
+                if not p.stood then p.stood = true; stats.stood = (stats.stood or 0) + 1; Say(frame, "pack %d stays: %d enemy fighters are for the escort", p.id, n) end
+            end
             if foe then
                 if p.phase ~= "flee" then
                     p.phase, p.n1, p.runF = "flee", #mine, frame
@@ -1076,7 +1166,15 @@ function M.New(o)
         end
         if scout and Spring.GetUnitDefID(scout) then
             local x, z = SW.waitX, SW.waitZ
-            if lead then if lead.phase == "flee" then x, z = lead.gx, lead.gz else x, z = Side(lead) end end
+            if lead then
+                if lead.phase == "flee" then x, z = lead.gx, lead.gz
+                elseif C.SCOUT_MIN and lead.phase == "in" then x, z = lead.x + (lead.ux or 0) * C.SCOUT_NEAR, lead.z + (lead.uz or 0) * C.SCOUT_NEAR      -- (near enough to see the AA behind them)
+                else x, z = Side(lead) end
+            elseif C.SCOUT_MIN then                                    -- no pack out: with those that go along with the raid
+                local n, fx, fz = 0, 0, 0
+                for _, g in pairs(SW.follow or {}) do n, fx, fz = n + 1, fx + g.x, fz + g.z end
+                if n > 0 then x, z = fx / n, fz / n end
+            end
             if x then ARMY.Claim(ARMY.PRIO.RESPOND, scout, { role = "STUN_ESC", cmd = CMD_MOVE, x = x, z = z, eps = 150, interval = 15, route = false }, frame) end
         end
     end
