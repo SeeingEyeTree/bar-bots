@@ -1933,7 +1933,7 @@ those by Gators, Brutes and fighters (Banishers and the rest were not tracked).
 - The user's fighters killed 34 Shurikens and 28 Finches, and cost more than they killed. ~44 of the 49 fighters lost have no killer in the log (cause unknown).
 - To try: ground and Shurikens pick the same target. Measure: share of stuns with our ground within 500, and share killed before it wears off.
 
-### #264 When to stop caring about trades and just kill things (user 2026-12-24, after the second game v Blitz) -- `queued, first look done`
+### #264 When to stop caring about trades and just kill things (user 2026-12-24, after the second game v Blitz) -- `parked: user "I think it is mostly fine it is a safer way to play"`
 "the bot does not know when to just send it. It doesn't know when it needs to stop careing about trading well and just killing enemy value"
 - **Game:** `2026-12-25_05-22-36-095` (user's own; CORE_v5 + the user v CORE_T1G_BLITZ), won on a commander kill at ~16:35. No order lag (median 3-6 frames all game).
 - **State (our ground army v the bot's estimate of theirs):** 9:22 13.5k v 6.6k; 11:48 21.8k v 10.0k; 13:28 39.6k v 11.9k; 14:02 49.8k v 13.8k; 16:40 100k v 1.1k.
@@ -1943,3 +1943,11 @@ those by Gators, Brutes and fighters (Banishers and the rest were not tracked).
 - **Idea (not built):** a loss budget = our army - what holds theirs + what we build on the way. A place is worth it when what dies there is worth more than the expected loss and the loss fits
   the budget. Grows by itself with the lead, so no single 4 x switch. #263 and #208 are the same family.
 - **Caveat:** the user held part of the army, so not every quiet minute is the bot's.
+
+### #265 Few Shurikens in the user's second Blitz game ("I was not given any shuriken or units ... just want to know what happened") -- `studied, not changed`
+Playbacks of both games (unit finished / destroyed). Game 1 = `04-37-08-590`, game 2 = `05-22-36-095`.
+- Shurikens finished to 13:00: 74 v 40; alive with the wing at 10:30 / 12:30: 35 / 43 v 4 / 6. The bot was short 18-27 of what it wanted from 8:00 to 13:00.
+- T1 air labs finished by 7:30: 4 v 2. Game 2: three more sites (6:57, 8:19, 8:47) went away unfinished, none by the enemy; one of the two labs was reclaimed by our nanos at 10:24
+  while a T2 vehicle lab job had "1 lab to eat". It wanted 5-6 and got no new one until 13:30. Fighters went ahead of Shurikens in the queue.
+- Metal finished 9:00-13:00: eco 52k (34%) v 92k (48%), army 69k (45%) v 56k (29%). At 9:00 3.3k metal lay in the bank.
+- To look at if picked up: why air lab sites are dropped, and the T2 job eating an air lab while air labs are short.
