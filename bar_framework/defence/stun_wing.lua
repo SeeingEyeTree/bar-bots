@@ -594,6 +594,7 @@ function M.New(o)
                             end
                             local s = 30 * (way / ST.SPEED + 2) / max(1, nv)              -- (frames until they are there, the middle of its speeds)
                             t.score = pref * t.v * max(pref > 1 and 1 or ST.SURE, min(1, ST.MATE_EVEN * t.v / max(1, t.mates))) / (1 + way / ST.WAY)
+                                * VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG).Pull(t.x, t.z, "air")      -- (WAR: where our ground goes in)
                             if #pool < t.go then
                                 no = "too few"
                                 if not short or t.go - #pool < short.go - short.near then short = { go = t.go, near = #pool, free = #free, v = t.v } end
@@ -1113,6 +1114,17 @@ function M.New(o)
             end
         end
         if WG then WG.StunStrike = #out > 0 and out or nil end
+        local W = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG)                       -- WAR: the packs that go in, for the bombers, the Banishers and the raid groups
+        if W.On() then
+            for _, p in ipairs(l) do
+                if packs[p.id] and p.cx and p.x then
+                    local units, v = {}, 0
+                    for uid in pairs(p.u) do units[uid] = true; local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]; if d then v = v + (d.metalCost or 0) + (d.energyCost or 0) / 70 end end
+                    W.Post("shurikens:" .. p.id, { owner = "stun_wing", domain = "air", strike = true, phase = p.phase == "in" and "fight" or p.phase == "flee" and "back" or "go", x = p.cx, z = p.cz, tx = p.x, tz = p.z,
+                        value = v, speed = ST_SPEED, units = units }, frame)
+                end
+            end
+        end
         if watched then FlyEscort(frame) end
     end
 

@@ -1406,3 +1406,22 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Measure:** `[SLOT] ... refused: threat` rows before the second block; time from "first block opens" to "slot 1: building".
 - **Before -> after:** 60-61 s in 2 of 10 games -> no refusal in lq1m (ordered 4:43).
 - **Same games, #244:** the job then waited 10-119 s (median 43) for a builder -> a line con is lent after 3-4 s (lp1m, lq1m; `[BND] ... is lent to the spine`).
+## #129 Fighting systems decided on their own units only (2026-12-25, CORE_v5 / BANSHEE_DROP)
+- **Problem** (user): Brutes did not know their Banishers were with them and did not go in; the ground did not go in when the Shurikens did; most systems
+  do not know of the forward cons' static.
+- **Root cause.** `WG.MetalBot` carries signals, not forces or intent. click_army weighs a target against its own group's value; area_defence counts walls and
+  borrowed army (not static, not that our air is on the threat); only defence_interrupts counted static, privately; nobody posted where it was going.
+- **Fix.** `bar_framework/war_state.lua` (option `WAR`), read and written by every fighting system.
+- **Measure:** the `[WAR]` row, every 30 s, `together N%` = the share of strike value going where another strike goes too, with the operations board. Nothing
+  measured this before. `tests/check_war_state.py` stops new modules from skipping it.
+- **Before -> after** (`tests/test_war_state.lua`): 10 Brutes with 6 heavy support units beside them against 30 LLTs turn away (WAR off) / go in (WAR on); alone they
+  turn away in both. **No real game yet**, so `together` has no before / after from a fight.
+
+## #130 Links between modules were dead in real games: a bare `WG` (2026-12-25, CORE_v5 and older)
+- **Root cause.** An included module has no `WG` in BAR (only the widget has). heavy_push, click_army `PUSH_AVOID`, home_defence, needs, guard_runner and
+  raid_response read one anyway behind `if WG and ...`, so they silently did nothing: no push position published, no Lasher / rez orders for the push, no
+  wall reclaim, no guard orders. eco_sim and the test stub define a global `WG`, which hid it.
+- **Fix.** `WG` is passed in at Init.
+- **Measure:** `tests/check_war_state.py` rule 2 (6 modules before -> 0). In a real game: `mb.push` / `push:aa` orders in `[LB]` rows should now appear.
+- **Checked 2026-12-24 (VECH merge):** in our harness games a bare `WG` in an included module IS the widget's (`[WAR] <runtime>: modules' WG was the widget's`, both teams, 3 games), so the "nil" above was not
+  seen there; a lobby game is not checked yet.  Every runtime's Install now binds it (`wg_bind.lua`) and logs what it was; rule 2 of the check is now "each runtime calls wg_bind".

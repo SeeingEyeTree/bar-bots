@@ -402,6 +402,14 @@ function M.Step(frame)
     BM:Step(frame)
     if frame % 15 ~= 0 or not (EI and MM and MM.Ready()) then return end
     if scout and frame % 30 == 0 then ScoutStep(frame) end
+    local W = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG)
+    for i, P in ipairs(pairsOf) do                                         -- WAR: where each pair is going
+        local u = P.u[1]
+        local t = u and P.t and P.t[u]
+        local x, z
+        if t and BM:Busy(u) then x, z = State(u) end
+        if x then W.Post("bombpair:" .. i, { owner = "bomb_pair", domain = "air", strike = true, phase = "go", x = x, z = z, tx = t.x, tz = t.z, value = 130 * #P.u, speed = 215 }, frame) end
+    end
     for _, P in ipairs(pairsOf) do
         local busy, loaded = false, true
         for _, u in ipairs(P.u) do

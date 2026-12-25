@@ -134,6 +134,8 @@ local function Plan(frame, list)
         if c.w >= C.SEEN_MIN then tg[#tg + 1] = { x = c.x / c.n, z = c.z / c.n, need = 1, s = c.w, id = c.id, e = c.e, w = c.w } end
     end
     if #tg == 0 then return nil, "no target known" end
+    local W = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG)
+    for _, t in ipairs(tg) do t.s = t.s * W.Pull(t.x, t.z, "air", "bombwave") end      -- (WAR: where the ground goes in)
     table.sort(tg, function(a, b) if a.s ~= b.s then return a.s > b.s end return a.id < b.id end)
     -- one carpet: the targets within reach of the best one, until the bombers are given out
     local pick, left, cx, cz, w = {}, #list, 0, 0, 0
@@ -343,6 +345,11 @@ function M.Step(frame)
         end
     end
     if frame % 15 ~= 0 then return end
+    local W = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG)
+    if S.st ~= "idle" and W.On() and M.At then                               -- WAR: the wave, where it is and what it bombs
+        local x, z = M.At()
+        if x then W.Post("bombwave", { owner = "bomb_wave", domain = "air", strike = true, phase = S.st == "pass" and "fight" or "go", x = x, z = z, tx = S.cx, tz = S.cz, value = 130 * n, speed = 215 }, frame) end
+    end
     local list, hp, loaded = {}, 0, 0
     for u, m in pairs(men) do
         if frame % 60 == 0 then BM:Hold(u, frame) end

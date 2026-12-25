@@ -37,6 +37,11 @@ M.CFG = {
     FLEE_R    = 1000,    -- an enemy commander's death blast (AoE 700 + margin): our aircraft this close fly straight on ...
     FLEE_TO   = 1500,    -- ... this far ...
     FLEE_S    = 3,       -- ... for this long
+    -- WAR (2026-12-25; true, or a table of bar_framework/war_state.lua's M.CFG keys): the shared state (A.war, nil = off).  The lanes, strikes, drop and
+    -- Tick pairs post what they do; lanes, strikes, the drop and the Ticks prefer bases the others are attacking, and Centurions near a commander count
+    -- everything else fighting it.  A NEW ARMY MODULE posts and asks too (tests/check_war_state.py).
+    WAR       = false,
+    WAR_DEF_R = 900,     -- (enemy ground value this close to a base defends it)
 }
 
 -- the kinds the army owns from birth, wherever they come from
@@ -142,6 +147,24 @@ function M.New(S)
         return d and ((d.metalCost or 0) + (d.energyCost or 0) / 60) or 0
     end
 
+    -- WAR: post a group's operation (units = a list); the value of one enemy place to a module because the others go there (1 = nobody, or WAR off)
+    function A.Post(key, owner, domain, phase, units, tx, tz, strike)
+        if not A.war then return end
+        local x, z, n, v, sp, set = 0, 0, 0, 0, nil, {}
+        for _, u in ipairs(units) do
+            local ux, uz = A.Pos(u)
+            local def = Spring.GetUnitDefID(u)
+            if ux and def then
+                x, z, n, v, set[u] = x + ux, z + uz, n + 1, v + A.Value(def), true
+                local s = UnitDefs[def].speed or 60
+                if not sp or s < sp then sp = s end
+            end
+        end
+        if n == 0 then A.war.Drop(key); return end
+        A.war.Post(key, { owner = owner, domain = domain, phase = phase, strike = strike, x = x / n, z = z / n, tx = tx, tz = tz, value = v, speed = sp, units = set }, S.frame)
+    end
+    function A.Pull(x, z, domain, notKey) return A.war and A.war.Pull(x, z, domain, notKey) or 1 end
+
     local mods = {}
     function A.Init(f)
         A.ally = Spring.GetMyAllyTeamID()
@@ -163,6 +186,23 @@ function M.New(S)
         A.drop  = M.MODS.drop.New(A);        mods[#mods + 1] = A.drop
         A.air   = M.MODS.air.New(A);         mods[#mods + 1] = A.air
         A.dgun  = M.MODS.dgun.New(A);        mods[#mods + 1] = A.dgun
+        if C.WAR and S.WG then
+            local W = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(S.WG)
+            A.war = W.Setup{ teamID = S.team, cfg = type(C.WAR) == "table" and C.WAR or nil }
+            -- what is worth taking: the known bases; what holds one: the enemy ground army and guns round it, its commanders at their cost
+            W.Candidates("army", function()
+                local out = {}
+                for _, b in ipairs(A.intel.Bases()) do if b.value > 0 then out[#out + 1] = { x = b.x, z = b.z, value = b.value } end end
+                return out
+            end)
+            W.SetDefence(function(_, x, z)
+                local v = 0
+                for _, r in pairs(A.intel.rec) do
+                    if r.x and not r.prior and (r.armed or r.kind == "com") and not (r.st and r.st.onlyAA) and D(r.x, r.z, x, z) < C.WAR_DEF_R then v = v + A.Value(r.def) end
+                end
+                return v
+            end)
+        end
         A.model.Dump(A)
         A.Log(string.format("init %s team %d ally %d", A.Clock(f), S.team, A.ally))
     end
@@ -315,6 +355,10 @@ function M.New(S)
     end
 
     function A.Tick(f)
+        if A.war and f % 30 < 15 then
+            local ok, err = pcall(A.war.Step, f)          -- (before every module: they ask it)
+            if not ok then Spring.Echo("[LUAERR] army war_state: " .. tostring(err)) end
+        end
         each("Tick", f)
         if f % C.ROW_EVERY < 15 then row(f) end
         if f % 1800 < 15 then ledger(f) end

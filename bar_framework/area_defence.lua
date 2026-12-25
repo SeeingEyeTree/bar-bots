@@ -39,6 +39,10 @@ local M = {}
 M.CFG = {
     R_MAX        = 4000,  -- the main area: buildings this close to the spawn
     COVER_MULT   = 1.2,   -- defenders worth this x the threat
+    -- WAR (2026-12-25, only with unit_runtime WAR, war_state.lua): our static in reach of the member a threat goes for counts as cover, at most
+    -- STATIC_MAX x the need; ground strikes within OTHER_R of the threat count; with our air within AIR_IN_R of it and ground worth AIR_IN_FRAC x the
+    -- need there, the ground goes in with the air.
+    WAR          = { STATIC_MAX = 0.6, OTHER_R = 1000, AIR_IN_R = 1200, AIR_IN_FRAC = 0.35 },
     KEEP_MULT    = 1.8,   -- above this x the need, defenders go back (army first, farthest first)
     WALL_WORTH   = 1.0,   -- the wall's value counts at this x its cost against a need
     REBALANCE    = false,  -- (2026-12-15) an uncovered threat takes borrowed units from threats that keep their need without them
@@ -118,7 +122,7 @@ function M.New(o)
     for k, v in pairs(M.CFG) do C[k] = v end
     BC.Apply("area_defence", C, o.cfg, o.label, M.NIL_OPTIONS)
     local ARMY, UQ, TM, EI, MM, CA = o.ARMY, o.UQ, o.TM, o.EI, o.MM, o.CA
-    local WG = o.WG
+    local WG, WAR = o.WG, o.WAR
     local responding = o.responding
     local myTeamID = o.teamID
     local AD = {}
@@ -400,7 +404,14 @@ function M.New(o)
             for _, w in ipairs(wallsOn[t.id] or {}) do hw = hw + C.WALL_WORTH * wall.Value(w) end
             for _, u in ipairs(airMine[t.id] or {}) do ha = ha + u.v end
             for _, u in ipairs(armyMine[t.id] or {}) do hm = hm + u.v end
-            h = hw + hm                                  -- (air is not value: user 2026-11-08 "air does not add to value it just goes in and stuns")
+            t.hStatic, t.hOther = 0, 0
+            if WAR then
+                -- WAR (2026-12-25, user: "Most things also don't know about the static defense that the forward cons make"): our guns that reach the
+                -- member it goes for, and a raid group / the push fighting there anyway.  At most STATIC_MAX x the need: some units always answer.
+                t.hStatic = math.min(WAR.StaticCover(t.ex, t.ez), C.WAR.STATIC_MAX * t.need)
+                t.hOther = WAR.StrikeNear(t.x, t.z, C.WAR.OTHER_R)
+            end
+            h = hw + hm + t.hStatic + t.hOther           -- (air is not value: user 2026-11-08 "air does not add to value it just goes in and stuns")
             t.hWall, t.hAir, t.hArmy = hw, ha, hm
             return h
         end
@@ -659,7 +670,24 @@ function M.New(o)
             local defs = {}
             for _, w in ipairs(wallsOn[t.id] or {}) do for _, u in ipairs(wall.Defenders(w)) do defs[#defs + 1] = u end end
             for _, u in ipairs(armyMine[t.id] or {}) do defs[#defs + 1] = u end
+            if WAR then
+                -- the air squad is on it (or seconds away) and the ground there is worth AIR_IN_FRAC of the need: go in together
+                local av = 0
+                for _, u in ipairs(airMine[t.id] or {}) do if Dist(u.x, u.z, t.x, t.z) <= C.WAR.AIR_IN_R then av = av + u.v end end
+                t.airIn = av > 0 and #defs > 0 and t.hWall + t.hArmy >= C.WAR.AIR_IN_FRAC * t.need
+                if t.airIn and st.airInLog ~= t.id then
+                    st.airInLog = t.id
+                    Spring.Echo(string.format("[WAR] %s air is on #%d (value %.0f): the ground (%.0f) goes in with it", Clock(frame), t.id, t.v, t.hWall + t.hArmy))
+                end
+                local gv, gx, gz, units = 0, 0, 0, {}
+                for _, u in ipairs(defs) do gv, gx, gz, units[u.uid] = gv + (u.v or 0), gx + u.x, gz + u.z, true end
+                if #defs > 0 then
+                    WAR.Post("def:" .. t.id, { owner = "area_defence", phase = "hold", x = gx / #defs, z = gz / #defs, tx = t.x, tz = t.z, value = gv, units = units }, frame)
+                end
+                if av > 0 then WAR.Post("defair:" .. t.id, { owner = "area_defence", domain = "air", phase = "fight", x = t.x, z = t.z, value = av, speed = 200 }, frame) end
+            end
             DA.Mode(t, defs, acfg)
+            if WAR and t.mode == "fight" and WAR.Ops()["def:" .. t.id] then WAR.Ops()["def:" .. t.id].phase = "fight" end
             DA.Push(t, t.have, frame, acfg)
             if t.icpt and not t.icptLogged and (t.mode == "fight" or t.mode == "gather") then   -- army INTERCEPT: where it goes out
                 t.icptLogged = true
@@ -732,7 +760,7 @@ function M.New(o)
         -- per threat (defence_interrupts on the macro side): where it goes, when it arrives, what it needs and what reaches it in time
         local list = {}
         for _, t in ipairs(threats) do
-            list[#list + 1] = { id = t.id, x = t.x, z = t.z, v = t.v, n = t.n, need = t.need, built = t.built or t.have or 0, have = t.have or 0, t = t.tThreat,   -- have: on it NOW (built adds free units in time)
+            list[#list + 1] = { id = t.id, x = t.x, z = t.z, v = t.v, n = t.n, need = t.need, built = (t.built or t.have or 0) - (t.hStatic or 0), have = t.have or 0, t = t.tThreat,   -- have: on it NOW (built adds free units in time)
                                 ex = t.ex, ez = t.ez, dEco = t.dEco, area = t.area and t.area.id or nil, heavy = t.heavy, vx = t.vx, vz = t.vz,
                                 px = t.px, pz = t.pz, off = t.off }
         end

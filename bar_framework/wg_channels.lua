@@ -58,6 +58,7 @@ M.SCHEMA = {
     ArmyShareRequest = { kind = "number" },                         -- army share 0..1 a person set (stance_panel.lua); nil = the bot's own rule
     RezLab      = { kind = "table", fields = { id = "number" } },   -- the line's finished rez lab (rez_lab.lua); lab_rules' "rez-lab" want owns its queue
     ScoutNet    = { kind = "table", open = true },                  -- scout_net.lua API: RequestScout / SacrificeScout / Picture ... (CORE)
+    WarState    = { kind = "table", open = true },                  -- war_state.lua instance (WS.Get(WG)): our forces by place, the operations board, the shared objective
     ArmyGroups  = { kind = "table", open = true },                  -- army_groups.lua API: Groups / Owns / Wants / SpamWanted (the army-group records and their support elements)
     SpamLab     = { kind = "table", fields = { id = "number" } },   -- the line's finished spam lab (spam_lab.lua); lab_rules' "spam-lab" want owns its queue
     ScoutLabs   = { kind = "table", open = true },                  -- { air = id, ground = id } the finished scout labs (scout_lab.lua); lab_rules' "scout-lab" want owns their queues

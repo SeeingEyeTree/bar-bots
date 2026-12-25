@@ -276,6 +276,7 @@ local function Plan(frame, ids)
     end
     -- as far along base -> target as the odds allow
     local txt = {}
+    local W = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG)
     for _, sq in ipairs(squads) do
         local D = math.max(1, sqrt((sq.x - bx) ^ 2 + (sq.z - bz) ^ 2))
         local ux, uz = (sq.x - bx) / D, (sq.z - bz) / D
@@ -287,11 +288,18 @@ local function Plan(frame, ids)
             local e, o = 0, sq.val
             for i = 1, #foes do local r = foes[i]; if (r.x - x) ^ 2 + (r.z - z) ^ 2 <= C.FOE_R ^ 2 then e = e + r.v end end
             for i = 1, #ours do local r = ours[i]; if (r.x - x) ^ 2 + (r.z - z) ^ 2 <= C.OUR_R ^ 2 then o = o + r.v end end
+            o = o + W.StaticCover(x, z)                                       -- (WAR: the forward cons' guns count)
             if e > C.RATIO * o then break end
             gx, gz, gd = x, z, d
         end
         local goal = { x = gx, z = gz, px = -uz, pz = ux, n = #sq.ids }
         for k, uid in ipairs(sq.ids) do units[uid].goal, units[uid].slot = goal, k end
+        if W.On() and #sq.ids > 0 then                                       -- WAR: each group, where it stands and what it goes for
+            local mx, mz, set, sp = 0, 0, {}, nil
+            for _, uid in ipairs(sq.ids) do local x, _, z = spPos(uid); mx, mz, set[uid] = mx + x, mz + z, true; local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]; if d and (not sp or d.speed < sp) then sp = d.speed end end
+            W.Post("banishers:" .. (sq.key or _), { owner = "skirmish", strike = sq.key ~= nil and not tostring(sq.key):find("^h%d"), phase = "go", x = mx / #sq.ids, z = mz / #sq.ids, tx = gx, tz = gz, value = sq.val, speed = sp,
+                units = set }, frame)
+        end
         txt[#txt + 1] = string.format("%d to the %s at (%.0f, %.0f), %.0f%% of the way", #sq.ids, sq.why, sq.x, sq.z, 100 * gd / D)
     end
     if frame - (G.logF or -1e9) >= 900 then

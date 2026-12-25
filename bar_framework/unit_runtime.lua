@@ -25,7 +25,11 @@
 
 local M = {}
 
-M.OPTIONS = { NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE = true, SCOUT_WAVE = true, ENEMY_MODEL = true, CONTEST = true, RETREAT_LOG = true, RAID_PHASE = true, SCOUT_CAP = true, SHADOW = true, EARLY_PAIR = true, EDGE_GUARD = true, HOLDERS = true, BOMB_PAIR = true, WASP_STRIKE = true, ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, RAID_SCOUTS = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
+M.OPTIONS = { WAR = true, SIEGE = true, NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE = true, SCOUT_WAVE = true, ENEMY_MODEL = true, CONTEST = true, RETREAT_LOG = true, RAID_PHASE = true, SCOUT_CAP = true, SHADOW = true, EARLY_PAIR = true, EDGE_GUARD = true, HOLDERS = true, BOMB_PAIR = true, WASP_STRIKE = true, ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, RAID_SCOUTS = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
+-- WAR (user 2026-12-25; nil = off, true or a table of bar_framework/war_state.lua's M.CFG keys): the shared state.  Every unit and gun of ours by place
+-- whoever owns it, what each fighting system is doing, one shared objective.  click_army, heavy_push, area_defence, bomb_run, defence_interrupts and the
+-- stun kills post to it and decide with it: allies beside a group count, a target only winnable together is attacked together, the ground goes in with
+-- the air, the forward cons' static counts as cover.  A NEW FIGHTING SYSTEM takes WAR at its Init, posts and asks (tests/check_war_state.py).
 -- KIDNAP (user 2026-11-23, KIDNAP_BOT; nil = off, true or a table of bar_framework/kidnap.lua's M.CFG keys): the kidnapping tool, one saved-up
 -- strike at a time -- fighters, then Shurikens, then transports are built up; then every fighter, Shuriken and pool transport is reserved
 -- (army_broker Reserve), goes out together, stuns, fills the transports and comes home; the cargo is reclaimed at a jail just outside our base
@@ -43,6 +47,7 @@ M.OPTIONS = { NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE
 -- plan.group_support replaces it while that stance runs.
 
 function M.Install(widget, WG, K)
+VFS.Include("LuaUI/Widgets/bar_framework/wg_bind.lua")(WG, "unit_runtime")
 K = K or {}
 -- On by default for every CORE variant (user 2026-10-25); a bot opts out with REZ_BROKER = false / SCOUT_NET = { CREEP = false }.
 if K.REZ_BROKER == nil then K.REZ_BROKER = true end
@@ -1815,6 +1820,11 @@ local function UpdateStunKill(frame)
             end
         end
         if #keep > 0 then STUN.on[t.id] = keep; nT = nT + 1 end
+        if NET.war and #keep > 0 then                         -- WAR: the crew on a stunned enemy, for the others near it
+            local v, units = 0, {}
+            for _, uid in ipairs(keep) do v = v + Value(spGetUnitDefID(uid)); units[uid] = true end
+            NET.war.Post("stun:" .. t.id, { owner = "stun_kill", phase = "fight", x = t.x, z = t.z, value = v, units = units }, frame)
+        end
     end
     if nT > 0 and frame - STUN.lastLog >= STUN.LOG_EVERY then
         STUN.lastLog = frame
@@ -2111,6 +2121,11 @@ function widget:Initialize()
     if NET.iv.mod then NET.iv.t = NET.iv.mod.New() end
     if NET.av.mod then NET.av.t = NET.av.mod.New() end
     if EI then EI.Init{ UQ = UQ, MM = MM, allyID = myAllyID } end
+    -- WAR: before every fighting system, which get it at their Init
+    if K.WAR and EI and WG then
+        local WSm = Load("war_state")
+        NET.war = WSm and WSm.Get(WG).Setup{ teamID = myTeamID, ARMY = ARMY, EI = EI, UQ = UQ, cfg = type(K.WAR) == "table" and K.WAR or nil } or nil
+    end
     -- unit_runtime SCOUT_WING: the scout labs' units (bar_framework/scout_wing.lua); before scout_net in UnitFinished, so it never sees them
     NET.sw = K.SCOUT_WING and Load("scout_wing") or nil
     -- WASP_STRIKE (2026-12-13, CORE_v5_WASP): Wasps strike as squads (the Supreme bots' gunship code), flak trucks escort them (bar_framework/wasp_strike.lua)
@@ -2182,7 +2197,7 @@ function widget:Initialize()
         NET.caAway = K.RETREAT_AWAY and true or nil   -- RETREAT_AWAY: set into click_army's CFG after its Init (below, in the first GameFrame)
         CA.prof = WG and WG.MetalBotProf or nil      -- (speed refactor: click_army's "ca/..." sub-tags, only while profiling)
         CA.profFn = NET.profFn                       -- ("fn" in the luaprof flag / METALBOT_LUAPROF=fn: also time its helpers, "ca/fn/...")
-        CA.Init{ cfg = Load("bot_config").Preset("click_army", "RAID", K.CLICK_ARMY), label = "RAID_BOT",     -- CLICK_ARMY = { ... }: a variant's click_army tweaks (CORE_ROWS_ECO: the opening raid)
+        CA.Init{ WG = WG, WAR = NET.war, cfg = Load("bot_config").Preset("click_army", "RAID", K.CLICK_ARMY), label = "RAID_BOT",     -- CLICK_ARMY = { ... }: a variant's click_army tweaks (CORE_ROWS_ECO: the opening raid)
                  unseen = function(x, z, f, whole) if SP and SP.NextUnseen then return SP.NextUnseen(x, z, f, whole) end end,   -- (an `and` chain would cut the second return value, z)
                  holdHome = (K.HOLD_HOME or (K.RAID_RESPONSE and K.RAID_RESPONSE.COVER) or K.AREA_DEFENCE or K.RAID_PHASE) and function()
                      if NET.capOn then return false end                  -- CAP: at the unit cap everything goes
@@ -2275,7 +2290,7 @@ function widget:Initialize()
                                 end
                                 return t
                             end)()), label = "RAID_BOT",
-                            ARMY = ARMY, UQ = UQ, TM = TM, CA = CA, MM = MM, EI = EI,
+                            ARMY = ARMY, UQ = UQ, TM = TM, CA = CA, MM = MM, EI = EI, WG = WG,
                             combatUnits = combatUnits, musterPool = musterPool, responding = responding,
                             teamID = myTeamID, allyID = myAllyID, isCommander = IsCommander, lineAdvAt = LineAdvAt,
                             line = function() return nodes, baseX, baseZ, advDir, perpDir end,
@@ -2292,7 +2307,7 @@ function widget:Initialize()
                         cfg = K.AIR_WING, label = "unit_runtime" } end
     -- unit_runtime: bomb_run for stances whose plan has bomb_run (claims at RAID priority, above endgame's BOMBER_WAIT parking)
     BR = EI and K.BOMB_RUN ~= false and Load("bomb_run")      -- (BOMB_RUN = false: no bombing runs at all -- CORE_v5_HUMAN, 2026-11-25, for frame time)
-    if BR then BR.Init{ MM = MM, UQ = UQ, EI = EI, ARMY = ARMY, bombers = bombers, combat = combatUnits, guards = homeGuards, scouts = scoutUnits,
+    if BR then BR.Init{ WAR = NET.war, MM = MM, UQ = UQ, EI = EI, ARMY = ARMY, bombers = bombers, combat = combatUnits, guards = homeGuards, scouts = scoutUnits,
                         cfg = K.BOMB_RUN, label = "unit_runtime" } end
     -- STANCE_BOT: behaviours the stance assigns (stances/<name>.lua: behaviors / cfg per unit).  The kite replaces
     -- slow_front's fast-chargers-only back-off, so that is switched off here and slow_front keeps its hands off a
@@ -2378,6 +2393,9 @@ function widget:Initialize()
     -- SKIRMISH (2026-12-23): Banishers / Demons that keep the enemy at the edge of their range (bar_framework/skirmish.lua)
     NET.skr = K.SKIRMISH and ARMY and MM and EI and Load("skirmish") or nil
     if NET.skr then NET.skr.Init{ ARMY = ARMY, MM = MM, EI = EI, cfg = K.SKIRMISH, CONTEST = { Main = function() return NET.contest and NET.contest.Main and NET.contest.Main() or NET.ep and NET.ep.Main and K.EARLY_PAIR.FRONT and NET.ep.Main() or nil end } } end
+    -- SIEGE (2026-12-24): Negotiators beside our forward guns, on the buildings in their range (bar_framework/siege.lua)
+    NET.siege = K.SIEGE and ARMY and MM and EI and Load("siege") or nil
+    if NET.siege then NET.siege.Init{ ARMY = ARMY, MM = MM, EI = EI, WG = WG, cfg = K.SIEGE } end
     NET.hold = K.HOLDERS and ARMY and MM and EI and Load("holders") or nil
     if NET.hold then NET.hold.Init{ ARMY = ARMY, MM = MM, EI = EI, LIFT = NET.lift, cfg = K.HOLDERS } end
     if K.SUPPORT and CA and ARMY then
@@ -2416,7 +2434,7 @@ function widget:Initialize()
         local ADm = Load("area_defence")
         if ADm then
             NET.ad = ADm.New{ cfg = type(K.AREA_DEFENCE) == "table" and K.AREA_DEFENCE or nil, label = "unit_runtime",
-                ARMY = ARMY, UQ = UQ, TM = TM, EI = EI, MM = MM, CA = CA, HOST = HOST, LIFT = NET.lift, WG = WG,
+                ARMY = ARMY, UQ = UQ, TM = TM, EI = EI, MM = MM, CA = CA, HOST = HOST, LIFT = NET.lift, WG = WG, WAR = NET.war,
                 combatUnits = combatUnits, musterPool = musterPool, responding = responding, teamID = myTeamID, allyID = myAllyID,
                 tookScout = function(uid) NET.pk.units[uid] = nil end,      -- (AIR.WING.ESCORT: a picket scout now flies with the Shurikens)
                 raidAt = function() if NET.ep and NET.ep.Front then return NET.ep.Front() end end,      -- (AIR.WING.STRIKE: whom a few Shurikens go along with)
@@ -2452,7 +2470,7 @@ function widget:Initialize()
     if K.HEAVY_PUSH and ARMY and EI and MM then
         NET.push = Load("heavy_push")
         if NET.push then
-            NET.push.Init{ ARMY = ARMY, EI = EI, MM = MM, teamID = myTeamID, RB = RB, RC = RC,     -- (RB / RC: heavy_push REZ, the squads' rez bots)
+            NET.push.Init{ ARMY = ARMY, EI = EI, MM = MM, teamID = myTeamID, RB = RB, RC = RC, WG = WG, WAR = NET.war,     -- (RB / RC: heavy_push REZ, the squads' rez bots)
                            cfg = type(K.HEAVY_PUSH) == "table" and K.HEAVY_PUSH or nil }
         end
     end
@@ -2935,6 +2953,7 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
     end
     if NET.ep and NET.ep.Take(unitID, unitDefID) then return end     -- EARLY_PAIR: the first N early Grunts, before the army / area_defence see them
     if NET.hold and NET.hold.Take(unitID, unitDefID) then return end     -- HOLDERS
+    if NET.siege and NET.siege.Take(unitID, unitDefID) then return end     -- SIEGE
     if NET.skr and NET.skr.Take(unitID, unitDefID) then return end     -- SKIRMISH
     if NET.eg and NET.eg.Take(unitID, unitDefID) then return end     -- EDGE_GUARD: a guard for the band edge is wanted
     if NET.ws and NET.ws.Take(unitID, unitDefID) then return end     -- WASP_STRIKE: Wasps and flak trucks, before area_defence's air squad / the AA
@@ -3180,6 +3199,7 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDef
     if NET.ep and teamID == myTeamID then NET.Safe("early_pair", NET.ep.Lost, unitID) end   -- EARLY_PAIR
     if NET.hold and teamID == myTeamID then NET.Safe("holders", NET.hold.Lost, unitID) end
     if NET.skr and teamID == myTeamID then NET.Safe("skirmish", NET.skr.Lost, unitID) end
+    if NET.siege and teamID == myTeamID then NET.Safe("siege", NET.siege.Lost, unitID) end
     if NET.eg and teamID == myTeamID then NET.Safe("edge_guard", NET.eg.Lost, unitID) end   -- EDGE_GUARD
     if NET.shd and teamID == myTeamID then NET.Safe("shadow_net", NET.shd.Lost, unitID) end   -- SHADOW
     if NET.ws then
@@ -3400,6 +3420,7 @@ function widget:GameFrame(frame)
     if NET.ep then S("early_pair", NET.ep.Step, frame) end            -- EARLY_PAIR (2 Hz, paces itself)
     if NET.hold then S("holders", NET.hold.Step, frame) end
     if NET.skr then S("skirmish", NET.skr.Step, frame) end
+    if NET.siege then S("siege", NET.siege.Step, frame) end
     if NET.eg then S("edge_guard", NET.eg.Step, frame) end          -- EDGE_GUARD (2 Hz, paces itself)
     if NET.shd then S("shadow_net", NET.shd.Step, frame) end          -- SHADOW (3 Hz, paces itself)
     if NET.LOG_SCT and frame % 450 == 0 then S("sct", NET.SctSnap, frame) end   -- SCT log channel
@@ -3416,6 +3437,7 @@ function widget:GameFrame(frame)
         end
     end
     if EI and frame % MECH.INTEL_PERIOD == 0 then S("enemy_intel", EI.Scan, frame) end
+    if NET.war and frame % 30 == 0 then S("war_state", NET.war.Step, frame) end      -- WAR: before every system that asks it
     if NET.gs and frame % NET.gs.CFG.PERIOD == 0 then                          -- GOALS: the goal system stub (logs only)
         S("goal_system", NET.gs.Step, frame)
         if WG and WG.MetalBot then WG.MetalBot.goal = NET.gs.Last() end
@@ -3506,7 +3528,7 @@ function widget:GameFrame(frame)
         if NET.lift then S("air_lift", NET.lift.Update, frame) end       -- AIR_LIFT: after the elements asked for their lifts
         if NET.kid then S("kidnap", NET.kid.Update, frame) end           -- KIDNAP: after the air lift (its transports are claimed over the lift's)
         if NET.push then S("heavy_push", NET.push.Update, frame) end
-        if NET.contest then S("contest", NET.contest.Update, frame) end
+        if NET.contest then S("contest", NET.contest.Update, frame); S("contest war", NET.contest.Tell, frame) end
         if NET.fscreen then S("fighter_screen", NET.fscreen.Update, frame) end   -- FIGHTER_SCREEN: fighters on posts round the base      -- HEAVY_PUSH: the Pounder / Thug squads
         if NET.spy then S("spy_bomb", NET.spy.Update, frame) end         -- SPY_BOMB: targets and the lab request
     end
@@ -3522,7 +3544,7 @@ function widget:GameFrame(frame)
         NET.DefenceStep(frame)
         if CA then S("click_army", CA.Update, frame) end
     end
-    if NET.contest and frame % 30 == 15 then S("contest", NET.contest.Update, frame) end
+    if NET.contest and frame % 30 == 15 then S("contest", NET.contest.Update, frame); S("contest war", NET.contest.Tell, frame) end
     if K.RETREAT_LOG and ARMY then ARMY.mm = MM; if frame % 30 == 0 and ARMY.RetreatFlush then ARMY.RetreatFlush(frame) end end      -- (RETREAT_LOG: [RETREAT] rows)      -- (CONTEST: 2 Hz, its bursts and pull-backs)
     if frame % 30 == 15 and ARMY.Clock() and ARMY.Clock().AnyHigh() then
         S("sweep", ARMY.Sweep, frame)

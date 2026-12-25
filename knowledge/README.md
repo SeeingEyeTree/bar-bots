@@ -16,6 +16,8 @@ The project's aim is to learn how BAR / RTS is played (CLAUDE.md, "How we work: 
 | File | What |
 |---|---|
 | `game_mechanics.md` | BAR / Spring mechanics the bots rely on (read this first) |
+| `bar_play/README.md` | how top human players actually play, measured from engine playback of 41 tournament 1v1s + 20 high-OS 8v8s (Gex data, `replay_study/`): openings, mex control, what predicts winners, fights, raids, T2, 8v8 seat roles, implications for MetalBot |
+| `bar_play/unit_control.md` | how top players control the army, from the replays' order streams + estimated positions: MOVE not FIGHT, spacing and kiting at range, when to commit or leave (local force incl. towers), range matchups, army groups, raid routes and targets, 8v8 teammates; what perfect play looks like and the gaps in MetalBot |
 | `economy_numbers.md` | measured mex / fusion / Dragon numbers |
 | `unit_catalog.json` | every unit's stats (built by `extract_unit_catalog.py`) |
 | `framework_api.md` | `bar_framework/` module API |
@@ -32,7 +34,7 @@ The project's aim is to learn how BAR / RTS is played (CLAUDE.md, "How we work: 
 Arena studies in `combat/`: `combat/sead_2026-11-26.md` (EMP + bomber SEAD vs a flak block: 12x wins with micro, plain FIGHT never; `--set sead`).
 
 Design notes for the bots and framework pieces: **`game_phases_t1.md` (the user's T1 rules: early raid / defend, THE WINDOW -- "most things defended and at least one raid on the other side", ~7-8 min -- then raids with Incisors vs the Brute + rez-bot reclaim contest; the Mariposa rez study; fire rate)**, `supreme_2026-12-10.md` (SUPREME: Supreme Isthmus team bot, 8 commanders, a planner that searches the eco; spawns picked from the map), `unit_types_2026-12-10.md` (unit types + KNN counterparts across factions, order by type; unit_types_editor.html), `core_t1g_air_2026-11-26.md` (T1 raid opener -> T2 air all-in; NC_AIR_PREP, fighter_screen), `goal_system_2026-11-22.md` (tools + the goal-system stub, the arena's tool tests), `v16_2026-10-09.md` (the main bot), `dragon_eco_2026-10-14.md`,
-`scout_rings_2026-10-12.md`, `session_2026-10-12_stance_framework.md` (stances, behaviours, slot spine),
+`war_state_2026-12-25.md` (the state every fighting system shares), `scout_rings_2026-10-12.md`, `session_2026-10-12_stance_framework.md` (stances, behaviours, slot spine),
 `session_2026-10-13_raid_bot.md` (RAID_BOT), `core_human_2026-10-25.md` (CORE_HUMAN: a person on the army, the logger fix, a read of a game, the Dragon / sink math, the rez lab).
 
 ## `plans/` -- open work

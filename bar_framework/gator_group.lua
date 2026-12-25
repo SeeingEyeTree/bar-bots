@@ -86,6 +86,32 @@ function M.New(X, cfg)
         local t = P.trace[uid]
         if t then X.Log(frame, "lead %d lost, its last %d looks: %s", uid, #t, table.concat(t, " | ")); P.trace[uid] = nil end
     end
+    -- WAR (2026-12-24, war_state.lua; unit_runtime WAR, off: every answer is 0): the body posts what it does, and what of ours fights beside it (Banishers, Brutes of another
+    -- owner, the forward cons' guns) counts in what it dares
+    local WST = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua")
+    local NV = C.MICRO and C.MICRO.NEED_VALUE or 20
+    local function Beside(frame, c, x, z)
+        local W = WST.Get(WG)
+        if not W.On() then return 0 end
+        local mine = c.uids
+        if not mine then mine = {}; for _, u in ipairs(c.list) do mine[u.uid] = true end; c.uids = mine end
+        local _, p = W.Allies(frame, { key = "gators", x = x, z = z, mine = function(uid) return mine[uid] end })
+        return (p.near + p.static) / NV
+    end
+    local PHASE = { fight = "fight", strike = "fight", raid = "fight", dive = "go", to = "go", go = "go", ["hold off"] = "hold", regroup = "form", back = "back", join = "form" }
+    local function Tell(frame, c, isBody, i)
+        local W = WST.Get(WG)
+        if not W.On() or #c.list == 0 then return end
+        local units, v, sp = {}, 0, nil
+        for _, u in ipairs(c.list) do
+            units[u.uid] = true
+            local d = UnitDefs[u.d or Spring.GetUnitDefID(u.uid) or -1]
+            if d then v = v + ((d.metalCost or 0) + (d.energyCost or 0) / 70) * X.HpFrac(u.uid); if not sp or (d.speed or 60) < sp then sp = d.speed end end
+        end
+        local at = isBody and (c.now == "dive" and P.dive or (c.now == "to" or c.now == "raid") and target) or not isBody and c.now == "join" and P.body or c
+        W.Post(isBody and "gators" or "gators:" .. i, { owner = "gator_group", strike = isBody, phase = PHASE[c.now] or "go", x = c.x, z = c.z, tx = at.x, tz = at.z, value = v, speed = sp, units = units }, frame)
+    end
+    local function Lean(x, z) return WST.Get(WG).Pull(x, z, "ground", "gators") end
     local target, com, backing, sayF, mode0, solo = nil, nil, false, -1e9, nil, nil
 
     local SO = G.SPLIT and VFS.Include("LuaUI/Widgets/bar_framework/split_off.lua") or nil
@@ -173,6 +199,7 @@ function M.New(X, cfg)
                 if com then s = s * math.max(0.2, math.min(1, (Dist(rec.x, rec.z, com.x, com.z) - 600) / 1600)) end
                 local shut = false
                 for _, t in ipairs(tried) do if Dist(rec.x, rec.z, t.x, t.z) < G.ELSE_R then shut = true; break end end
+                s = s * Lean(rec.x, rec.z)                             -- (WAR: where the others go too)
                 if shut then s = s * G.ELSE_K
                 elseif target and target.uid == rec.uid then s = s * G.STICKY elseif target and Dist(rec.x, rec.z, target.x, target.z) < 500 then s = s * 1.2 end
                 if (not bs or s > bs) and (deep <= G.EDGE_IN + C.TOUR.OUT or G.DEEP and ours >= G.DEEP and ours >= G.DEEP_K * def or way and def * G.OPEN <= ours) then
@@ -207,6 +234,7 @@ function M.New(X, cfg)
     local function Ally(frame, x, z)
         local A = G.DIVE.ALLY
         if not A then return 0 end
+        if P.cur and WST.Get(WG).On() then return Beside(frame, P.cur, x, z) end
         if not guns or frame - guns.f >= 45 then
             guns = { f = frame }
             local ids = {}
@@ -277,7 +305,7 @@ function M.New(X, cfg)
                 local def = Known(frame, q.x, q.z, D.DEF_R) + Come(movers, q.x, q.z)
                 local ally = Ally(frame, q.x, q.z)
                 if def * (P.dive and P.dive.key == q.key and D.K * D.STAY or k) <= ours + ally then
-                    local s = q.v / (cost + 1500) ^ (D.FAR or 1) / (1 + G.DEF_K * def / ours) * (P.dive and P.dive.key == q.key and D.STICKY or 1)
+                    local s = q.v / (cost + 1500) ^ (D.FAR or 1) / (1 + G.DEF_K * def / ours) * (P.dive and P.dive.key == q.key and D.STICKY or 1) * Lean(q.x, q.z)
                     if not bs or s > bs then best, bs, q.def, q.ally = q, s, def, ally end
                 end
             end
@@ -587,6 +615,8 @@ function M.New(X, cfg)
             local isBody = c == body
             local foes, need, ours = X.Weigh({ allHalf = true, body = isBody, outrange = c.outrange }, c.list, c.x, c.z, isBody and P.dive and {} or zones)
             local arm = ours
+            P.cur = c
+            local beside = Beside(frame, c, c.x, c.z)
             if isBody and G.WHOLE_R then
                 arm = 0
                 for _, u in ipairs(c.list) do if Dist(u.x, u.z, c.x, c.z) <= G.WHOLE_R then arm = arm + u.v end end
@@ -603,6 +633,7 @@ function M.New(X, cfg)
                 elseif was and not P.dive then X.Log(frame, "body's dive is over: ours %.0f, %.0f known round it", arm, Known(frame, c.x, c.z, G.DIVE.DEF_R)) end
             end
             if G.DIVE and G.DIVE.HUNT and P.dive and P.dive.com and com then c.list = Hunt(frame, c.list) end
+            ours, arm = ours + beside, arm + beside                      -- (WAR; the dive's own sums ask for themselves)
             local dc = Dist(c.x, c.z, hx, hz)
             local struck = #c.list > 0 and WithStrike(frame, c, need, ours)
             if isBody then                                              -- who has run past is the reinforcements'
@@ -733,6 +764,7 @@ function M.New(X, cfg)
             end
             if isBody then P.mode, P.needNow = mode, need; mode0 = mode; if mode ~= "hold off" then offF = nil end end
             c.now = mode
+            Tell(frame, c, isBody, _)
             if G.TRACE then
                 for _, u in ipairs(c.list) do
                     local t = P.trace[u.uid] or {}; P.trace[u.uid] = t

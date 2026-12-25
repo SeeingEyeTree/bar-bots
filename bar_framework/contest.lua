@@ -883,7 +883,7 @@ local function FrontsUpdate(frame, units)
                         if rec.c.mobile and not rec.c.air and rec.c.armed and frame - rec.frame <= 1800 then maxArmy = maxArmy + (rec.c.value or 0) end
                     end
                     local sk = WG and WG.MetalBot and WG.MetalBot.skirmishAtFront
-                    local V = fr.V + (sk and frame - sk.frame <= 150 and sk.v or 0)              -- (the Banishers with it count: skirmish.lua)
+                    local V = fr.V + M.Beside(frame, fr, sk and frame - sk.frame <= 150 and sk.v or 0)              -- (the Banishers with it count: skirmish.lua; WAR: everything beside it)
                     local t = PickTarget(frame, fr.cx, fr.cz, V, V >= (C.PRESS or 3) * maxArmy)
                     if t.kind == "army" and MM.Forward and not G.lastResort and MM.Forward(t.x, t.z) < MM.Forward(fr.cx, fr.cz) - (F.BEHIND_SLACK or 300) then
                         G.ban[t.key] = frame + 30 * 30                  -- an enemy army cell behind the front: area defence's (BEHIND)
@@ -1009,7 +1009,7 @@ local function FrontsUpdate(frame, units)
                 -- enter at CMDR_ODDS x its defence in time, stay while >= CMDR_STAY x (game 18:34 vs Blitz: in and out every few seconds at 1.5x)
                 fr.cmDef = def
                 local sk = i == 1 and WG and WG.MetalBot and WG.MetalBot.skirmishAtFront
-                fr.cmV = fr.V + (sk and frame - sk.frame <= 150 and sk.v or 0)               -- (the Banishers behind front 1 count)
+                fr.cmV = fr.V + M.Beside(frame, fr, sk and frame - sk.frame <= 150 and sk.v or 0)               -- (the Banishers behind front 1 count)
                 cmdr = fr.cmV >= ((fr.st == "commander") and (F.CMDR_STAY or 1.0) or (F.CMDR_ODDS or 1.5)) * def
                 if cmdr and frame - (fr.cmLog or -1e9) >= 150 then
                     -- (game 18:34: during the override no Brute was within 350 of the commander -- measure it here: the front's own units)
@@ -1310,6 +1310,27 @@ function M.Update(frame)
         local nb = 0; for _ in pairs(rezBots) do nb = nb + 1 end
         Echo(frame, "summary: %s, %d units (%d in the core, %.0f), enemy near %.0f, rez bots %d, target %s", s, #units, #core, V, L, nb,
             G.target and string.format("%s (%d,%d)", G.target.kind, G.target.x, G.target.z) or "-")
+    end
+end
+
+-- WAR (war_state.lua; off: `else_`): what of ours fights beside the front, whoever owns it, and our guns there
+function M.Beside(frame, fr, else_)
+    local W = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG)
+    if not W.On() then return else_ end
+    local _, p = W.Allies(frame, { key = "front:" .. fr.id, x = fr.cx, z = fr.cz, mine = M.Owns })
+    return math.max(else_, p.near + p.static)
+end
+function M.Tell(frame)
+    local W = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG)
+    if not W.On() then return end
+    for i, fr in ipairs(G.fr or {}) do
+        if fr.cx and #(fr.core or {}) > 0 then
+            local units = {}
+            for _, u in ipairs(fr.core) do units[u.uid] = true end
+            local t = fr.near or i == 1 and G.target or fr.target
+            local at = t and t.x and t or { x = fr.cx, z = fr.cz }
+            W.Post("front:" .. fr.id, { owner = "contest", strike = true, phase = fr.st == "fall" and "back" or fr.near and "fight" or "go", x = fr.cx, z = fr.cz, tx = at.x, tz = at.z, value = fr.V or 0, speed = C.SPEED, units = units }, frame)
+        end
     end
 end
 

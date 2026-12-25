@@ -84,6 +84,7 @@ M.CFG = {
     MOVE_CLEAR  = nil,   -- { AHEAD = 300, MIN_FRAC = 0.15, AT_TARGET_R = 700, HOLD_S = 6 }
     -- CMD_NEAR_R (2026-11-30, user: "If they are pushing pretty close to the commander remove the raid negative modifier"): mb.push.nearCmd is true
     -- while a pushing squad is within this of the enemy commander's last sighting (click_army PUSH_AVOID then lets the raids in).  nil = never.
+    OBJ_W       = 0.6,     -- WAR (war_state.lua): the distance score of a cluster at the shared objective x this (lower = sooner)
     CMD_NEAR_R  = nil,
     -- LAUNCH (2026-11-30, user: "it would be much more effective if it went with 6 rez bots ready and aa, just go a *little* bit later when all the
     -- pieces are ready.  You still need to go as fast as possible"): a forming squad goes when MIN_N Pounders stand at the rally AND REZ of its rez
@@ -143,6 +144,8 @@ local REZ_DEF = {
 }
 
 local ARMY, EI, MM, teamID, Log
+local WG = WG   -- the widget's WG, passed in by Init: a module's bare WG is nil in a real game (2026-12-25)
+local WAR                                 -- war_state.lua (unit_runtime WAR), nil when off
 local RB, RC
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
 local R                                   -- the REZ settings (REZ_DEF + C.REZ), nil when off
@@ -164,6 +167,7 @@ local function Clock(f) return string.format("%d:%02d", math.floor(f / 1800), ma
 function M.Init(o)
     ARMY, EI, MM, teamID = o.ARMY, o.EI, o.MM, o.teamID
     RB, RC = o.RB, o.RC
+    WG, WAR = o.WG or WG, o.WAR
     for k, v in pairs(o.cfg or {}) do
         if k == "CLUSTER" and type(v) == "table" then for k2, v2 in pairs(v) do C.CLUSTER[k2] = v2 end
         else C[k] = v end
@@ -386,6 +390,7 @@ local function PickCluster(sq, cx, cz)
             if ax then s = s * (1 + (AV.K or 1.5) * math.max(0, 1 - Dist(cl.x, cl.z, ax, az) / (AV.R or 3000))) end
             s = s * (1 + (AV.THREAT or 1) * EI.ThreatAt(Spring.GetGameFrame(), cl.x, cl.z, "ground") / my)
         end
+        if WAR and WAR.OnObjective(cl.x, cl.z) then s = s * (C.OBJ_W or 0.6) end      -- WAR: the push leans on the shared objective
         if t and t.key == cl.key then cur, cs = cl, s end
         if Dist(cl.x, cl.z, fx, fz) <= myD + C.AHEAD_SLACK and (not bs or s < bs) then best, bs = cl, s end
     end
@@ -1356,6 +1361,22 @@ function M.Update(frame)
             mb.push = mb.push or {}
             if nearCmd ~= (mb.push.nearCmd or false) then Log(frame, "near the enemy commander: %s (raids %s)", tostring(nearCmd), nearCmd and "free to go in" or "avoid the push") end
             mb.push.pts, mb.push.ptsF, mb.push.nearCmd = pts, frame, nearCmd
+        end
+    end
+    -- WAR: what the push is doing, for everybody else (raids count it as support, the walls know it is not theirs)
+    if WAR then
+        for id, sq in pairs(squads) do
+            local cx, cz = Centroid(sq)
+            if cx then
+                local v, sp = 0, nil
+                for uid in pairs(sq.members) do
+                    local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+                    if d then v = v + (d.metalCost or 0) + (d.energyCost or 0) / 70; if not sp or d.speed < sp then sp = d.speed end end
+                end
+                local push = sq.state == "push" and sq.target ~= nil
+                WAR.Post("push:" .. id, { owner = "heavy_push", strike = true, phase = push and (sq.mode == "fight" and "fight" or "go") or "form", x = cx, z = cz,
+                    tx = push and sq.target.x or cx, tz = push and sq.target.z or cz, value = v, speed = sp, units = sq.members }, frame)
+            end
         end
     end
     if R then RezUpdate(frame) end

@@ -74,7 +74,7 @@ function M.Init(o)
         if M.CFG[k] == nil then Spring.Echo("[DINT] option '" .. tostring(k) .. "' is not a defence_interrupts option (typo?)") end
         C[k] = v
     end
-    S = { C = C, teamID = o.teamID, WG = o.WG, trans = o.trans, frame = 0,
+    S = { C = C, teamID = o.teamID, WG = o.WG, WAR = o.WG and VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(o.WG) or nil, trans = o.trans, frame = 0,
           orders = {},      -- list of { con, defID, x, z, f, tid, site, kind }
           frames = {},      -- [frameID] = { order, nanos = {uid...} }
           built = {},       -- [uid] = { f, site, defID }
@@ -168,6 +168,9 @@ end
 -- Our armed static (and our orders not yet framed) near (x, z), in metal-eq: kind "aa" counts what hits air, else what hits ground
 local function StaticCover(x, z, r, kind)
     local v = 0
+    if kind ~= "aa" and S.WAR and S.WAR.On() then v = S.WAR.StaticCover(x, z) end       -- WAR: every gun of ours that reaches it, not only those within r
+    local reach = v
+    v = 0
     for _, uid in ipairs(Spring.GetUnitsInCylinder(x, z, r, S.teamID) or {}) do
         local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
         if d and (d.speed or 0) == 0 and not d.isFactory and d.weapons and #d.weapons > 0 then
@@ -179,6 +182,7 @@ local function StaticCover(x, z, r, kind)
             if (kind == "aa") == air or (kind ~= "aa" and not air) then v = v + (d.metalCost or 0) * S.C.STATIC_WORTH end
         end
     end
+    v = math.max(v, reach)
     for _, o in ipairs(S.orders) do
         if not o.frameID and o.kind == kind and Dist(o.x, o.z, x, z) <= r then v = v + o.worth end
     end
@@ -371,6 +375,13 @@ function M.Update(frame, res)
         end
     end
     S.orders = keep
+    if S.WAR and S.WAR.On() then                              -- WAR: what is going up, so the units know the place gets a gun
+        for _, o in ipairs(S.orders) do
+            if o.kind ~= "aa" then
+                S.WAR.Post("static:" .. o.x .. ":" .. o.z, { owner = "defence_interrupts", domain = "static", phase = "form", x = o.x, z = o.z, value = o.worth }, frame)
+            end
+        end
+    end
     HoldCons(frame)
     if not fresh then return end
     local income = Income(res)

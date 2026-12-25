@@ -30,6 +30,8 @@ local UR = VFS.Include("LuaUI/Widgets/bar_framework/needs/urgent.lua")
 local LOG_NEED = VFS.Include("LuaUI/Widgets/bar_framework/log.lua").On("NEED")
 
 local M = {}
+local WG = WG   -- the widget's WG, passed in by Init: a module's bare WG is nil in a real game (2026-12-25)
+function M.SetWG(w) WG = w or WG end
 
 M.CFG = {
     MASS_N          = 500,     -- user: "keep the highest quality ~500 (this number is arbitrary) raiding units on the field"

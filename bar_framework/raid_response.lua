@@ -78,6 +78,7 @@ function RR.New(o)
 
     local r = { clusters = {}, cfg = C }
     local ARMY, UQ, TM, CA = o.ARMY, o.UQ, o.TM, o.CA
+    local WG = o.WG or WG       -- the widget's WG: a module's bare WG is nil in a real game (2026-12-25)
     local MM = o.MM                                  -- map_model (HOME_R is measured from the eco footprint; OUR_HALF)
     local combatUnits, musterPool, responding = o.combatUnits, o.musterPool, o.responding
     -- GROUND_EXTERNAL: the module that answers ground raids (area_defence), asked for lazily (it is built after this one)

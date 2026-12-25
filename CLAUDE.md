@@ -74,6 +74,16 @@ group keeps moving; if a group must collect itself it pulls back a little or sto
 - New debug rows on a `log.lua` channel, off by default.
 - Measure with `speed_bench.py`.
 
+**The shared-state rule (user 2026-12-24 / 12-25: "when new things get added on they say what they are doing and there is a shared decision making process").**
+- **The state:** `bar_framework/war_state.lua` (one per team, `WG.WarState`; unit_runtime option `WAR`): our forces by place whoever owns them, our static
+  cover, the operations board (who goes where, with what, forming / going / fighting / holding / pulling back) and one shared objective.
+- **Every new system that orders fighting units or builds defences** takes `WAR` at its Init, then each tick:
+  1. `WAR.Post(key, op, frame)`: what it is doing and wants to do (`Drop` when done; an op not refreshed expires in 3 s; defences: `domain = "static"`);
+  2. asks `WAR.Allies` / `Decide` / `StaticCover` before it goes in, holds or turns away -- never only its own units' value;
+  3. leans its targets toward where the others go (`Pull`, `Objective`).
+- **WG is passed in at Init.** A bare `WG` in an included module is nil in a real game, though it works in eco_sim and the tests.
+- `python tests/check_war_state.py` (in the test suite) fails on a new module that breaks this. Notes: `knowledge/bots/war_state_2026-12-25.md`.
+
 A bot is a **folder** containing three Lua widget files:
 
 | File | Responsibility |

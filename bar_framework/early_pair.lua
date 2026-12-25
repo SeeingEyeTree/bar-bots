@@ -1677,6 +1677,26 @@ function M.Step(frame)
     if PF then PF.Step(frame, zones, blasts) end
     local picks = {}       -- the targets squads have picked this tick (the next squads spread away from them)
     for _, sq in ipairs(squads) do StepSquad(frame, sq, zones, blasts, fresh, picks) end
+    -- WAR (war_state.lua, off: nothing happens): where the scout squads look and where a play goes, for everybody else
+    local W = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG)
+    if W.On() then
+        for _, sq in ipairs(squads) do
+            if next(sq.units) and (sq.play or not (PG and sq.lead)) then
+                local x, z, n, v, sp, units = 0, 0, 0, 0, nil, {}
+                for uid in pairs(sq.units) do
+                    local ux, _, uz = Spring.GetUnitPosition(uid)
+                    local d = ux and UnitDefs[Spring.GetUnitDefID(uid) or -1]
+                    if d then x, z, n, v, units[uid] = x + ux, z + uz, n + 1, v + (d.metalCost or 0) + (d.energyCost or 0) / 70, true; if not sp or (d.speed or 60) < sp then sp = d.speed end end
+                end
+                if n > 0 then
+                    x, z = x / n, z / n
+                    local at = sq.aim or { x = x, z = z }
+                    W.Post((sq.play and "play:" or "scouts:") .. sq.id, { owner = "early_pair", strike = sq.play ~= nil, domain = sq.play and "ground" or "eyes", phase = "go", x = x, z = z, tx = at.x, tz = at.z,
+                        value = sq.play and v or 0, speed = sp, units = units }, frame)
+                end
+            end
+        end
+    end
 end
 
 return M

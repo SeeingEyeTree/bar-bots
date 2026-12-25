@@ -42,6 +42,8 @@ M.DEFAULTS.ADVANCE = false
 -- again 2 s later): the cons, the lab while it makes them and the front's nanos are HIGH priority; the first post is FIRST of the way to their base; at a post a Twin Guard, a nano, a Thistle per AIR_PER
 -- metal of enemy air known, a second Twin Guard, the teeth, the other nanos; ADVANCE moves it STEP at a time.  An LLT begun for the creep is finished.  mb.fwdPost = where it is (defense_crew FRONT_T2).
 M.DEFAULTS.PLAN = false
+-- PATTERN { SIDE, ROW, ... } (user 2026-12-24, his drawing): what the crew does at its post, and when it runs: line_transition/forward_pattern.lua.  Off unless the bot sets it.
+M.DEFAULTS.PATTERN = false
 
 local BPR = VFS.Include("LuaUI/Widgets/bar_framework/build_priority.lua")
 
@@ -252,6 +254,8 @@ function M.Install(X)
         return true
     end
 
+    local PAT = VFS.Include("LuaUI/Widgets/bar_framework/line_transition/forward_pattern.lua").New{ Log = Log, Place = Place, Ours = Ours, Idle = Idle, Army = function(T, k) return X.ArmyMatches(T, k) end }
+
     -- the wall across the way at the post, as contain.lua's gaps read it: sites from the middle outward
     local function PlanPost(T, S, cx, cz, frame)
         local C = S.C
@@ -449,7 +453,7 @@ function M.Install(X)
     function X.ForwardCrewOut(T)
         if not T.CFG.FORWARD_CREW then return true end
         local S = T.fwd
-        return S ~= nil and (S.over or S.made >= S.C.N) or false
+        return S ~= nil and (S.over or S.made >= S.C.N or S.renewed ~= nil) or false
     end
 
     function X.UpdateForwardCrew(T, frame)
@@ -459,6 +463,7 @@ function M.Install(X)
         if (S.wall and S.wall.teeth > 0 or S.old) and frame - (S.gapF or -1e9) >= 8 then      -- (also once the crew is dead)
             S.gapF = frame
         end
+        if C.PATTERN and S.over then PAT.Renew(T, S, frame) end
         if S.over or frame - (S.f or -1e9) < 8 then return end
         S.f = frame
         BPR.Tick(frame)
@@ -529,7 +534,8 @@ function M.Install(X)
             S.brave, S.clearF = frame + 300, -1e9
         end
         if n > 0 and frame < (S.brave or 0) and v <= C.LLT_PER * 1.5 and Dist(ex, ez, cx, cz) > 600 then n = 0 end
-        if n > 0 and Dist(cx, cz, S.hx, S.hz) > 250 then
+        if C.PATTERN and Dist(cx, cz, S.hx, S.hz) > 250 and PAT.Flee(T, S, list, uids, cx, cz, frame) then return end
+        if n > 0 and Dist(cx, cz, S.hx, S.hz) > 250 and not (C.PATTERN and S.wall) then
             if Fight(T, S, list, uids, cx, cz, frame, v, n, eta, ex, ez) then S.clearF = frame; return end
         end
         if S.mode == "fight" then
@@ -564,7 +570,7 @@ function M.Install(X)
                 half = {}
             end
         end
-        if half[1] then for _, uid in ipairs(uids) do if Idle(uid) then Order(uid, REPAIR, { half[1] }) end end; return end
+        if half[1] and not (C.PATTERN and S.wall) then for _, uid in ipairs(uids) do if Idle(uid) then Order(uid, REPAIR, { half[1] }) end end; return end
         if not S.wall then
             -- the ground they gained; no more of it = the post is here
             if not S.bestT or S.togo < S.bestT - C.GAIN then S.bestT, S.bestF, S.stops0 = S.togo, frame, S.stops or 0 end
@@ -595,7 +601,8 @@ function M.Install(X)
             for _, uid in ipairs(uids) do Order(uid, CMD.STOP or 0, {}) end
         end
         if C.PLAN and S.wall and mb then mb.fwdPost = { x = S.px, z = S.pz, ax = S.ax, az = S.az, f = frame } end
-        if S.wall then Post(T, S, list, uids, cx, cz, frame) else Walk(T, S, list, uids, cx, cz, frame) end
+        if S.wall and C.PATTERN then PAT.Step(T, S, list, uids, cx, cz, frame)
+        elseif S.wall then Post(T, S, list, uids, cx, cz, frame) else Walk(T, S, list, uids, cx, cz, frame) end
     end
 
     function X.ForwardCrewCreated(T, uid, defID, builderID)

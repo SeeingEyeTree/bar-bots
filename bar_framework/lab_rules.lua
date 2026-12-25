@@ -39,6 +39,7 @@ M.TABLE_OPTIONS = { "WAR_BUDGET", "SPINE_AIR_LABS", "PUSH", "COMPLEMENT", "UNIT_
 --   aa = scouted mobile AA + scouted enemy armed air + STATIC_W x scouted static AA (static flak mostly guards the enemy's own base)
 
 function M.Install(widget, WG, K)
+VFS.Include("LuaUI/Widgets/bar_framework/wg_bind.lua")(WG, "lab_rules")
 K = K or {}
 do
     local known = {}

@@ -234,6 +234,19 @@ function M.Step(frame)
         if not ok then Spring.Echo("[LUAERR] wasp gunships Fast: " .. tostring(err)) end
     end
     if frame % M.CFG.FLAK_EVERY == 0 then pcall(StepFlak, frame) end
+    if frame % 30 == 0 then                                                  -- WAR: the squads, for the ground near them
+        local W = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(D.WG or WG)
+        for i, sq in pairs(W.On() and A.gun.squads or {}) do
+            local sx, sz, k, set = 0, 0, 0, {}
+            for _, u in ipairs(sq.members or sq.all or {}) do local x, z = A.Pos(u); if x then sx, sz, k, set[u] = sx + x, sz + z, k + 1, true end end
+            local t = type(sq.target) == "table" and sq.target or nil
+            if k > 0 then
+                sx, sz = sx / k, sz / k
+                W.Post("wasps:" .. tostring(sq.id or i), { owner = "wasp_strike", domain = "air", strike = t ~= nil and t.x ~= nil, phase = t and t.x and "go" or "hold", x = sx, z = sz, tx = t and t.x or sx, tz = t and t.z or sz, value = 500 * k, speed = 200,
+                    units = set }, frame)
+            end
+        end
+    end
     if frame % M.CFG.ROW_EVERY == 0 and (stat.taken + stat.flak) > 0 then
         local nw, nf = 0, 0
         for _ in pairs(units) do nw = nw + 1 end

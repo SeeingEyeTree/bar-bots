@@ -1758,3 +1758,30 @@ User: "The concave logic you are using to get flaking damge works really well in
   also while the air labs are held.
 - **eco_sim:** con #7 out 4:27 instead of 5:29 (seed 1); income at 8:00 237 v 232 (3 seeds, noise): the sim never floats as long as a real game does.
 - **Expected v MASS:** 7+ cons at 5:00, bank under 400 from 4:00 to 6:30, income at 6:00 within 10% of theirs.  Cost: ~2 Gators later per con.
+
+### #250 The forward cons: the pattern, no cap, and not walking into death (user 2026-12-24) -- `built, being tested`
+
+- **User:** "They made all the twin guards very close to each other so they could all die to the same aoe and they blocked each others line of sight ... They can also add the pattern forward if it is
+  safe ... they held the position well but stopped adding on things when they had plenty of time to, and they just walked into death for no reason"; "You can get rid of the 6 twin guard cap".
+- **Cause (logs lq1m, lp1b, lo1w):** (1) `TWIN_MAX = 6`, and the move forward needs more than 3,400 to their base while the post already stood at ~3,000: from 11:52 to 18:18 only walls; (2) under attack a
+  gun was placed 60 in front of where the CONS stood, not of the post: guns 16-32 apart, the crew ~400 past its own guns, all three dead there at 12:10-12:19; (3) nothing ever made them leave: the crew of
+  lo1w rebuilt LLTs against an attack it could not hold and died at 9:18-9:28.
+- **Change:** `line_transition/forward_pattern.lua` (`FORWARD_CREW.PATTERN`): rows 112 apart, guns 160 apart, every second row shifted by half, two walls ahead of each gun, all measured from the post; grows
+  a row forward when that ground is safe, else wider; no building where an enemy can shoot; back 900 when what is near is worth 1.5 x ours; another crew (3 times) when the guns still stand.
+- **Expected:** guns 100+ apart, guns still being added after 12:00, no con dead ahead of its guns.
+
+### #251 Negotiators from the ground we hold (user 2026-12-24) -- `built, being tested`
+
+- **User:** "no arbiters/Negotiator were ever made when there were building in range if they were standing near the static.  They could have killed some nanos and labs, to use the position we are holding".
+- **Cause:** nothing asked for them: they are on the labs' blacklist and no system looked at what our guns' ground reaches.  A Negotiator shoots 1,310, a Twin Guard far less.
+- **Change:** `bar_framework/siege.lua` (option `SIEGE`): the best spot beside our own guns, 3-6 Negotiators while 600+ of buildings (labs and nanos x 3) are in range and the ground is ours.
+- **Expected:** a spot found once the post is within ~1,400 of their buildings; nanos and labs dead from it; few Negotiators lost.
+
+### #252 One shared picture for every system that fights (user 2026-12-24) -- `built, being tested`
+
+- **User:** "There is a system that is there to help share information between systems and do shared decision making.  That was part of the problems you were having before ... make sure that in the future when
+  new things get added on they say what they are doing and there is a shared decision making process."
+- **Change:** the branch's `war_state.lua` merged and on in VECH.  Announce themselves: Gators' group and packs, scouts / plays, Shurikens, Banishers, the Brutes' fronts, bomber pairs, the bomber wave,
+  Wasps, the forward crew, the Negotiators, the Tigers (click_army).  Ask it: Gators (who is beside us; where the Shurikens go in), Shurikens and the bomber wave (where the ground goes in), Banishers and Brutes
+  (guns and others beside them), the crew and the Negotiators (is this ground ours).  The rule is in CLAUDE.md and `tests/check_war_state.py` fails on a new module that breaks it.
+- **Expected:** `together` in the [WAR] rows above 30% in the fights of the first 13 minutes; no fewer attacks.

@@ -315,7 +315,7 @@ function M.New(A)
                             local itr = A.intel.rec[it.u]
                             if d < C.SEEK_R and A.Ground(it.x, it.z) > 0 and f >= (T.bad[lead .. ":" .. it.u] or 0)
                                 and not (itr and itr.team and f < (T.baseCool[lead][itr.team] or 0)) then
-                                local sc = it.value / (1 + d / 300)
+                                local sc = it.value / (1 + d / 300) * A.Pull(it.x, it.z, "raid")      -- (WAR: rather where the lanes / strikes keep the enemy busy)
                                 if (d < C.STICKY_R and (not nd or d < nd)) or (not bs or sc > bs) then
                                     if not threatAt(it.x, it.z, C.PAD) then
                                         if d < C.STICKY_R and (not nd or d < nd) then near, nd = it, d end
@@ -331,6 +331,7 @@ function M.New(A)
                         if pick then T.tgtF = T.tgtF or {}; T.tgtF[lead] = f end
                     end
                     if rec then
+                        A.Post("tick:" .. lead, "ticks", "raid", "go", mates, rec.x, rec.z)
                         -- the flank spots: opposite sides, across the line from the pair to the target, at each raider's own max range
                         local dd = math.max(1, D(cx, cz, rec.x, rec.z))
                         local ux, uz = (cx - rec.x) / dd, (cz - rec.z) / dd
