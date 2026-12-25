@@ -1489,3 +1489,11 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Fix:** stun_wing `AA_LONG`, `W_AA_T2 = 6` (VECH).
 - **Measure:** `[WING] pack N: n go for raid ...` against `pack N home ... k of n back`; `killers: coraak`.
 - **Before -> after:** before: 23 sent in three packs, 7 back. After: stub check only (two Manticores: 10 asked for -> 0).
+
+## #139 (2026-12-25) Wasps used on raids while the enemy base stood open, and T2 air labs short of nanos (question #271)
+- **Problem:** games ww1 / wx1 / wx2: 58 raid jobs to 1 base strike; T2 air labs by the bands were not fully fed.
+- **Root cause:** raids outranked the base and could take Wasps from a strike still collecting (one went in with 1 of 10); lab `NANOS` only works for a lab its own con built, and the band nanos belong to the eco.
+- **Fix:** base first, raids only where the ground does not cover them, a strike under way is not robbed (`wasp_wing.lua`); the labs stand in the spine (`AIR2.SPINE`), held against a gantry's crossing (`SetLabMin` `hold`).
+- **Measure:** `[WW]` rows every 30 s: jobs so far raid / help / base / broken off, Wasps made / lost, metal killed.
+- **Before -> after:** jobs raid : base 58 : 1 -> 1 : 10 in we2. Nanos in reach of a T2 air lab 8-14 (two of four labs by the bands) -> 30-55 (spine, eco_sim, 3 seeds).
+- **Still wrong:** v flak most Wasps die before the strike goes in (we2: 97 lost for 15.7k metal killed).

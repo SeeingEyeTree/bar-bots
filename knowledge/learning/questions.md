@@ -2022,9 +2022,30 @@ recorder. Three games, different opponents: strong hints, not proof.
 - **Tested:** two 20-min games v Blitz won, 0 LUAERR; Blitz builds no Manticore, so the rule itself did not act there.
 - **Open:** Brutes / Gators into Cans; in the bot games most Shurikens die to fighters (`corveng` 74 and 63 in a pack).
 
-### #271 Mass T2 air as the follow-up to the Banishers (user 2026-12-25) -- `steps 1 and 2 studied, not in the bot yet`
+### #271 Mass T2 air as the follow-up to the Banishers (user 2026-12-25) -- `first version in VECH, six games won; strikes on a base with flak lose too many Wasps`
 - **User:** "negotiators and shiva are the wrong follow up right after the banishers, they slow the game down ... after the banishers get up to good numbers ~8 or something the next thing to add on is mass air, 4 maxed T2 air labs. The shuriken work well in the early to mid t1 but they start to fall off during mid t2, since there is more flak and aa. If you can't kill aa with air you are just not bringing enough air."
 - **First step (user):** "testing how many wasps and shuriken it takes to kill aa. Test with just wasps first ... a bunch of fights with wasps so we can learn what fights they can win. The air does not need to be able to trade equal value it just needs to be able to know when it can break the aa." Wasps should also help answer raids.
 - **Decided:** Shurikens dying to fighters is fine while they stun what matters; the faster T2 pace (#268) stays off ("the point of eco is to make units not to make more eco"); Shurikens hit by AA they cannot see is fine for now.
 - **Steps:** (1) arena: Wasps v AA; (2) Wasps + Shurikens; (3) the bot: 4 T2 air labs at ~8 Banishers in place of Negotiators / Shivas; (4) Wasps on raids.
 - **Step 1 and 2, answer** (`studies/2026-12-25_wasps_v_aa.md`): Wasps needed = 2.6 x (AA in Furies)^1.4, go at 1.25 x; sharing the targets out is a must (plain FIGHT lost every fight v 4 Furies); under 40 Shurikens add little v flak; 10 Wasps clear most raids in 15-47 s.
+- **Step 3, the user's spec (2026-12-25):**
+  - Wasps' jobs in order: (1) kill any raid coming for the base, enough for each and quickly; (2) if the raids are covered: the main army when it is collapsing; (3) if it is fine: the spot round the enemy base with the least AA, base damage.
+  - Go at 1.5 x the rule, enemy fighters seen against our fighters and Furies near counted in. Nothing safe: wait beside our heavy AA near where they might go in. Waiting is fine for air ("they kill everything or they die killing nothing").
+  - **Changed by the user the same day:** the enemy BASE is the main target, build power and eco; units only to stop a raid from killing the base or the army from collapsing ("they are also just good tools to prevent collapse"). Games ww1 / wx1 / wx2 had it backwards: 58 raid jobs, 1 base strike; in ww1 a cluster worth 12-39k metal with no AA stood on the list 13:24-18:12 with 0 Wasps free. Now: only raids our ground does not cover, within 1,800 of the eco, just enough Wasps; help only when outweighed AND melting; a strike under way is never called back.
+  - **Labs (user):** the band nanos are the eco's, the Wasps' T2 air labs go in the spine (needs `AIR2.SPINE`). By the bands 8-14 nanos reached two of four labs (`NANOS` only works for a lab its own con built). eco_sim, 3 seeds: 30-55 nanos in reach, 2 labs make ~150 Wasps by 19:30 (4 by the bands: 79-126). A gantry ate the first one after 40 s until `SetLabMin` got `hold`.
+  - No Tigers unless the unit cap is a problem: Brutes instead ("brutes do the same thing and are better units and you can make more of them so you can attack a larger area").
+  - T3 starts on any of: an enemy T3 unit or lab seen, 24 Banishers, 4 T2 air labs 70% fed. **Changed by the user the same day:** only once the air labs are fully fed, "at least for now" (`SHIVA.ONLY_FED`).
+  - Every enemy fighter on the map counts against a strike (user: "they can be anywhere on the map very quickly").
+  - Per 10 Wasps at least 3 Hawks and 1 Fury, fighters first; the Furies stay with the Wasps (ground now, transports later).
+  - Agreed: one T2 air lab at a time as the army's metal allows; Shurikens fewer once Wasps are out; a scout looks at the target first; test v Blitz (fighters) and a Blitz with flak.
+- **Games with the base as the target (20 min limit, one each):** wd1, wd2, we1 v Blitz and we2 v BLITZ_FLAK, all won, 0 LUAERR. we1: 8 Wasps on an unguarded cluster, about 9k metal killed by 14:30, 3 came back.
+  we2: 128 Wasps made, 97 lost by 17:30, 15.7k metal killed: five strikes ended "too few left to go in" (14 -> 5, 11 -> 6, 14 -> 7, 15 -> 7, 25 -> 8): they died on the way to the strike or at the place they meet.
+- **Open:** why they die before going in (route and meeting place within reach of AA or fighters?); energy is often low, the next limit on Wasp numbers; T3 did not start in wd1 / wd2.
+
+### #272 How the user flies Wasps and fighters (user 2026-12-25) -- `waiting for the user's game`
+- **User:** "It is fine for them to chase raids ... you are mostly just looking for fights you can decisively win quickly"; "I can control the wasps to show how to use them"; "Also look at how I use figs the bot does not do a great job I would say of using them".
+- **Set up:** `CORE_v5_HUMAN` leaves every Wasp to the person from birth (`HT.Install` ALWAYS `corape`), other units become theirs when ordered. Headless check: 0 LUAERR, both Wasps stayed the person's.
+- **To read after the game:** which fights the Wasps took and turned down (value, AA, fighters, how far from the base), how many went together, how long each fight took, where fighters flew relative to the Wasps. Then loosen or tighten wasp_wing's raid limits (`RAID_FAR`, `RAID_SKIP`) to match.
+
+### #273 Area defence engages too late (user 2026-12-25) -- `queued`
+- **User (screenshot, two groups of ~8 closing on the base from N and S):** "there is no reason to let them get so close to the base, that is more a problem with the area defend, it does not seem to try and kill units until too late".

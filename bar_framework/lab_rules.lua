@@ -1668,6 +1668,8 @@ RegisterWants = function()
             spec.pick = function(lab, frame, slot)
                 local defID, why = pickW(lab, frame, slot)
                 if defID and C.mb and C.mb.waspHold and (UnitDefs[defID] or {}).name == "corape" then return nil end
+                -- mb.hawkHold (needs.lua AIR2): as many Hawks as the Wasps need are there; every other fighter want waits (game wx2: "alarm-fighter" took 80 of the T2 air labs' 87 Hawks, 68 Wasps in all)
+                if defID and C.mb and C.mb.hawkHold and (UnitDefs[defID] or {}).name == "corvamp" then return nil end
                 return defID, why
             end
         end
@@ -2415,6 +2417,18 @@ function widget:GameFrame(frame)
                 local ap = ROLES.Get("lab_t1_air")
                 merged[ap] = { n = math.max(n, (merged[ap] and merged[ap].n) or 0) }
                 lm = merged
+            end
+            -- needs.lua AIR2.SPINE (#271, user 2026-12-25: the nanos by the bands are the eco's, "just try and build them in the spine"): the Wasps' T2 air labs are the spine's
+            local mb2 = WG and WG.MetalBot
+            if mb2 and mb2.airLabsSpine and C.SP.SlotLabs then
+                local st, going, adopted = C.SP.SlotLabs("coraap")
+                mb2.spineAir = { stand = st, going = going }
+                if mb2.airLabsSpine > 0 then
+                    local merged = {}
+                    for k, v in pairs(lm or {}) do merged[k] = v end
+                    merged.coraap = { n = mb2.airLabsSpine + adopted, hold = true }
+                    lm = merged
+                end
             end
             C.SP.SetLabMin(lm)
         end

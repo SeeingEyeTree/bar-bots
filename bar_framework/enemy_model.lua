@@ -54,7 +54,7 @@ function M.Get() return S.m end
 function M.Update(frame)
     if frame - S.last < C.EVERY or not D.EI then return S.m end
     S.last = frame
-    local m = { frame = frame, cls = {}, new = {}, mix = {}, antiNuke = 0, fighters = 0, silos = 0, airLabs = 0, labs1 = 0, labs2 = 0, labs3 = 0, inc = 0, slow = 0, raider = 0, medium = 0, heavy = 0 }
+    local m = { frame = frame, cls = {}, new = {}, mix = {}, antiNuke = 0, fighters = 0, silos = 0, airLabs = 0, labs1 = 0, labs2 = 0, labs3 = 0, t3 = 0, inc = 0, slow = 0, raider = 0, medium = 0, heavy = 0 }
     for _, k in ipairs(KEYS) do m.cls[k], m.new[k] = 0, 0 end
     local by = {}
     for _, rec in pairs(D.EI.Records()) do
@@ -68,6 +68,7 @@ function M.Update(frame)
             if c.silo then m.silos = m.silos + 1 end
             if c.mex then m.inc = m.inc + (c.tech >= 2 and C.MEX2 or C.MEX1) end
             if c.factory then local t = "labs" .. math.min(3, math.max(1, c.tech)); m[t] = m[t] + 1; if AirLab(rec.defID) then m.airLabs = m.airLabs + 1 end end
+            if c.mobile and c.tech >= 3 and not c.commander then m.t3 = m.t3 + 1 end
             if k == "army" then
                 local d = UnitDefs[rec.defID]
                 local e = by[rec.defID]

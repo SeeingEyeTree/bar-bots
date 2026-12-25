@@ -73,6 +73,11 @@ M.CFG = {
     -- SHIVA.FROM_N, FROM_INC (user 2026-12-23: "~12 banishers on the field is the number to swap over to t3 ... After that just mass shiva"): on at FROM_N Banishers alive and FROM_INC m/s for
     -- HOLD_S, whatever ARMY / INC / MATCH say; Banishers then only up to FROM_N.
     SHIVA           = false,
+    -- AIR2 { FROM_N, LABS, FULL_BP, NEXT_FED, OWED_S, FIGS_FIRST, FIGS_PER, FIG_K, FURY_PER, FURY_MAX, N, E_MIN, SHURI } (user 2026-12-25, #271: "banisher into T2 air added on top and then t3"): from
+    -- FROM_N Banishers with a T2 air lab: Hawks first (FIGS_FIRST), then Wasps with FIGS_PER Hawks (FIG_K x their fighters known if that is more) and FURY_PER Furies each; up to LABS T2 air labs, the
+    -- next one (mb.airLabsWanted, t2_direct.lua WHEN.AIR) when those there use NEXT_FED of FULL_BP each and OWED_S seconds of the army's metal lie unspent; Shurikens then only up to SHURI.
+    -- fed = the build power on all of them / (LABS x FULL_BP), a 30 s mean.  Takes the place of WASPS.  [AIR2] rows.
+    AIR2            = false,
     SKIRMISH        = false,        -- (2026-12-23, unit_runtime SKIRMISH; questions #115) Banishers while a T2 vehicle lab of ours stands: K x the enemy ground army known
                                     -- (enemy_model), at least one per BASE_INC m/s, at most one per PER_INC m/s and MAX { UNIT, LAB, K, BASE_INC, PER_INC, MAX }
     ANTINUKE        = false,        -- (2026-12-23, questions #120) mobile anti-nukes (cormabm) from any T2 vehicle lab, not only the spine's: a silo of theirs known -> as many
@@ -471,7 +476,7 @@ function M.Tick(frame, state, strat)
             for _, r in ipairs(byCat.raider or {}) do if shares[r.defID] then T = T + f * shares[r.defID]; shares[r.defID] = (1 - f) * shares[r.defID] end end
             -- (WON: the ground is ours, the same part goes to the assault unit)
             local W = C.SKIRMISH.WON
-            local ad = W and S.gWon and UnitDefNames[W.UNIT or "correap"]
+            local ad = W and S.gWon and UnitDefNames[S.wonCap and W.CAP.UNIT or W.UNIT or "correap"]
             if ad then
                 local f2, T2 = math.max(0, (W.SHARE or 0.6) - f), 0
                 for _, r in ipairs(byCat.raider or {}) do if shares[r.defID] and r.defID ~= ad.id then T2 = T2 + f2 * shares[r.defID]; shares[r.defID] = (1 - f2) * shares[r.defID] end end
@@ -589,27 +594,40 @@ function M.Tick(frame, state, strat)
                     end
                 end
                 if mb then mb.groundLead, mb.groundLeadF = S.gWon and ours / math.max(est, W.MIN_FOE or 4000) or 1, frame end      -- (click_army BIG.CLUMP FINISH)
-                local ad = UnitDefNames[W.UNIT or "correap"]
+                -- CAP { UNIT, FRAC } (user 2026-12-25: "don't build tigers just build brutes, unless unit cap is a problem"): from FRAC of the unit cap the dearer unit
+                local cu = W.CAP and Spring.GetTeamUnitCount and Spring.GetTeamUnitCount(Team()) or 0
+                local most = W.CAP and Spring.GetTeamMaxUnits and Spring.GetTeamMaxUnits(Team()) or 1e9
+                S.wonCap = W.CAP and cu >= (W.CAP.FRAC or 0.85) * most * (S.wonCap and 0.93 or 1) or false
+                local ad = UnitDefNames[S.wonCap and W.CAP.UNIT or W.UNIT or "correap"]
                 local V = C.SHIVA and (type(C.SHIVA) == "table" and C.SHIVA or {})
                 if V then
                     local na = ad and #(Spring.GetTeamUnitsByDefs(Team(), ad.id) or {}) or 0
                     local out = n * Cost(ud.id) + (ad and na * Cost(ad.id) or 0)
                     local on
                     if S.shivaOn then on = (S.wonInc or 0) >= (V.KEEP_INC or 900)
-                    elseif V.FROM_N then on = n >= V.FROM_N and (S.wonInc or 0) >= (V.FROM_INC or 500)
+                    elseif V.FROM_N then
+                        -- FOE_T3, AIR_FED (user 2026-12-25: "T3 starts if we see an enemy t3 unit or lab, or after we have 24 banishers, or 70% fully feed T2 air")
+                        local t3 = V.FOE_T3 and em and (em.labs3 + (em.t3 or 0)) > 0
+                        local fed = V.AIR_FED and S.air2 and S.air2.fed >= V.AIR_FED
+                        on = (n >= V.FROM_N or t3 or fed) and (S.wonInc or 0) >= (V.FROM_INC or 500)
+                        -- ONLY_FED (user 2026-12-25, later: "only do t3 after the air labs are fully fed, at least for now"): AIR_FED alone, or all the Wasps wanted stand (the labs have nothing left to make)
+                        local full = S.air2 and S.air2.full
+                        if V.ONLY_FED then on = (fed or full) and (S.wonInc or 0) >= (V.FROM_INC or 500) end
+                        on = on and true or false
+                        S.t3Why = on and (V.ONLY_FED and (fed and string.format("T2 air %.0f%% fed", 100 * S.air2.fed) or "every Wasp wanted stands") or n >= V.FROM_N and n .. " Banishers" or t3 and "their T3 seen" or string.format("T2 air %.0f%% fed", 100 * (S.air2 and S.air2.fed or 0))) or S.t3Why
                     else on = (S.wonInc or 0) >= (V.INC or 1500) and out >= (V.ARMY or 25000) and ours >= (V.MATCH or 1) * est end
                     if on == (S.shivaOn or false) then S.shivaF = nil
                     else
                         S.shivaF = S.shivaF or frame
                         if frame - S.shivaF >= (V.HOLD_S or 15) * 30 then
                             S.shivaOn, S.shivaF = on, nil
-                            Spring.Echo(string.format("[REACT] %s the Shiva phase is %s: income %.0f, %d %s + %d Tigers, our army %.0f, theirs about %.0f", Clock(frame), on and "ON" or "off", S.wonInc or 0, n, ud.name, na, ours, est))
+                            Spring.Echo(string.format("[REACT] %s the Shiva phase is %s%s: income %.0f, %d %s + %d %s, our army %.0f, theirs about %.0f", Clock(frame), on and "ON" or "off", on and S.t3Why and " (" .. S.t3Why .. ")" or "", S.wonInc or 0, n, ud.name, na, ad and ad.name or "-", ours, est))
                         end
                     end
                     if mb then
                         mb.shivaPhase = S.shivaOn or nil
                         -- LEAD: this many Banishers before FROM_N the first gantry may start (t2_direct.lua WHEN.PHASE); it takes 1-2 min to stand
-                        mb.shivaSoon = S.shivaOn or V.FROM_N and V.LEAD and n >= V.FROM_N - V.LEAD and (S.wonInc or 0) >= (V.FROM_INC or 500) or nil
+                        mb.shivaSoon = S.shivaOn or not V.ONLY_FED and V.FROM_N and V.LEAD and n >= V.FROM_N - V.LEAD and (S.wonInc or 0) >= (V.FROM_INC or 500) or nil
                     end
                     if S.shivaOn and V.FROM_N then want = V.FROM_N
                     elseif S.shivaOn then want = math.min(want, math.max(W.MIN_N or 12, math.ceil((W.HOLD_K or 1.4) * foe / Cost(ud.id)))) end
@@ -623,7 +641,7 @@ function M.Tick(frame, state, strat)
                     if rich ~= (S.gRich or false) then S.gRich = rich; Spring.Echo(string.format("[REACT] %s metal piles up (%.0f banked, %.0f/s): assault units from it %s", Clock(frame), cur, inc, rich and "on" or "off")) end
                 end
                 if S.gWon and ad then
-                    want = math.min(want, math.max(W.MIN_N or 12, math.ceil((W.HOLD_K or 1.4) * foe / Cost(ud.id))))
+                    want = math.min(want, math.max(W.MIN_N or 12, V and V.FROM_N and not S.shivaOn and V.FROM_N + 2 or 0, math.ceil((W.HOLD_K or 1.4) * foe / Cost(ud.id))))
                 end
                 if S.shivaOn then
                     local sd, kd, V2 = UnitDefNames["corshiva"], UnitDefNames["corcat"], type(C.SHIVA) == "table" and C.SHIVA or {}
@@ -655,6 +673,7 @@ function M.Tick(frame, state, strat)
             -- on an allowance, RATE of the income (RATE_BEHIND while the enemy ground army known is worth more than ours), 60 s of it saved up at most
             local room, spent = 1e9, 0
             S.skrFull = want
+            if W and W.CAP and not S.wonCap then aShort = 0 end                                              -- (Brutes: no T2 vehicle lab for them)
             if mb then mb.skirmishShort, mb.skirmishShortF = math.max(0, want - n) + aShort, frame end       -- (line_transition/t2_direct.lua WHEN)
             if K.RATE then
                 local rate = foe > ((mb and mb.armyValue) or 0) and (K.RATE_BEHIND or 0.5) or K.RATE
@@ -769,6 +788,7 @@ function M.Tick(frame, state, strat)
             elseif S.needs.bombopen then M.Drop("bombopen") end
         end
     end
+    if C.AIR2 and frame - (S.air2F or -1e9) >= 60 then S.air2F = frame; M.Air2(frame, C.AIR2, mb) end
     if C.FIGS then
         local F = type(C.FIGS) == "table" and C.FIGS or {}
         local g = state.goal or (mb and mb.goal) or {}
@@ -798,7 +818,7 @@ function M.Tick(frame, state, strat)
             local e, es = Spring.GetTeamResources(Spring.GetMyTeamID(), "energy")
             minc, eOK = mi or 0, not F.E_MIN or (e or 0) >= F.E_MIN * math.max(1, es or 1)
         end
-        if t2lab and eOK then
+        if t2lab and eOK and not (S.air2 and S.air2.on) then
             local n2 = #(Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), pd.id) or {})
             M.Set("figs2", { prio = 3, picks = { pd.name }, want = math.min(F.FLOOR2 or 40, F.FLOOR2_PER and math.ceil(minc / F.FLOOR2_PER) or 1e9), have = n2, unit = "count", ttl = 300, kind = "figs" })
         elseif S.needs.figs2 then M.Drop("figs2") end
@@ -812,10 +832,11 @@ function M.Tick(frame, state, strat)
         if F0 and frame >= (F0.FROM or 0) then
             local _, _, _, mi = Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")
             local want = math.min(F0.N or 16, math.ceil((mi or 0) / (F0.PER_INC or 15)))
+            if S.air2 and S.air2.on and S.air2.nW >= 10 then want = math.min(want, C.AIR2.SHURI or 12) end
             if nStun < want then M.Set("stunfloor", { prio = F0.FIRST and nStun < F0.FIRST and 1 or 2, picks = { "corbw" }, want = want, have = nStun, unit = "count", ttl = 300, kind = "stunfloor" })
             elseif S.needs.stunfloor then M.Drop("stunfloor") end
         end
-        local W = C.WASPS
+        local W = not C.AIR2 and C.WASPS
         if W and (W.SHURI or W.FIGS or W.MIN_INC) then
             local nf = 0
             for _, nm in ipairs({ "corveng", "corvamp" }) do local d = UnitDefNames[nm]; nf = nf + (d and #(Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), d.id) or {}) or 0) end
@@ -863,6 +884,88 @@ function M.Tick(frame, state, strat)
     if frame - (S.logF or -1e9) >= C.LOG_EVERY then
         S.logF = frame
         M.Log(frame)
+    end
+end
+
+-- AIR2: see M.CFG
+local LU = VFS.Include("LuaUI/Widgets/bar_framework/lab_util.lua")
+function M.Air2(frame, A, mb)
+    if not mb then return end
+    local team = Team()
+    local function Have(nm) local d = UnitDefNames[nm]; return d and #(Spring.GetTeamUnitsByDefs(team, d.id) or {}) or 0 end
+    local a = S.air2 or { on = false, fed = 0, bp = 0, nW = 0 }
+    S.air2 = a
+    local stand, all, bp = 0, 0, 0
+    local ours                                                 -- (SPINE: the band's own T2 air lab is the eco's, its build power does not count as fed)
+    if A.SPINE then ours = {}; for _, uid in ipairs(mb.spineAir and mb.spineAir.stand or {}) do ours[uid] = true end end
+    for _, uid in ipairs(Spring.GetTeamUnitsByDefs(team, UnitDefNames.coraap.id) or {}) do
+        all = all + 1
+        if not Spring.GetUnitIsBeingBuilt(uid) then stand = stand + 1; bp = bp + (ours and not ours[uid] and 0 or 1) * math.min(A.FULL_BP or 4600, (select(2, LU.Now(uid, team)))) end
+    end
+    a.bp = a.bp + (bp - a.bp) * math.min(1, (frame - (a.f or frame)) / 900)
+    a.f = frame
+    local full = A.FULL_BP or 4600
+    a.fed = a.bp / ((A.LABS or 4) * full)
+    local nb = Have("corban")
+    if not a.on and stand > 0 and nb >= (A.FROM_N or 8) then
+        a.on = true
+        Spring.Echo(string.format("[AIR2] %s mass T2 air from now on: %d Banishers, %d T2 air lab(s)", Clock(frame), nb, stand))
+    end
+    mb.waspHold = not a.on
+    -- (SPINE.LEAD_N Banishers: the first spine lab goes up already, its nanos and the spot take 1-2 min)
+    if A.SPINE and not a.on and nb >= (A.SPINE.LEAD_N or 5) then mb.airLabsSpine = math.max(1, mb.airLabsSpine or 0) end
+    if not a.on then return end
+    local nW, nH, nF = Have("corape"), Have("corvamp"), Have("corsent")
+    a.nW, a.full = nW, nW >= (A.N or 150)
+    local e, es = Spring.GetTeamResources(team, "energy")
+    local eOK = (e or 0) >= (A.E_MIN or 0.3) * math.max(1, es or 1)
+    local foe = mb.enemyModel and mb.enemyModel.fighters or 0
+    -- (our T1 fighters answer theirs too: game wb2 wanted 47 Hawks while 339 T1 fighters were built)
+    local vd = UnitDefNames.corveng
+    foe = math.max(0, foe - (vd and Have("corveng") * ((vd.metalCost or 0) + (vd.energyCost or 0) / 70) or 0))
+    -- (E_GO: the Wasps go on until the energy is nearly gone, E_MIN only holds new labs back: in wb2 they stopped half the time and everything else went on)
+    local eGo = (e or 0) >= (A.E_GO or A.E_MIN or 0.3) * math.max(1, es or 1)
+    local first, per = A.FIGS_FIRST or 4, A.FIGS_PER or 0.3
+    local wantH = math.min(A.FIGS_MAX or 60, math.max(first, math.ceil(per * (nW + 15)), math.ceil((A.FIG_K or 1.2) * foe / 218)))
+    local wantW = nH >= first and math.min(A.N or 150, math.floor(nH / per) + 10) or 0
+    mb.hawkHold = nH >= wantH or nil
+    mb.furyWant = math.min(A.FURY_MAX or 12, math.max(1, math.ceil((A.FURY_PER or 0.1) * (nW + 5))))
+    if stand > 0 and eGo then
+        M.Set("air2figs", { prio = 2, tier = "urgent", picks = { "corvamp" }, want = wantH, have = nH, unit = "count", ttl = 300, kind = "figs", require = false })
+        M.Set("air2wasps", { prio = 2, tier = "urgent", picks = { "corape" }, want = wantW, have = nW, unit = "count", ttl = 300, kind = "wasps", require = false })
+    else M.Drop("air2figs"); M.Drop("air2wasps") end
+    M.Set("furies", { prio = 2, tier = "urgent", picks = { "corsent" }, want = mb.furyWant, have = nF, unit = "count", ttl = 300, kind = "furies", require = false })
+    -- the next lab
+    local owed = mb.armyOwedS or 0
+    local want = math.max(1, all)
+    if all == stand and stand < (A.LABS or 4) and a.bp >= (A.NEXT_FED or 0.7) * stand * full and owed >= (A.OWED_S or 4) then
+        a.nextF = a.nextF or frame
+        if frame - a.nextF >= 300 then want = stand + 1 end
+    else a.nextF = nil end
+    -- (nothing takes the army's metal at all: another lab whatever the build power on this one)
+    if all == stand and stand < (A.LABS or 4) and eOK and owed >= (A.OWED_MAX or 15) then want = stand + 1 end
+    if not A.SPINE then mb.airLabsWanted = want
+    else
+        -- SPINE { NANOS }: the labs go into the spine, one at a time: the next when each one there has NANOS nanos in reach and the army's metal is still not all spent
+        local sa = mb.spineAir or { stand = {}, going = 0 }
+        local least, n = nil, #sa.stand
+        for _, uid in ipairs(sa.stand) do
+            local x, _, z = Spring.GetUnitPosition(uid)
+            local c, nd = 0, UnitDefNames.cornanotc
+            for _, v in ipairs(x and nd and Spring.GetUnitsInCylinder(x, z, 440, team) or {}) do if Spring.GetUnitDefID(v) == nd.id and not Spring.GetUnitIsBeingBuilt(v) then c = c + 1 end end
+            if not least or c < least then least = c end
+        end
+        stand, all, a.least = n, n + sa.going, least
+        want = math.max(1, all)
+        if sa.going == 0 and n > 0 and n < (A.LABS or 4) and eOK and (least or 0) >= (A.SPINE.NANOS or 16) and owed >= (A.OWED_S or 4) then a.moreF, a.moreN = frame, n + 1 end
+        -- (asked for once, it stays asked for 90 s: a spot takes that long and the energy goes up and down)
+        if a.moreN and frame - a.moreF <= 2700 then want = math.max(want, math.min(a.moreN, A.LABS or 4)) end
+        mb.airLabsSpine = want
+    end
+    if frame - (a.logF or -1e9) >= 900 then
+        a.logF = frame
+        Spring.Echo(string.format("[AIR2] %s Wasps %d of %d, Hawks %d of %d, Furies %d of %d, T2 air labs %d stand, %d in all, %d wanted, %.0f%% of %d full labs fed, %.0f s of army metal unspent%s%s", Clock(frame), nW, wantW, nH, wantH,
+            nF, mb.furyWant, stand, all, want, 100 * a.fed, A.LABS or 4, owed, a.least and ", the least fed has " .. a.least .. " nanos in reach" or "", eOK and "" or eGo and ", energy LOW: no new lab" or ", energy LOW: no new T2 air"))
     end
 end
 

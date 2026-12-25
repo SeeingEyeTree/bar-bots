@@ -13,6 +13,7 @@
 local WAR = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua")
 local M = {}
 M.CFG = { UNIT = "corvroc", LAB = "coravp", RANGE = 1310, USE = 0.95, AHEAD = { 160, 450, 800 }, FAR_K = 1.3, ARMY_MIN = 4000, ARMY_BACK = 350, BEHIND = 90, LOOK = 90, AWAY = 1800, K_BP = 3, WORTH = 600, MIN = 3, PER = 900, MAX = 6, SIDE = 80, OK = 1.0, NEAR = 1100,
+          AFTER_T3 = false,      -- (user 2026-12-25: Negotiators right after the Banishers "slow the game down") true: asked for only in the T3 phase (mb.shivaPhase)
           BAN_S = 60, FLY_S = 9, KEEP = 0.6, PRIO = 3 }
 local C, D
 local units, n = {}, 0                      -- [uid] = { t = target uid, tf = since }
@@ -138,7 +139,7 @@ local function Ask(frame)
     local lab = false
     for _, u in ipairs(ld and Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), ld.id) or {}) do if not Spring.GetUnitIsBeingBuilt(u) then lab = true end end
     local S = G.spot
-    local want = S and not G.back and lab and (S.v or 0) >= C.WORTH and min(C.MAX, C.MIN + floor((S.v - C.WORTH) / C.PER)) or 0
+    local want = S and not G.back and lab and (not C.AFTER_T3 or D.WG.MetalBot and D.WG.MetalBot.shivaPhase) and (S.v or 0) >= C.WORTH and min(C.MAX, C.MIN + floor((S.v - C.WORTH) / C.PER)) or 0
     if want > n then LO.Request("siege", { picks = { C.UNIT }, n = want - n, tier = "high", budget = true, require = false }) else LO.Drop("siege") end
     if want ~= G.want then G.want = want; Log(frame, "want %d Negotiators, have %d", want, n) end
 end

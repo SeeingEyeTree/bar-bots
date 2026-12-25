@@ -25,7 +25,7 @@
 
 local M = {}
 
-M.OPTIONS = { ARMY_ALL = true, WAR = true, SIEGE = true, FORWARD_GUARD = true, MAP_CONTROL = true, FINISH = true, NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE = true, SCOUT_WAVE = true, ENEMY_MODEL = true, CONTEST = true, RETREAT_LOG = true, RAID_PHASE = true, SCOUT_CAP = true, SHADOW = true, EARLY_PAIR = true, EDGE_GUARD = true, HOLDERS = true, BOMB_PAIR = true, WASP_STRIKE = true, ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, RAID_SCOUTS = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
+M.OPTIONS = { ARMY_ALL = true, WAR = true, SIEGE = true, WASP_WING = true, FORWARD_GUARD = true, MAP_CONTROL = true, FINISH = true, NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE = true, SCOUT_WAVE = true, ENEMY_MODEL = true, CONTEST = true, RETREAT_LOG = true, RAID_PHASE = true, SCOUT_CAP = true, SHADOW = true, EARLY_PAIR = true, EDGE_GUARD = true, HOLDERS = true, BOMB_PAIR = true, WASP_STRIKE = true, ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, RAID_SCOUTS = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
 -- WAR (user 2026-12-25; nil = off, true or a table of bar_framework/war_state.lua's M.CFG keys): the shared state.  Every unit and gun of ours by place
 -- whoever owns it, what each fighting system is doing, one shared objective.  click_army, heavy_push, area_defence, bomb_run, defence_interrupts and the
 -- stun kills post to it and decide with it: allies beside a group count, a target only winnable together is attacked together, the ground goes in with
@@ -2415,6 +2415,9 @@ function widget:Initialize()
     if NET.fwg then NET.fwg.Init{ ARMY = ARMY, WG = WG, cfg = K.FORWARD_GUARD } end
     NET.siege = K.SIEGE and ARMY and MM and EI and Load("siege") or nil
     if NET.siege then NET.siege.Init{ ARMY = ARMY, MM = MM, EI = EI, WG = WG, cfg = K.SIEGE } end
+    -- WASP_WING (2026-12-25, #271): mass Wasps with their Furies: raids, then a collapsing front, then the weakest-AA place of their base (bar_framework/wasp_wing.lua)
+    NET.ww = K.WASP_WING and ARMY and MM and EI and UQ and Load("wasp_wing") or nil
+    if NET.ww then NET.ww.Init{ ARMY = ARMY, MM = MM, EI = EI, UQ = UQ, WG = WG, teamID = myTeamID, allyID = myAllyID, main = function() return NET.ep and NET.ep.Main and NET.ep.Main() end, cfg = K.WASP_WING } end
     NET.hold = K.HOLDERS and ARMY and MM and EI and Load("holders") or nil
     if NET.hold then NET.hold.Init{ ARMY = ARMY, MM = MM, EI = EI, LIFT = NET.lift, cfg = K.HOLDERS } end
     if K.SUPPORT and CA and ARMY then
@@ -2961,6 +2964,7 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
         return
     end
     if NET.fwg and NET.fwg.Take(unitID, unitDefID) then return end     -- FORWARD_GUARD
+    if NET.ww and NET.ww.Take(unitID, unitDefID) then return end     -- WASP_WING: Wasps, their Furies, one Finch
     if NET.wv and NET.wv.Take(unitID) then return end     -- SCOUT_WAVE: the scouts it ordered
     if NET.bp and NET.bp.TakeScout(unitID, unitDefID) then return end     -- BOMB_PAIR: the air scout that flies ahead of the bombers
     if NET.sw and NET.sw.Take(unitID, unitDefID) then return end     -- SCOUT_WING: a scout lab's unit is the wing's, before PICKET / scout_net
@@ -3222,6 +3226,10 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDef
     if NET.skr and teamID == myTeamID then NET.Safe("skirmish", NET.skr.Lost, unitID) end
     if NET.fwg and teamID == myTeamID then NET.Safe("fwd guard", NET.fwg.Lost, unitID) end
     if NET.siege and teamID == myTeamID then NET.Safe("siege", NET.siege.Lost, unitID) end
+    if NET.ww then
+        if teamID == myTeamID then NET.Safe("wasp_wing", NET.ww.Lost, unitID)
+        elseif attackerTeam == myTeamID and attackerID then NET.Safe("wasp_wing", NET.ww.Killed, attackerID, (UnitDefs[unitDefID] or {}).metalCost) end
+    end
     if NET.eg and teamID == myTeamID then NET.Safe("edge_guard", NET.eg.Lost, unitID) end   -- EDGE_GUARD
     if NET.shd and teamID == myTeamID then NET.Safe("shadow_net", NET.shd.Lost, unitID) end   -- SHADOW
     if NET.ws then
@@ -3415,7 +3423,7 @@ end
 --   * the person's groups stand on the shared war state ("person:N"), with where they are going, so the bot's groups fight beside them.
 NET.htParked = {}        -- [unitID] = { defID, muster, home, anti, from, sq }   (on NET: the file is at Lua's 200-locals limit)
 NET.htFinished = widget.UnitFinished
-NET.HT_OWNERS = { "fwg", "wv", "bp", "sw", "hold", "siege", "skr", "eg", "ws", "bw", "shd" }        -- NET.<key>.Lost(uid, true)
+NET.HT_OWNERS = { "fwg", "wv", "bp", "sw", "hold", "siege", "ww", "skr", "eg", "ws", "bw", "shd" }        -- NET.<key>.Lost(uid, true)
 function NET.HtLet(uid, defID, p)
     local from = {}
     if NET.ep and NET.ep.Let then p.sq = NET.ep.Let(uid); if p.sq then from[#from + 1] = "raiders" end end
@@ -3614,6 +3622,7 @@ function widget:GameFrame(frame)
     if NET.hold then S("holders", NET.hold.Step, frame) end
     if NET.skr then S("skirmish", NET.skr.Step, frame) end
     if NET.siege then S("siege", NET.siege.Step, frame) end
+    if NET.ww then S("wasp_wing", NET.ww.Step, frame); if WG and WG.MetalBot then WG.MetalBot.waspWing = NET.ww end end
     if NET.fwg then S("fwd guard", NET.fwg.Step, frame) end
     if NET.mc then S("map_control", NET.mc.Step, frame) end
     if NET.fin then S("finish", NET.fin.Step, frame) end

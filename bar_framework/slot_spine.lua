@@ -600,6 +600,18 @@ function M.SetRequired(names) if S then S.required = names end end
 -- least n labs of a type, placed in the free slots nearest (x, z): { [labName] = { n = N, x = X, z = Z } } or nil.  PlanLabs plans them (past the
 -- comp's count); GridFreeSlot picks the slot nearest that point instead of the spine's pull point.
 function M.SetLabMin(t) if S then S.labMin = t end end
+-- the labs of one type in the spine's own slots: { uids that stand }, how many go up, how many adopted ones (no slot) the plan counts with them
+function M.SlotLabs(name)
+    local stand, going, adopted = {}, 0, 0
+    if not S then return stand, 0, 0 end
+    for _, slot in ipairs(S.slots) do
+        if slot.labName == name then
+            if slot.state == "lab" and slot.uid and Alive(slot.uid) then stand[#stand + 1] = slot.uid elseif slot.state == "build" then going = going + 1 end
+        end
+    end
+    for uid, L in pairs(S.labs) do if L.name == name and not L.slot and not L.leaving and Alive(uid) then adopted = adopted + 1 end end
+    return stand, going, adopted
+end
 
 -- ── Sessions (placer states for blocks and slot jobs) ────────────────────────
 
@@ -2898,6 +2910,8 @@ do
         return false
     end
     local function Opp(face) return face == "-v" and "+v" or "-v" end
+    -- (2026-12-25, #271: the Wasps' T2 air labs stood 40 s, then a gantry next door ate them) a lab another system holds a minimum of (SetLabMin with hold = true)
+    local function Held(name) local w = name and S.labMin and S.labMin[name]; return w ~= nil and w.hold == true and (w.n or 0) > 0 end
     function UPG.PickGap(name)
         local px, pz = PullPoint()
         local lm = S.labMin and S.labMin[name]
@@ -2913,6 +2927,7 @@ do
                 local have = UPG.Avail(s.wx, s.wz, SG.Half(name))
                 local score = math.sqrt(Dist2(s.wx, s.wz, px, pz)) - 150 * math.min(have, UPG.Target("t2")) - 400 * cheap
                               - (ConFor(s.nbr, name) and 300 or 0) - (NearT2(s.wx, s.wz) and 300 or 0)
+                if Held(name) then for _, n in ipairs(s.nbr) do if n.state == "lab" and not n.surplusSince then score = score + 600 end end end     -- (rather a spot that eats no lab still wanted)
                 list[#list + 1] = { s = s, score = score }
             end
         end
@@ -2949,7 +2964,7 @@ do
                 local bl, gaps = Quad(s)
                 local door = S.gslots["t2" .. (s.gi + 1) .. ":" .. s.gj]
                 local busyGap = false
-                for _, g in ipairs(gaps) do if g.upg and g.upg.stage ~= "done" then busyGap = true end end
+                for _, g in ipairs(gaps) do if g.upg and g.upg.stage ~= "done" or (g.state == "lab" or g.state == "build") and Held(g.labName) then busyGap = true end end
                 if not busyGap and not (door and door.fill) and SlotsOK(bl) then
                     local t2 = 0
                     for _, g in ipairs(gaps) do if g.state == "lab" then t2 = t2 + 1 end end
@@ -3531,7 +3546,8 @@ do
     -- UPG_EAT_KEEP: does this spot wait with eating
     function UPG.KeepLabs(s, u, G)
         local kp = G.UPG_EAT_KEEP
-        if not kp or u.tier == "t3" or S.frame - (u.prepF or S.frame) >= (kp.WAIT_S or 90) * 30 then return false end
+        local hm = S.labMin and S.labMin[u.lab or ""]
+        if not kp or u.tier == "t3" or S.frame - (u.prepF or S.frame) >= (hm and hm.hold and 30 or kp.WAIT_S or 90) * 30 then return false end
         local stand, eat = {}, {}
         for _, q in ipairs(S.slots) do if q.state == "lab" and q.labName then stand[q.labName] = (stand[q.labName] or 0) + 1 end end
         for _, e in ipairs(u.eat) do if e.state == "lab" and e.labName then eat[e.labName] = (eat[e.labName] or 0) + 1 end end
@@ -3560,7 +3576,8 @@ do
                 -- (T3: the gantry goes up once T3_EARLY of its nanos stand -- user 2026-12-21: "For t3 you might want to add the lab after 50% of the
                 -- nanos are up just to get units building a tiny bit earlier"; the rest keep going up while it is built)
                 if not done and u.tier == "t3" and G.T3_EARLY and UPG.Owned("spot" .. s.id) >= G.T3_EARLY * UPG.Target("t3") then done = true end
-                if not done and u.tier ~= "t3" and G.T2_EARLY and S.gridFloat and UPG.Owned("spot" .. s.id) >= G.T2_EARLY then done = true end
+                local hw = S.labMin and S.labMin[u.lab or ""]            -- (a held lab: wanted 9:06, up 13:44 in game wb2, its ring nanos took 2 min -- they go up round it)
+                if not done and u.tier ~= "t3" and G.T2_EARLY and (S.gridFloat or hw and hw.hold) and UPG.Owned("spot" .. s.id) >= G.T2_EARLY then done = true end
                 if done and not u.prepF then u.prepF = S.frame end
                 local conOK = not u.conLab or (u.con and Alive(u.con)) or not Alive(u.conLab) or S.frame - u.t0 >= (G.UPG_CON_WAIT_S or 45) * 30
                 if done and conOK and not UPG.KeepLabs(s, u, G) then
@@ -4219,7 +4236,9 @@ local function StartMissing(K, order, need, have, building, forced, maxJobs)
             end
         end
         -- NANO_UTIL_GATE: a lab beyond the first of its type waits while the standing nanos are mostly idle
-        if not forcedHere and missing > 0 and (have[name] or 0) + (building[name] or 0) > 0 and not UtilOpen() then
+        local hm = S.labMin and S.labMin[name]
+        local held = hm and hm.hold == true or false
+        if not forcedHere and not held and missing > 0 and (have[name] or 0) + (building[name] or 0) > 0 and not UtilOpen() then
             if S.frame - (S.utilLogF or -1e9) >= 1800 then
                 S.utilLogF = S.frame
                 Log("lab gate: %d more %s wait, nano use %.0f%% < %.0f%%", missing, name, (S.util or 0) * 100, K.NANO_UTIL_GATE * 100)
@@ -4227,7 +4246,8 @@ local function StartMissing(K, order, need, have, building, forced, maxJobs)
             missing = 0
         end
         -- LAB_UTIL_GATE: a T2 / T3 lab beyond the first waits until every standing one of its type is utilized (the nanos go to them instead)
-        if missing > 0 and LabUtilHold and LabUtilHold(name, have, building) then missing = 0 end
+        -- (not a held one, SetLabMin hold: who asked for it has its own rule; the 3rd T2 air lab for the Wasps waited here for minutes, eco_sim 2026-12-25)
+        if missing > 0 and not held and LabUtilHold and LabUtilHold(name, have, building) then missing = 0 end
         while missing > 0 and JobCount() < maxJobs do
             local slot = FreeSlot(IsWide(name), name)
             if not slot and GCfg() and not (GCfg().UPGRADE and S.upgHoldGrow == S.frame) then S.slotWant, S.slotWantName = S.frame, name end   -- (UPGRADE: not while a job is on its way)      -- GRID: no slot of this tier: GridGrow opens a block

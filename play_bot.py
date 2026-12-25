@@ -15,6 +15,9 @@ YOUR side: whatever widgets are on in your own BAR run as always.  If a bot is d
 plays your base with you: CORE_v5 v a bot if you want that, or switch those three off to play by hand.  To have your own orders recorded
 switch on "Human Control Logger" too ([HCL] rows in BAR's infolog.txt; human_control_report.py).
 
+Speed: Alt+= faster, Alt+- slower (0.5x to 20x), as in single player (playbot_speed.lua, copied into your widgets).  Late in the game the bot's
+process may not keep up at a high speed and its orders come late, so go back to 1x for the part that matters.
+
 The bot's log (tracker rows and all) stays in the folder printed at the start.  The replay goes to BAR's demos folder as usual.
 """
 import argparse
@@ -35,10 +38,11 @@ NEVER = 10 ** 9
 
 
 def script(host: bool, me: str, my_name: str, bot_name: str, port: int, args) -> str:
-    speeds = (args.test_speed, args.test_speed) if args.test else (0.3, 10)
+    speeds = (args.test_speed, args.test_speed) if args.test else (0.3, 20)
     s = (bt.render_host_script if host else bt.render_player_script)(
         me, bt.get_game_type(), args.map, True, port, my_name, bot_name, speeds)
     s = s.replace("        fullview=1;\n", "").replace("GameStartDelay=0", "GameStartDelay=5")
+    s = s.replace("[MODOPTIONS]\n    {\n", "[MODOPTIONS]\n    {\n        metalbot_playbot=1;\n", 1)      # playbot_speed.lua acts only with this
     s = s.replace("HostIP=::1;", "HostIP=127.0.0.1;")
     if host:
         s = s.replace(f"HostPort={port};", f"HostIP=127.0.0.1;\n    HostPort={port};", 1)
@@ -108,6 +112,9 @@ def main() -> None:
     if args.test:
         my_wd.mkdir()
         bt.setup_player(my_wd, [], 0, "T0", include_stats=False, game_end_target=NEVER, do_selfd=False, end_frame=NEVER, spring_data=data)
+
+    else:                                   # Alt+= / Alt+-: BAR's own speed keys do nothing with two players in the game
+        shutil.copy2(Path(__file__).resolve().parent / "playbot_speed.lua", yours / "playbot_speed.lua")
 
     port = random.randint(20000, 30000)
     bot_name = bt.bot_player_name(bot_dir, 1)

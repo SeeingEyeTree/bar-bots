@@ -307,6 +307,13 @@ function M.Update(frame)
         S.wave = S.wave or {}
         S.wave.x, S.wave.z = wx, wz
         for k = 1, n - 4 do over[k] = S.wave end
+    elseif WG and WG.MetalBot and WG.MetalBot.waspWing then          -- the Wasps' escort (wasp_wing.lua): the newest fighters, at most all but 2
+        local x, z, m = WG.MetalBot.waspWing.Cover()
+        if x then
+            S.wing = S.wing or {}
+            S.wing.x, S.wing.z = x, z
+            for k = math.max(3, n - m + 1), n do over[k] = S.wing end
+        end
     end
     for k = 1, n do
         local uid = list[k]

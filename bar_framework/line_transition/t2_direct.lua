@@ -706,6 +706,15 @@ function M.Install(X)
         -- nanos in the Shiva phase, one per PER_INC m/s, those standing or going up anywhere counted
         -- WHEN.INC (2026-12-23, game plan1: the second T2 vehicle lab was due at 14:22, 5 min after the first): from that income on, nothing else asked
         if W.INC then return inc >= W.INC end
+        -- WHEN.AIR (2026-12-25, #271): needs.lua AIR2 wants more of this lab than there are (mb.airLabsWanted; frames, and those due or queued, counted)
+        if W.AIR then
+            local want, n, d = mb and mb.airLabsWanted or 0, 0, UnitDefNames[st.e.LAB]
+            for _ in ipairs(d and Spring.GetTeamUnitsByDefs(T.teamID, { d.id }) or {}) do n = n + 1 end
+            for _, o in ipairs(T.t2d) do if o ~= st and o.e.LAB == st.e.LAB and (o.state == "due" or o.state == "queued" and not o.uid) then n = n + 1 end end
+            if n >= want then return false end
+            Log(frame, "one more %s for the Wasps: %d of %d", st.e.LAB, n, want)
+            return true
+        end
         if W.PHASE then
             if not (mb and mb.shivaSoon) then return false end
             local n, d = 0, UnitDefNames[st.e.LAB]
@@ -827,7 +836,7 @@ function M.Install(X)
             if inc >= (st.e.INC or 110) then st.incF = st.incF or frame else st.incF = nil end
             local held = st.incF and frame - st.incF >= (st.e.INC_HOLD_S or 0) * 30
             if (not st.state or st.state == "due") and (held or st.e.LATE and frame >= st.e.LATE.S * 30 and inc >= st.e.LATE.INC and not Behind(T, st, def, frame)) and frame >= (st.nextF or 0)
-               and (not prev or st.par or st.e.WHEN and st.e.WHEN.PHASE or prev.state == "off" or (st.e.WHEN and not prev.e.WHEN) or (prev.doneF and frame - prev.doneF >= (st.e.AFTER_S or 0) * 30))
+               and (not prev or st.par or st.e.WHEN and (st.e.WHEN.PHASE or st.e.WHEN.AIR) or prev.state == "off" or (st.e.WHEN and not prev.e.WHEN) or (prev.doneF and frame - prev.doneF >= (st.e.AFTER_S or 0) * 30))
                and (not st.e.WHEN or When(T, st, frame, res, inc)) and ArmyFirst(T, st, frame) then
                 if not st.state then st.state, st.dueF = "due", frame; Log(frame, "%s due (income %.0f, bank %.0f)", def.name, inc, res and res.metal or 0) end
                 st.nextF = frame + 90

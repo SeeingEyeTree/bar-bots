@@ -8,7 +8,24 @@
 --   "focus"  side by side until IN from the AA, then ATTACK: the nearest AA first, each one given the Wasps that kill it in cfg.shots salvos, the rest go to the next
 --            cfg.shots (3); cfg.all = everybody on one; cfg.near = every Wasp its own nearest AA; cfg.raid = every enemy counts as a target, not only the AA
 --            Shurikens: the shots each AA unit still needs to be stunned, those not stunned first; cfg.lag = the Wasps start this many seconds after them
+--   "park"   (user 2026-12-25: "if you have wasps land inside walls they are much harder to kill") side a waits, side b = fighters that come after HOLD s: cfg.land = landed (else in the air),
+--            cfg.wall = nil | 1 (one ring of teeth round the block) | 2 (a tooth line round each Wasp), cfg.pitch = between Wasps (96), cfg.first = the walls stand before they land
 local M = {}
+local HOLD, WCOLS = 15, 5
+local function ParkSpot(c, i, p) return c.ax + ((i - 1) % WCOLS - (WCOLS - 1) / 2) * p, c.cz + (floor((i - 1) / WCOLS) - 0.5) * p end
+local function Teeth(c, n, cfg)
+    local p, rows, k, done = cfg.pitch or 96, math.ceil(n / WCOLS), 0, {}
+    local x0, z0 = c.ax - WCOLS / 2 * p, c.cz - p
+    local W, H = WCOLS * p, rows * p
+    local function T(x, z)
+        x, z = floor(x / 32 + 0.5) * 32, floor(z / 32 + 0.5) * 32
+        local key = x * 1e5 + z
+        if not done[key] then done[key] = true; k = k + 1; Give(cfg.fort and "corfort" or "cordrag", 1, 0, x, z) end
+    end
+    for i = 0, WCOLS do if cfg.wall == 2 or i == 0 or i == WCOLS then for d = 0, H, 32 do T(x0 + i * p, z0 + d) end end end
+    for i = 0, rows do if cfg.wall == 2 or i == 0 or i == rows then for d = 0, W, 32 do T(x0 + d, z0 + i * p) end end end
+    return k
+end
 local IN, SEE = 600, 500
 local SPACE, COLS = 80, 12
 local EMP = 600
@@ -16,6 +33,15 @@ local CMD_ATTACK, CMD_MOVE, CMD_FIGHT = CMD.ATTACK, CMD.MOVE, CMD.FIGHT
 local WASP, SHURI = UnitDefNames.corape.id, UnitDefNames.corbw.id
 
 function M.Spawn(c, sc, ca, cb)
+    local ctl = (sc.ctl or {}).a
+    c.teeth = nil
+    if type(ctl) == "table" and ctl.name == "park" then
+        c.ax, c.bx = floor(c.cx / 32) * 32, c.cx + 1500
+        for i = 1, ca.corape do local x, z = ParkSpot(c, i, ctl.cfg.pitch or 96); Give("corape", 1, 0, x, z) end
+        GiveGrid(cb, 1, c.bx, c.cz, 1, SPACE, COLS)
+        if ctl.cfg.wall and ctl.cfg.first then c.teeth = Teeth(c, ca.corape, ctl.cfg) end
+        return
+    end
     local dir = sc.west and 1 or -1
     c.ax, c.bx = c.cx - dir * 1100, c.cx + dir * 900
     GiveGrid(ca, 0, c.ax, c.cz, -dir, SPACE, COLS)
@@ -30,6 +56,21 @@ function M.Start(c, f)
     S.cfg = type(S.ctl) == "table" and S.ctl.cfg or {}
     S.name = type(S.ctl) == "table" and S.ctl.name or S.ctl
     c.stun = S
+    if S.name == "park" then
+        S.W, S.n0 = {}, 0
+        for _, r in ipairs(c.units.a) do
+            if r.def == WASP then
+                S.W[#S.W + 1] = r
+                local x, z = ParkSpot(c, #S.W, S.cfg.pitch or 96)
+                Spring.GiveOrderToUnit(r.uid, CMD.IDLEMODE, { S.cfg.land and 1 or 0 }, {})
+                Spring.GiveOrderToUnit(r.uid, CMD_MOVE, { x, Gy(x, z), z }, {})
+            end
+        end
+        S.n0 = #S.W
+        for _, r in ipairs(c.units.b) do Spring.GiveOrderToUnit(r.uid, CMD.FIRE_STATE, { 0 }, {}) end
+        S.nAA, S.vAA, S.nW, S.nS, S.at = #c.units.b, 0, #S.W, 0, {}
+        return
+    end
     for _, r in ipairs(c.units.a) do Spring.GiveOrderToUnit(r.uid, CMD.IDLEMODE, { 0 }, {}) end
     S.nAA, S.vAA = 0, 0
     for _, r in ipairs(c.units.b) do
@@ -72,6 +113,32 @@ end
 
 function M.Step(c, f)
     local S = c.stun
+    if S.name == "park" then
+        local t = f - S.t0
+        if S.cfg.wall and not S.cfg.first and not c.teeth and t >= 10 * 30 then c.teeth = Teeth(c, S.n0, S.cfg) end
+        if t % 15 ~= 0 then return end
+        local n, hp, down = 0, 0, 0
+        for _, r in ipairs(S.W) do
+            local x, y, z = Spring.GetUnitPosition(r.uid)
+            if x and not Spring.GetUnitIsDead(r.uid) then n, hp = n + 1, hp + (Spring.GetUnitHealth(r.uid) or 0); if y - Gy(x, z) < 20 then down = down + 1 end end
+        end
+        S.left, S.hpl = n, hp
+        if t == HOLD * 30 then
+            local d, k = UnitDefNames[S.cfg.fort and "corfort" or "cordrag"], 0
+            for _, u in ipairs(d and Spring.GetUnitsInCylinder(c.ax, c.cz, 500) or {}) do if Spring.GetUnitDefID(u) == d.id then k = k + 1 end end
+            S.stood, S.toothM = k, d and d.metalCost
+        end
+        if t == HOLD * 30 then
+            S.down = down
+            for _, r in ipairs(c.units.b) do Spring.GiveOrderToUnit(r.uid, CMD.FIRE_STATE, { 2 }, {}) end
+        end
+        if t >= HOLD * 30 and (t - HOLD * 30) % 90 == 0 then for _, r in ipairs(Alive(c, "b")) do Spring.GiveOrderToUnit(r.uid, CMD_FIGHT, { c.ax, Gy(c.ax, c.cz), c.cz }, {}) end end
+        if hp < 1560 * S.n0 - 1 and not S.hit then S.hit = f end
+        if n <= S.n0 / 2 and not S.half then S.half = f end
+        if n == 0 and not S.dead then S.dead = f end
+        if S.hit then for _, s in ipairs({ 5, 10, 20, 40 }) do if not S.at[s] and f - S.hit >= s * 30 then S.at[s] = hp end end end
+        return
+    end
     if (f - S.t0) % 6 ~= 0 then return end
     local mine, foes = Alive(c, "a"), Alive(c, "b")
     if #mine == 0 or #foes == 0 then return end
@@ -140,12 +207,19 @@ function M.Step(c, f)
 end
 
 function M.Done(c, f)
+    if c.stun.name == "park" then return c.stun.dead and "wasps_dead" or nil end
     for _, r in ipairs(Alive(c, "b")) do if r.aa then return nil end end
     return "aa_dead"
 end
 
 function M.Row(c, f)
     local S, w, h, aa, vaa, hp = c.stun, 0, 0, 0, 0, 0
+    if S.name == "park" then
+        local full, at = 1560 * S.n0, {}
+        for s, v in pairs(S.at) do at["s" .. s] = v / full end
+        return { ctl = "park", ok = c.teeth and true or false, cfg = S.cfg, foe = c.sc.foe, n = S.n0, down = S.down, teeth = S.stood or 0, toothM = S.toothM, left = S.left, hp = (S.hpl or 0) / full, hpAt = at,
+                 half = S.half and S.hit and (S.half - S.hit) / 30 or -1, dead = S.dead and S.hit and (S.dead - S.hit) / 30 or -1, hit = S.hit and (S.hit - S.t0) / 30 or -1, figs = #Alive(c, "b") }
+    end
     for _, r in ipairs(Alive(c, "a")) do if r.def == SHURI then h = h + 1 else w = w + 1; hp = hp + (Spring.GetUnitHealth(r.uid) or 0) / 1560 end end
     for _, r in ipairs(Alive(c, "b")) do if r.aa then aa = aa + 1; vaa = vaa + r.s.cost end end
     return { ctl = S.name, cfg = S.cfg, foe = c.sc.foe, n = S.nW, ns = S.nS, nAA = S.nAA, vAA = S.vAA, left = w, leftS = h, hp = hp, aaLeft = aa, vLeft = vaa, won = aa == 0,
