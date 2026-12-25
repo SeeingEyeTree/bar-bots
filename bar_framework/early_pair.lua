@@ -606,7 +606,7 @@ end
 -- weigh the fight round (cx, cz): need (theirs), ours, the armed enemies in sight; `zones`: an enemy covered by a tower or a nano is not a target
 local function Weigh(sq, list, cx, cz, zones)
     local foes, need, ours = {}, 0, 0
-    for _, eid in ipairs(Spring.GetUnitsInCylinder(cx, cz, C.SIGHT_R) or {}) do
+    for _, eid in ipairs(Spring.GetUnitsInCylinder(cx, cz, C.SIGHT_R, Spring.ENEMY_UNITS or -4) or {}) do
         if Spring.GetUnitAllyTeam(eid) ~= allyID then
             local defID = Spring.GetUnitDefID(eid)
             local c = defID and EI.Class and EI.Class(defID)
@@ -664,7 +664,7 @@ local function LinePlan(frame, sq, lead, tx, tz)
     local S = sq.line
     if #lead < O.N * (S.on and 0.75 or 1) then S.on = nil; return nil end
     local foes, nanos = {}, {}
-    for _, eid in ipairs(Spring.GetUnitsInCylinder(tx, tz, O.FOE_R) or {}) do
+    for _, eid in ipairs(Spring.GetUnitsInCylinder(tx, tz, O.FOE_R, Spring.ENEMY_UNITS or -4) or {}) do
         if Spring.GetUnitAllyTeam(eid) ~= allyID then
             local defID = Spring.GetUnitDefID(eid)
             local c = defID and EI.Class and EI.Class(defID)
@@ -807,7 +807,7 @@ end
 
 local function InSight(cx, cz)
     local v, best, bd = 0, nil, nil
-    for _, eid in ipairs(Spring.GetUnitsInCylinder(cx, cz, C.SIGHT_R) or {}) do
+    for _, eid in ipairs(Spring.GetUnitsInCylinder(cx, cz, C.SIGHT_R, Spring.ENEMY_UNITS or -4) or {}) do
         if Spring.GetUnitAllyTeam(eid) ~= allyID then
             local defID = Spring.GetUnitDefID(eid)
             local c = defID and EI.Class and EI.Class(defID)

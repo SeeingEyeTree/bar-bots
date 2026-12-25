@@ -345,7 +345,7 @@ local function Worth(e, ex, ez, aoe, my)
     local r = aoe + 24
     local mine, theirs = OwnNear(ex, ez, r), 0
     if mine > 0 then
-        for _, q in ipairs(Spring.GetUnitsInCylinder(ex, ez, r) or {}) do
+        for _, q in ipairs(Spring.GetUnitsInCylinder(ex, ez, r, Spring.ENEMY_UNITS or -4) or {}) do
             if Spring.GetUnitAllyTeam(q) ~= my then local d = UnitDefs[Spring.GetUnitDefID(q) or -1]; theirs = theirs + (d and d.metalCost or 100) end
         end
     end
@@ -409,7 +409,7 @@ function M.Step(frame)
             local near, nd
             local ev = 0
             local seen = C.SAFE_FIRE and (i * C.EVERY + frame) % (2 * C.EVERY) == 0 and {} or nil
-            for _, e in ipairs(Spring.GetUnitsInCylinder(x, z, u.r) or {}) do
+            for _, e in ipairs(Spring.GetUnitsInCylinder(x, z, u.r, Spring.ENEMY_UNITS or -4) or {}) do
                 if Spring.GetUnitAllyTeam(e) ~= my then
                     local d = UnitDefs[Spring.GetUnitDefID(e) or -1]
                     if seen and not (d and d.canFly) then local ex, _, ez = spPos(e); if ex then local q = recOf[e]; if not q then q = { e, ex, ez, d and d.metalCost or 100 }; recOf[e] = q end; seen[#seen + 1] = q end end

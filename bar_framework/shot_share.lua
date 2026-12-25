@@ -74,7 +74,7 @@ function M.New(cfg)
         end
         for _, s in ipairs(ready) do
             local best, bw
-            for _, e in ipairs(Spring.GetUnitsInCylinder(s.x, s.z, s.k.r + C.REACH) or {}) do
+            for _, e in ipairs(Spring.GetUnitsInCylinder(s.x, s.z, s.k.r + C.REACH, Spring.ENEMY_UNITS or -4) or {}) do
                 local f = foes[e]
                 if f == nil then
                     f = false
@@ -103,7 +103,7 @@ function M.New(cfg)
                     if not f.near then                       -- worth of the others its splash reaches (once per target and step)
                         f.near = 0
                         if s.k.aoe > 48 then
-                            for _, q in ipairs(Spring.GetUnitsInCylinder(f.x, f.z, s.k.aoe) or {}) do
+                            for _, q in ipairs(Spring.GetUnitsInCylinder(f.x, f.z, s.k.aoe, Spring.ENEMY_UNITS or -4) or {}) do
                                 if q ~= e and Spring.GetUnitAllyTeam(q) ~= my then
                                     local d = UnitDefs[defOf(q) or -1]
                                     local hp, mhp = health(q)

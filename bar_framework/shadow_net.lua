@@ -141,7 +141,7 @@ end
 -- armed enemies we see near (x, z) whose weapon reaches within DANGER_MARGIN of it: the nearest such, or nil
 local function Danger(x, z)
     local worst, wd
-    for _, eid in ipairs(Spring.GetUnitsInCylinder(x, z, 900) or {}) do
+    for _, eid in ipairs(Spring.GetUnitsInCylinder(x, z, 900, Spring.ENEMY_UNITS or -4) or {}) do
         if Spring.GetUnitAllyTeam(eid) ~= allyID then
             local defID = Spring.GetUnitDefID(eid)
             local d = defID and UnitDefs[defID]
@@ -161,7 +161,7 @@ end
 local function PushOut(x, z)
     for _ = 1, 2 do
         local moved = false
-        for _, eid in ipairs(Spring.GetUnitsInCylinder(x, z, 900) or {}) do
+        for _, eid in ipairs(Spring.GetUnitsInCylinder(x, z, 900, Spring.ENEMY_UNITS or -4) or {}) do
             if Spring.GetUnitAllyTeam(eid) ~= allyID then
                 local defID = Spring.GetUnitDefID(eid)
                 local d = defID and UnitDefs[defID]

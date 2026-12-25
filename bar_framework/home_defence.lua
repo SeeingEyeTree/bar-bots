@@ -75,7 +75,7 @@ local function Dist(ax, az, bx, bz) return math.sqrt((ax - bx) ^ 2 + (az - bz) ^
 -- The nearest reclaimable enemy inside `reach` of (x, z), or nil.
 local function NearestEnemy(x, z, reach)
     local best, bd
-    for _, eid in ipairs(Spring.GetUnitsInCylinder(x, z, reach) or {}) do
+    for _, eid in ipairs(Spring.GetUnitsInCylinder(x, z, reach, Spring.ENEMY_UNITS or -4) or {}) do
         if Spring.GetUnitAllyTeam(eid) ~= S.ally and Reclaimable(eid) then
             local ex, _, ez = Spring.GetUnitPosition(eid)
             if ex then

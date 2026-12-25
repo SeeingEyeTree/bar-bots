@@ -196,8 +196,24 @@ function M.snapshot(teamID)
         local first, last = s.ids[1], s.ids[#s.ids]
         if (first == nil or Spring.GetUnitDefID(first) == s.defOf[first]) and (last == nil or Spring.GetUnitDefID(last) == s.defOf[last]) then return s end
     end
+    local units = Spring.GetTeamUnits(teamID) or {}
+    -- (2026-12-24, late-game garbage) the lists of the last walk are used again when nothing in them changed: 1,000 units a frame were three new tables each frame.  The snapshot
+    -- itself is new every frame, so what is built on it (structures, roles) still is too.
+    if s and #units == #s.ids then
+        local ids, defOf, same = s.ids, s.defOf, true
+        for i = 1, #units do
+            local uid = units[i]
+            if ids[i] ~= uid or Spring.GetUnitDefID(uid) ~= defOf[uid] then same = false; break end
+        end
+        if same then
+            s = { frame = frame, count = count, ids = ids, defOf = defOf, byDef = s.byDef }
+            store[teamID] = s
+            M.snapshots_reused = (M.snapshots_reused or 0) + 1
+            return s
+        end
+    end
     s = { frame = frame, count = count, ids = {}, defOf = {}, byDef = {} }
-    for _, uid in ipairs(Spring.GetTeamUnits(teamID) or {}) do
+    for _, uid in ipairs(units) do
         local defID = Spring.GetUnitDefID(uid)
         if defID then
             s.ids[#s.ids + 1] = uid

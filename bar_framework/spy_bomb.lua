@@ -473,7 +473,7 @@ local function Predict(x, z, bx, bz, e)
     local enemyV, ownV, n, ids = 0, 0, 0, {}
     local nearest, nx, nz = math.huge, nil, nil     -- the closest enemy now or in a second (the decloak check), and where it is
     local reach = math.max(e.aoe, C.DECLOAK_R + C.REVEAL_MARGIN) + 200 + Dist(x, z, bx, bz)
-    for _, u in ipairs(Spring.GetUnitsInCylinder(x, z, reach) or {}) do
+    for _, u in ipairs(Spring.GetUnitsInCylinder(x, z, reach, Spring.ENEMY_UNITS or -4) or {}) do
         local defID = Spring.GetUnitDefID(u)
         -- air units are left out entirely (user 2026-11-23): the spy's EMP does not hit them and they do not decloak it
         local ud = defID and UnitDefs[defID]
@@ -503,7 +503,7 @@ end
 -- the countdown; the point with the most value within 0.8 x the radius (walking margin), as the value-weighted centre of those units
 local function BestPoint(x, z, e, r)
     local pts = {}
-    for _, u in ipairs(Spring.GetUnitsInCylinder(x, z, r) or {}) do
+    for _, u in ipairs(Spring.GetUnitsInCylinder(x, z, r, Spring.ENEMY_UNITS or -4) or {}) do
         if Spring.GetUnitAllyTeam(u) ~= O.allyID then
             local d = Spring.GetUnitDefID(u)
             local ud = d and UnitDefs[d]
@@ -625,7 +625,7 @@ function M.Fast(frame)
         if frame >= p.at then
             table.remove(pending, i)
             local n, v = 0, 0
-            for _, u in ipairs(Spring.GetUnitsInCylinder(p.x, p.z, p.r + 50) or {}) do
+            for _, u in ipairs(Spring.GetUnitsInCylinder(p.x, p.z, p.r + 50, Spring.ENEMY_UNITS or -4) or {}) do
                 if Spring.GetUnitAllyTeam(u) ~= O.allyID then
                     local _, stunned = Spring.GetUnitIsStunned(u)
                     if stunned then n, v = n + 1, v + Value(Spring.GetUnitDefID(u)) end

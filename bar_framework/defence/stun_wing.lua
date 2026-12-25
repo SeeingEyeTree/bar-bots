@@ -794,7 +794,7 @@ function M.New(o)
 
     local function Foes(frame, p)
         local out = {}
-        for _, eid in ipairs(Spring.GetUnitsInCylinder(p.x, p.z, C.ENGAGE_R) or {}) do
+        for _, eid in ipairs(Spring.GetUnitsInCylinder(p.x, p.z, C.ENGAGE_R, Spring.ENEMY_UNITS or -4) or {}) do
             local defID = Spring.GetUnitAllyTeam(eid) ~= o.allyID and Spring.GetUnitDefID(eid)
             local k = defID and Kind(defID)
             local x, _, z = Spring.GetUnitPosition(eid)

@@ -36,7 +36,7 @@ function M.New(o)
 
     function ctx.TargetsNear(x, z, r)
         local out = {}
-        for _, eid in ipairs(Spring.GetUnitsInCylinder(x, z, r) or {}) do
+        for _, eid in ipairs(Spring.GetUnitsInCylinder(x, z, r, Spring.ENEMY_UNITS or -4) or {}) do
             local defID = Spring.GetUnitDefID(eid)
             if defID and Spring.GetUnitAllyTeam(eid) ~= allyID and UQ.is_mobile(defID) then
                 local hp, mhp, para = Spring.GetUnitHealth(eid)

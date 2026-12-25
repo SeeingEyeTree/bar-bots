@@ -86,7 +86,7 @@ end
 -- the enemies near edge e: nearest position and total value
 local function Watch(e)
     local bx, bz, bd, val = nil, nil, nil, 0
-    for _, uid in ipairs(Spring.GetUnitsInCylinder(e.x, e.z, C.WATCH_R) or {}) do
+    for _, uid in ipairs(Spring.GetUnitsInCylinder(e.x, e.z, C.WATCH_R, Spring.ENEMY_UNITS or -4) or {}) do
         if Spring.GetUnitAllyTeam(uid) ~= allyID then
             local v = Value(uid)
             local x, y, z = Spring.GetUnitPosition(uid)
