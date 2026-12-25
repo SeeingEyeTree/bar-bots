@@ -20,6 +20,7 @@ import argparse
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -147,6 +148,14 @@ def main() -> None:
             print("Bot's order delay: " + (f"over 1 s from {late[0][0] // 1800}:{late[0][0] // 30 % 60:02d} (worst {max(m for _, m in late) / 30:.0f} s): "
                                            "it could not keep up after that" if late else "under 1 s all game"))
         bt.graceful_stop(bot)
+        if not args.test:                       # BAR writes its log anew on every launch: keep this game's (the replay has every order you gave)
+            try:
+                shutil.copy2(bt.BAR_DATA_DIR / "infolog.txt", root / "you_infolog.txt")
+                demos = sorted((bt.BAR_DATA_DIR / "demos").glob("*.sdfz"), key=lambda q: q.stat().st_mtime)
+                (root / "replay.txt").write_text(str(demos[-1]) if demos else "", encoding="utf-8")
+                print(f"Saved    : {root}" + (f"\nReplay   : {demos[-1].name}" if demos else ""))
+            except OSError as e:
+                print(f"(could not save your log: {e})")
         if args.test:
             bt.graceful_stop(me)
 

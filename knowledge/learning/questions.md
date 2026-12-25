@@ -1916,3 +1916,20 @@ at 16:00-20:00 50-60% of our ground army stood in our own first two quarters whi
 - **Likely cause at 8:30 (not proven):** early_pair KeepOff SLIDE: a goal beyond a Pounder's circle becomes a point 0.6 rad along the circle; with the goal less than 1.6 rad round, the side is picked again every step, and the
   LINE slot (the goal) moves as columns and nearest enemies change -> 300 one way, 330 the other, 0.2 s apart.  At 7:30: a Gator jammed among our own buildings with orders of 2-60 elmos.
 - **Caveats:** one game, small counts for Gators; the user picked which fights to take over; kills only (no damage credit).
+
+#### #263 addendum: Shurikens and fighters in the same game (2026-12-24, to 12:30; user: "I think the main gains I had was really with shuriken and figs but not sure")
+One game. "User" = the last order on the unit was a person's click; a stun belongs to whoever held the nearest Shuriken (within 450). Kills count only
+those by Gators, Brutes and fighters (Banishers and the rest were not tracked).
+
+| | user | bot |
+|---|---|---|
+| separate stuns / metal stunned | 61 / 8,682 | 19 / 3,088 |
+| of them with a Gator or Brute within 500 | 45 (74%) | 3 (16%) |
+| killed before the stun wore off | 41 / 5,540 metal | 1 / 110 metal |
+| stunned metal-seconds | 64k | 70k |
+| fighters: kills / own losses (metal) | 3,696 / 4,225 | 726 / 511 |
+
+- Stun time was about equal; the follow-up was not. The bot's Shurikens kept units stunned (10:30) where no Gator / Brute was near.
+- The user's fighters killed 34 Shurikens and 28 Finches, and cost more than they killed. ~44 of the 49 fighters lost have no killer in the log (cause unknown).
+- To try: ground and Shurikens pick the same target. Measure: share of stuns with our ground within 500, and share killed before it wears off.
+
