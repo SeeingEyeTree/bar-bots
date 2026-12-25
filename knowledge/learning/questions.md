@@ -2021,3 +2021,10 @@ recorder. Three games, different opponents: strong hints, not proof.
 - **Change:** stun_wing `AA_LONG` (VECH): an AA unit counts from its own range, `W_AA_T2` 4 -> 6, a group that can only shoot aircraft gets no Shurikens. Stub check: two Manticores 10 -> 0, Gators + a Manticore 8 -> 10, a Manticore 1100 away from the Gators 4 -> 10.
 - **Tested:** two 20-min games v Blitz won, 0 LUAERR; Blitz builds no Manticore, so the rule itself did not act there.
 - **Open:** Brutes / Gators into Cans; in the bot games most Shurikens die to fighters (`corveng` 74 and 63 in a pack).
+
+### #271 Mass T2 air as the follow-up to the Banishers (user 2026-12-25) -- `steps 1 and 2 studied, not in the bot yet`
+- **User:** "negotiators and shiva are the wrong follow up right after the banishers, they slow the game down ... after the banishers get up to good numbers ~8 or something the next thing to add on is mass air, 4 maxed T2 air labs. The shuriken work well in the early to mid t1 but they start to fall off during mid t2, since there is more flak and aa. If you can't kill aa with air you are just not bringing enough air."
+- **First step (user):** "testing how many wasps and shuriken it takes to kill aa. Test with just wasps first ... a bunch of fights with wasps so we can learn what fights they can win. The air does not need to be able to trade equal value it just needs to be able to know when it can break the aa." Wasps should also help answer raids.
+- **Decided:** Shurikens dying to fighters is fine while they stun what matters; the faster T2 pace (#268) stays off ("the point of eco is to make units not to make more eco"); Shurikens hit by AA they cannot see is fine for now.
+- **Steps:** (1) arena: Wasps v AA; (2) Wasps + Shurikens; (3) the bot: 4 T2 air labs at ~8 Banishers in place of Negotiators / Shivas; (4) Wasps on raids.
+- **Step 1 and 2, answer** (`studies/2026-12-25_wasps_v_aa.md`): Wasps needed = 2.6 x (AA in Furies)^1.4, go at 1.25 x; sharing the targets out is a must (plain FIGHT lost every fight v 4 Furies); under 40 Shurikens add little v flak; 10 Wasps clear most raids in 15-47 s.

@@ -48,6 +48,7 @@ REFEREE = ROOT / "combat_arena" / "referee.lua"
 SEAD_LUA = ROOT / "combat_arena" / "sead.lua"
 FIELD_LUA = ROOT / "combat_arena" / "field.lua"
 STUN_LUA = ROOT / "combat_arena" / "stun.lua"
+WASP_LUA = ROOT / "combat_arena" / "wasp.lua"
 SKIRM_LUA = ROOT / "combat_arena" / "skirm.lua"
 OUT_DIR = ROOT / "knowledge" / "combat"
 RESULTS = OUT_DIR / "arena_results.jsonl"
@@ -135,6 +136,7 @@ CTL_VS = ["corgator", "corraid", "corpyro", "corsala", "correap"]               
 CTL_REPEAT = 1
 CTL_MIX = [None]   # --mix: side a's budget split "unit:share" (the rest is the --units unit); None = all of it (2026-12-17 spam study)
 CTL_BMULT = 1.0   # --b-mult: side b's budget = this x side a's (2026-12-17 spam study: an even baseline against a stronger blob)
+WASP_SET = False  # --set wasp: wasp.lua takes stun.lua's place in the referee
 CTL_B = "fight"   # --ctl-b: side b's control (one variant, same syntax as --ctl-a)
 
 # --set sead (combat_arena/sead.lua; knowledge/combat/sead_2026-11-26.md): a block of SEAD_ROWS x SEAD_COLS flak vs Arm T2 air
@@ -257,6 +259,17 @@ def scenarios(kind, budgets, levels, seed=1, sample=None, units=None):
             comp = {u: int(k) for u, k in (p.split(":") for p in foe.split("+"))}
             add({"kind": "stun", "a": {"units": {"corbw": int(n)}}, "b": {"units": comp}, "foe": foe, "foe_ctl": CTL_B, "hold_s": 25, "fight_s": 90,
                  "ctl": {"a": {"name": name, "cfg": cfg} if cfg else name}, "variant": name + (json.dumps(cfg, sort_keys=True) if cfg else ""), "rep": rep}, 1)
+    if kind == "wasp":
+        # (2026-12-25, user: "testing how many wasps and shuriken it takes to kill aa ... just a bunch of fights with wasps so we can learn what fights they can win") combat_arena/wasp.lua,
+        # in stun.lua's place: --budgets = Wasp counts, --vs = AA groups, --ctl-a = 'fight;focus;focus:shots=3', --mix = Shurikens with them, 'corbw:10' (a count)
+        for foe, (name, cfg), n, mix, rep in itertools.product(CTL_VS, CTL_VARIANTS, budgets, CTL_MIX, range(CTL_REPEAT)):
+            comp = {u: int(k) for u, k in (p.split(":") for p in foe.split("+"))}
+            us = {"corape": int(n)} if n else {}
+            if mix:
+                us[mix[0]] = int(mix[1])
+            out.append({"kind": "stun", "level": 1, "west": rep % 2 == 0, "a": {"units": us}, "b": {"units": comp}, "foe": foe, "fight_s": 60,
+                        "ctl": {"a": {"name": name, "cfg": cfg} if cfg else name}, "variant": name + (json.dumps(cfg, sort_keys=True) if cfg else ""), "rep": rep})
+        rng.shuffle(out)
     if kind == "skirm":
         # (2026-12-22, user: "2 gators and 4 scouts vs 2 gators ... practise using scouts and getting flanking damage") combat_arena/skirm.lua:
         # --units = side a's groups 'corgator:2+corfav:4' (comma list), --vs = side b's, --ctl-a = 'fight;ring;pincer:hz=3', --repeat = fights per side
@@ -454,7 +467,7 @@ def referee_source(scen, cell, gap, fight_s, max_units):
            "scenarios": scen}
     src = src.replace("local SEAD --[[__SEAD__]]", "local SEAD = (function()\n" + SEAD_LUA.read_text(encoding="utf-8") + "\nend)()")
     src = src.replace("FIELD = nil --[[__FIELD__]]", "FIELD = (function()\n" + FIELD_LUA.read_text(encoding="utf-8") + "\nend)()")
-    src = src.replace("STUN = nil --[[__STUN__]]", "STUN = (function()\n" + STUN_LUA.read_text(encoding="utf-8") + "\nend)()")
+    src = src.replace("STUN = nil --[[__STUN__]]", "STUN = (function()\n" + (WASP_LUA if WASP_SET else STUN_LUA).read_text(encoding="utf-8") + "\nend)()")
     src = src.replace("SKIRM = nil --[[__SKIRM__]]", "SKIRM = (function()\n" + SKIRM_LUA.read_text(encoding="utf-8") + "\nend)()")
     return src.replace("--[[__ARENA_CONFIG__]]", "local ARENA = " + lua(cfg))
 
@@ -549,7 +562,7 @@ def main():
     global SEAD_FIGHT_S, SEAD_FLAK, SEAD_CTL, SEAD_REPEAT, SEAD_SPACING
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["run", "list", "spike"])
-    ap.add_argument("--set", default="smoke", help="smoke | duels | mixed | eco | static | all | tools | counters | ctl | sead | comtest | field | stun | skirm")
+    ap.add_argument("--set", default="smoke", help="smoke | duels | mixed | eco | static | all | tools | counters | ctl | sead | comtest | field | stun | wasp | skirm")
     ap.add_argument("--budgets", default=None, help=f"default {BUDGETS} ({TOOL_BUDGETS} for tools / counters)")
     ap.add_argument("--levels", default=None, help=f"default {LEVELS} ({TOOL_LEVELS} for tools / counters: 3 = the tools' behaviours)")
     ap.add_argument("--repeat", type=int, default=1, help="tools / counters: run every scenario this many times (x 2 sides)")
@@ -615,7 +628,8 @@ def main():
         SEAD_SPACING = a.flak_spacing
     global TOOL_REPEAT, REPLAY
     set_meq(meq_mod.Meq.from_args(a))
-    global CTL_VARIANTS, CTL_VS, CTL_REPEAT, CTL_B, CTL_MIX, CTL_BMULT
+    global CTL_VARIANTS, CTL_VS, CTL_REPEAT, CTL_B, CTL_MIX, CTL_BMULT, WASP_SET
+    WASP_SET = a.set == "wasp"
     FIELD_S, FIELD_INCOME, FIELD_LAB, FIELD_SPEND = a.field_s, a.income, a.lab, a.spend
     if a.pol:
         FIELD_POLS = [(p.split("|", 1)[0].strip(), p.split("|", 1)[1] if "|" in p else "") for p in a.pol.split(";") if p.strip()]
