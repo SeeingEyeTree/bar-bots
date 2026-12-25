@@ -1625,6 +1625,23 @@ local function GuardTrack(frame)
     if frame % 1800 < C.EVERY and sentN > 0 then Log(frame, "guard sent %d times so far, %d of them never in range of a raider (%.0f metal, %.0f unit-seconds)", sentN, sentNever, sentM, sentS) end
 end
 
+-- the person took this one (human_takeover.lua): out of its squad and the guards, no loss noted -> its squad.  Rejoin: handed back, into the same squad, else a loose group
+function M.Let(uid)
+    if guards.units then guards.units[uid] = nil end
+    local sq = squadOf[uid]
+    if not sq then return end
+    sq.units[uid], squadOf[uid], setT[uid] = nil, nil, nil; M.Forget(uid)
+    if ARMY.Unreserve then ARMY.Unreserve(uid) end
+    return sq
+end
+function M.Rejoin(uid, sq)
+    if sq and squads[sq.id] == sq and not sq.flood then sq.units[uid], squadOf[uid] = true, sq
+    elseif C.TOUR then M.Loose(uid)
+    else return false end
+    ARMY.Reserve(uid, "EARLY_PAIR")
+    return true
+end
+
 -- every unit this module holds: { [uid] = defID } (COUNT: unit_runtime counts them as army; the rez bots' "near our army")
 function M.Units()
     local out = {}

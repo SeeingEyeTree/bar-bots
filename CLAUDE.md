@@ -35,7 +35,7 @@ understanding the game better, not the goal.  (Until 2026-12-09 this repo was Me
 ## Current state (update in place; history goes to knowledge/sessions/)
 
 - **Main bot:** `bots/fmp/candidates/CORE_v5_NEEDS` (production by need; Incisor raids + a Brute / rez-bot reclaim contest, `bar_framework/contest.lua`);
-  hand-play it as `CORE_v5_NEEDS_HUMAN`.  Opponent for tests: `candidates/CORE_T1G`.  **Best eco yet (user 2026-12-21):** `candidates/CORE_v5_BANDS`
+  hand-play it as `CORE_v5_NEEDS_HUMAN`.  **Deployed for games v people (2026-12-24):** `CORE_v5_HUMAN` = `CORE_v5_BANDS_VECH` + takeover, shown as CORE_v5 (`derive_human.py candidates/CORE_v5_BANDS_VECH --name CORE_v5_HUMAN --label CORE_v5 --force`).  Opponent for tests: `candidates/CORE_T1G`.  **Best eco yet (user 2026-12-21):** `candidates/CORE_v5_BANDS`
   = NEEDS with the line turned into bands (line_crew `LC.BANDS`) and a T2 pass on idle BP (`line_transition/band_t2.lua`); plan + results
   `knowledge/plans/bands_2026-12-20.md`.  Eco tests: vs INACTIVE_BOT with `METALBOT_VACUUM=45` (our army self-destructs, the cap stays the eco's).  `candidates/CORE_v5` is the stance-based reference that
   `deploy.ps1` / `eco_sim.py` still default to.  **The spine's T2 / T3 upgrade path is the base spine's default (2026-12-21):** GRID

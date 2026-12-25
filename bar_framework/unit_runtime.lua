@@ -1995,6 +1995,8 @@ local function PublishState(frame)
             if defID and not combatUnits[uid] then n = n + 1; armyV = armyV + Value(defID); ownG = ownG + ((UQ and UQ.metal_cost(defID)) or 0) end
         end
     end
+    local hn, hv, hg, ha = NET.HtArmy()               -- the person's units (human_takeover.lua) are our army too
+    n, armyV, ownG = n + hn, armyV + hv, ownG + hg
     mb.armyCount = n
     if NET.anc then mb.anchors = NET.anc.Counts() end
     if NET.dl and NET.dl.Trade then local k, l = NET.dl.Trade("PUSH", 180, Spring.GetGameFrame()); mb.pushTrade = { killed = k, lost = l } end   -- (needs/portfolio.lua: heavy's results)                -- ANCHORS: { [guard key] = anchors } (the guard need's `have`)
@@ -2007,7 +2009,7 @@ local function PublishState(frame)
     mb.armyValue = armyV    -- metal value of our combat units (the army_share hook compares it with the scouted enemy's)
     -- RAID_BOT, for game_state: armed ground / air value (metal cost, as the enemy's is counted), the raids' trade, and
     -- the air trade of the last AIR_TRADE_WINDOW frames
-    local gv, av = ownG, 0
+    local gv, av = ownG, ha
     for uid, defID in pairs(combatUnits) do
         if spGetUnitDefID(uid) then
             if UQ and UQ.is_air(defID) then av = av + (UQ.metal_cost(defID) or 0)
@@ -3395,25 +3397,164 @@ end
 -- bot's registries (army, muster, home guard, anti-raid, responders) and come back when handed back.  2026-11-25, user: "the unit controller lag
 -- grew to be unplayable" -- owned units never join a raid group, so they sat in the free / muster pools for good and every planner scanned, sorted
 -- and routed them each tick (a real game with 416 owned units: unit controller 25.8 s per game-minute at 14:00, 14 s without the takeover).
-NET.htParked = {}        -- [unitID] = { defID, muster, home, anti }   (on NET: the file is at Lua's 200-locals limit)
+-- 2026-12-24 (user: "sometimes when I take over units it breaks the bot a little bit since it thinks it has less army then it does"): both ways round.
+--   * the army totals (mb.armyValue / armyGround / armyAir / armyCount) dropped every unit the person took: they count again (NET.HtArmy), and mb.human says what the person holds.
+--   * the group systems (Gators / Brutes, Banishers / Tigers, Shurikens, Negotiators, bombers, guards, walls, scouts, rez bots) went on counting them as members: a group's middle and its
+--     strength included units it cannot order.  Each lets go of a taken unit (NET.HtLet); handed back it goes into the same raid squad, else through UnitFinished to whoever wants it.
+--   * the person's groups stand on the shared war state ("person:N"), with where they are going, so the bot's groups fight beside them.
+NET.htParked = {}        -- [unitID] = { defID, muster, home, anti, from, sq }   (on NET: the file is at Lua's 200-locals limit)
+NET.htFinished = widget.UnitFinished
+NET.HT_OWNERS = { "fwg", "wv", "bp", "sw", "hold", "siege", "skr", "eg", "ws", "bw", "shd" }        -- NET.<key>.Lost(uid, true)
+function NET.HtLet(uid, defID, p)
+    local from = {}
+    if NET.ep and NET.ep.Let then p.sq = NET.ep.Let(uid); if p.sq then from[#from + 1] = "raiders" end end
+    for _, k in ipairs(NET.HT_OWNERS) do
+        local m = NET[k]
+        if m and m.Lost then
+            if m.Owns and m.Owns(uid) then from[#from + 1] = k end
+            NET.Safe("human take " .. k, m.Lost, uid, true)
+        end
+    end
+    if NET.ad then
+        if NET.ad.Owns(uid) then from[#from + 1] = "defence" end
+        NET.Safe("human take ad", NET.ad.OnDestroyed, uid)
+    end
+    if NET.ag then if NET.ag.Owns and NET.ag.Owns(uid) then from[#from + 1] = "support" end NET.Safe("human take ag", NET.ag.OnDestroyed, uid) end
+    if NET.kid then NET.Safe("human take kid", NET.kid.OnDestroyed, uid, myTeamID) end
+    if NET.spy then NET.Safe("human take spy", NET.spy.OnDestroyed, uid) end
+    if RC and RC.IsRezDef(defID) then RC.Remove(uid); from[#from + 1] = "rez" end
+    GROUND_AA.units[uid], SINK_EXTRAS[uid], scoutUnits[uid], radarPlanes[uid], bombers[uid], shadowUnits[uid] = nil, nil, nil, nil, nil, nil
+    NET.radars[uid], NET.gar.units[uid], linePulled[uid] = nil, nil, nil
+    if HOST then HOST:Remove(uid) end
+    if p.defID then from[#from + 1] = "army" end
+    return #from > 0 and table.concat(from, "+") or "nobody"
+end
+function NET.HtTypes(cnt)                                     -- "corgator 8, corraid 4"
+    local out = {}
+    for name, k in pairs(cnt) do out[#out + 1] = { name, k } end
+    table.sort(out, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
+    for i, q in ipairs(out) do out[i] = q[1] .. " " .. q[2] end
+    return #out > 0 and table.concat(out, ", ") or "none"
+end
+function NET.HtArmed(defID)                                   -- a mobile fighting unit (what the army totals count)
+    local d = UnitDefs[defID or -1]
+    return d ~= nil and not d.isBuilder and not d.isFactory and (d.speed or 0) > 0 and d.weapons ~= nil and #d.weapons > 0
+end
+-- the person's fighting units, for PublishMetrics: number, worth, ground metal, air metal
+function NET.HtArmy()
+    local HT = HUMAN_TAKEOVER
+    local n, v, g, a = 0, 0, 0, 0
+    if not HT then return n, v, g, a end
+    for uid in pairs(NET.htParked) do                         -- (parked: no system of ours counts it any more)
+        local defID = HT.owned[uid] and not combatUnits[uid] and spGetUnitDefID(uid)
+        if defID and NET.HtArmed(defID) then
+            local m = (UQ and UQ.metal_cost(defID)) or 0
+            n, v = n + 1, v + Value(defID)
+            if UQ and UQ.is_air(defID) then a = a + m else g = g + m end
+        end
+    end
+    return n, v, g, a
+end
 function NET.HtPark(frame)
     local htParked = NET.htParked
     local HT = HUMAN_TAKEOVER
     if not HT then return end
+    local took, tookFrom, tookN, back, backN = {}, {}, 0, {}, 0
     for uid in pairs(HT.owned) do
-        if not htParked[uid] and (combatUnits[uid] or musterPool[uid] or homeGuards[uid]) then
-            htParked[uid] = { defID = combatUnits[uid], muster = musterPool[uid] ~= nil, home = homeGuards[uid], anti = antiRaid[uid] }
-            combatUnits[uid], musterPool[uid], homeGuards[uid], antiRaid[uid], responding[uid] = nil, nil, nil, nil, nil
+        if not htParked[uid] and not Spring.GetUnitIsBeingBuilt(uid) then
+            local defID = spGetUnitDefID(uid)
+            if defID then
+                local p = { defID = combatUnits[uid], muster = musterPool[uid] ~= nil, home = homeGuards[uid], anti = antiRaid[uid], def = defID }
+                htParked[uid] = p
+                local from = NET.HtLet(uid, defID, p)
+                combatUnits[uid], musterPool[uid], homeGuards[uid], antiRaid[uid], responding[uid] = nil, nil, nil, nil, nil
+                local name = UnitDefs[defID].name
+                took[name], tookFrom[from], tookN = (took[name] or 0) + 1, (tookFrom[from] or 0) + 1, tookN + 1
+            end
         end
     end
     for uid, p in pairs(htParked) do
         if not HT.owned[uid] then
             htParked[uid] = nil
-            if spGetUnitDefID(uid) and p.defID then            -- handed back: an army unit again (to the muster pool unless it was a home guard)
-                combatUnits[uid] = p.defID
-                if p.home then homeGuards[uid] = true; antiRaid[uid] = p.anti else musterPool[uid] = frame end
+            local defID = spGetUnitDefID(uid)
+            if defID and defID == p.def and Spring.GetUnitTeam(uid) == myTeamID and not Spring.GetUnitIsDead(uid) then
+                if p.sq and NET.ep and NET.ep.Rejoin(uid, p.sq) then            -- its raid squad
+                elseif p.defID then                                             -- an army unit again (to the muster pool unless it was a home guard)
+                    combatUnits[uid] = p.defID
+                    if HOST and WG and WG.Strategy then WG.Strategy:Assign(HOST, uid, p.defID) end
+                    if p.home then homeGuards[uid] = true; antiRaid[uid] = p.anti else musterPool[uid] = frame end
+                elseif NET.htFinished then NET.Safe("human give", NET.htFinished, widget, uid, defID, myTeamID) end      -- to whoever wants a new one
+                local name = UnitDefs[defID].name
+                back[name], backN = (back[name] or 0) + 1, backN + 1
             end
         end
+    end
+    local clock = string.format("%d:%02d", math.floor(frame / 1800), math.floor(frame / 30) % 60)
+    if tookN > 0 then Spring.Echo(string.format("[HT] %s the person took %d: %s | let go by: %s", clock, tookN, NET.HtTypes(took), NET.HtTypes(tookFrom))) end
+    if backN > 0 then Spring.Echo(string.format("[HT] %s the bot has %d back: %s", clock, backN, NET.HtTypes(back))) end
+    if frame % 30 ~= 0 then return end
+    -- the person's groups on the shared war state (3 x 3 cells of 700 round the biggest cell first), and what the person holds
+    local cells, cnt, n, v = {}, {}, 0, 0
+    for uid in pairs(htParked) do
+        local defID = HT.owned[uid] and spGetUnitDefID(uid)
+        local x, _, z = spGetUnitPosition(uid)
+        if defID and x then
+            local name = UnitDefs[defID].name
+            cnt[name], n = (cnt[name] or 0) + 1, n + 1
+            if NET.HtArmed(defID) then
+                local m = (UQ and UQ.metal_cost(defID)) or 0
+                v = v + m
+                local i, j = math.floor(x / 700), math.floor(z / 700)
+                local dom = UQ and UQ.is_air(defID) and "air" or "ground"
+                local k = dom .. (i * 4096 + j)
+                local c = cells[k]
+                if not c then c = { i = i, j = j, dom = dom, v = 0, u = {}, k = k }; cells[k] = c end
+                c.v, c.u[#c.u + 1] = c.v + m, { uid = uid, x = x, z = z, m = m, sp = UnitDefs[defID].speed or 60 }
+            end
+        end
+    end
+    local mb = WG and WG.MetalBot
+    if mb then mb.human = { n = n, v = v, frame = frame } end
+    HT.metal, HT.armyAll = v, mb and mb.armyGround and mb.armyGround + (mb.armyAir or 0) or nil              -- (the panel's header)
+    local W = NET.htWar or VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG)
+    NET.htWar = W
+    local list, posted = {}, 0
+    for _, c in pairs(cells) do list[#list + 1] = c end
+    table.sort(list, function(p, q) if p.v ~= q.v then return p.v > q.v end return p.k < q.k end)
+    local groups = {}
+    for _, c in ipairs(list) do
+        if not c.used and posted < 8 then
+            local set, x, z, m, sp, tx, tz, tm = {}, 0, 0, 0, nil, 0, 0, 0
+            for a = -1, 1 do for b = -1, 1 do
+                local q = cells[c.dom .. ((c.i + a) * 4096 + c.j + b)]
+                if q and not q.used then
+                    q.used = true
+                    for _, u in ipairs(q.u) do
+                        set[u.uid] = true
+                        x, z, m = x + u.x * u.m, z + u.z * u.m, m + u.m
+                        if not sp or u.sp < sp then sp = u.sp end
+                        local cmd, _, _, p1, p2, p3 = Spring.GetUnitCurrentCommand(u.uid)
+                        if cmd and p1 and p3 then tx, tz, tm = tx + p1 * u.m, tz + p3 * u.m, tm + u.m
+                        elseif cmd and p1 and not p2 then
+                            local ex, _, ez = spGetUnitPosition(p1)
+                            if ex then tx, tz, tm = tx + ex * u.m, tz + ez * u.m, tm + u.m end
+                        end
+                    end
+                end
+            end end
+            if m > 0 then
+                x, z, posted = x / m, z / m, posted + 1
+                local go = tm >= 0.5 * m
+                if go then tx, tz = tx / tm, tz / tm else tx, tz = x, z end
+                if W.On() then W.Post("person:" .. posted, { owner = "human", domain = c.dom, phase = go and "go" or "hold", x = x, z = z, tx = tx, tz = tz, value = m, speed = sp, units = set }, frame) end
+                groups[#groups + 1] = string.format("%s %.0f at %.0f,%.0f%s", c.dom, m, x, z, go and string.format(" to %.0f,%.0f", tx, tz) or "")
+            end
+        end
+    end
+    if frame % 900 == 0 and (n > 0 or NET.htHad) then
+        NET.htHad = n > 0
+        Spring.Echo(string.format("[HT] %s the person holds %d (%.0f metal of army): %s | whole army ground %.0f air %.0f | %s", clock, n, v, NET.HtTypes(cnt), mb and mb.armyGround or 0, mb and mb.armyAir or 0,
+            #groups > 0 and table.concat(groups, "; ") or "no groups"))
     end
 end
 

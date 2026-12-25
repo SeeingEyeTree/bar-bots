@@ -51,6 +51,7 @@ def main():
     ap.add_argument('bot', help='bot folder (relative to the repo or absolute)')
     ap.add_argument('--name', help='output folder name (default <bot>_HUMAN, next to the bot)')
     ap.add_argument('--always', default='', help='comma list of unit types (internal or display name) that are always yours, e.g. corkarg,tiger')
+    ap.add_argument('--label', default='', help='the name the bot shows (macro NAME), e.g. CORE_v5; default: the source bot\'s')
     ap.add_argument('--force', action='store_true', help='overwrite an existing output folder')
     a = ap.parse_args()
     src = a.bot if os.path.isabs(a.bot) else os.path.join(ROOT, a.bot)
@@ -69,6 +70,11 @@ def main():
         if not os.path.isfile(p):
             raise SystemExit('missing ' + p)
         out[f] = hdr + build(os.path.basename(dst), p, f == 'unit_controller.lua', [n for n in a.always.split(',') if n.strip()])
+    if a.label:
+        s, k = re.subn(r'(?m)^(\s*NAME\s*=\s*)"[^"]*"', lambda m: m.group(1) + '"%s"' % a.label, out['macro_controller.lua'], count=1)
+        if not k:
+            raise SystemExit('--label: no NAME = "..." line in the macro controller')
+        out['macro_controller.lua'] = s
     os.makedirs(dst, exist_ok=True)
     for f, s in out.items():
         open(os.path.join(dst, f), 'wb').write(s.encode('utf-8'))

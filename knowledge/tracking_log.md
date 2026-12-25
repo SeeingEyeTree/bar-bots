@@ -1431,4 +1431,14 @@ Keep it light: a measure that does not separate before from after on real runs i
   early_pair stopped. eco_sim did not show it (no error in any seed), so "0 errors" there said nothing about it.
 - **Fix.** The step has its own defaults when PLAYS is off.
 - **Measure (already there):** `[LUAERR]` rows, printed as "bot module(s) CRASHED" only when a game ENDS; the two running games had 27 and 10 rows and I read their other rows first. Look at `grep -c LUAERR` on a running log before anything else.
-- **Before:** lu10b 27 rows, lu11m 10 rows, both stopped at 18 / 12 min and void. **After:** games dep1 / dep2 (result below when they end).
+- **Before:** lu10b 27 rows, lu11m 10 rows, both stopped at 18 / 12 min and void. **After:** 0 rows in two 15-min games; dep1 (MASS) won outright before 15:00, dep2 (Blitz) won on points, 51k army v 17k.
+
+## #132 Taking units over made the bot think its army was smaller (user 2026-12-24, every *_HUMAN bot)
+- **Root cause, two opposite faults.** (1) A taken unit leaves `combatUnits` (2026-11-25, for frame time), and the army totals (`mb.armyValue / armyGround / armyAir`: share, tech timing, "ahead", finish mode) are
+  summed from it. (2) The group systems added since (raid squads, skirmish, siege, bombers, wasps, guards, walls, scouts, rez crew) never heard of a take, so the unit stayed a member: group middle and strength included it.
+- **Fix.** `unit_runtime` `NET.HtPark` / `HtLet` / `HtArmy`: every owner lets go, the totals count the person's units, a unit handed back goes to its old squad or through UnitFinished; the person's groups are posted
+  on the shared war state as `person:N`.
+- **Measure:** `[HT]` rows: each take ("let go by: raiders 8, skr 2"), each return, and every 30 s what the person holds beside the bot's own army totals.
+- **Before -> after:** scripted person in a real game (v Wasp, 13 min, every third unit taken for 60 s, every 2 min): the gap between the army that exists and what the bot thinks stays the same through a take
+  (7:00 440 -> 440; 9:00 1,155 -> 875; 11:00 1,965 -> 1,840 metal) with 1.6-6.7k held; 0 LUAERR.  Before, the whole held amount would have been missing (by the code; not run).
+- **Still open:** with nobody taking anything the bot already misses 1.2k of 14k at 9:00 and 9k of 45k at 13:00: some systems' units (forward guard, siege, bombers, ...) are in no total.

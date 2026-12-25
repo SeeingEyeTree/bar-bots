@@ -165,18 +165,18 @@ function M.Take(uid, defID)
     return true
 end
 
-function M.Lost(uid)
+function M.Lost(uid, taken)                       -- taken: by the person (human_takeover.lua), not dead
     born[uid] = nil
     local u = units[uid]
     if not u then return end
     units[uid] = nil
     local x, _, z = spGetUnitPosition(uid)
     local f = Spring.GetGameFrame()
-    if x then losses[#losses + 1] = { x = x, z = z, f = f, job = u.job } end
-    state.lost[u.kind] = state.lost[u.kind] + 1
+    if x and not taken then losses[#losses + 1] = { x = x, z = z, f = f, job = u.job } end
+    if not taken then state.lost[u.kind] = state.lost[u.kind] + 1 end
     if u.post then
         u.post.owner = nil
-        u.post.cool = f + C.POST_COOLDOWN_S * 30
+        if not taken then u.post.cool = f + C.POST_COOLDOWN_S * 30 end
     end
 end
 

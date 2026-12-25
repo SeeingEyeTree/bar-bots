@@ -46,10 +46,11 @@ function M.Take(uid)
     return true
 end
 function M.Owns(uid) return units[uid] ~= nil end
-function M.Lost(uid)
+function M.Lost(uid, taken)                       -- taken: by the person (human_takeover.lua), not dead
     local u = units[uid]
     if not u then return end
     units[uid] = nil
+    if taken then return end
     S.lost = S.lost + 1
     if u.st ~= "wait" and u.x then
         S.deaths = S.deaths or {}

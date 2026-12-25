@@ -35,6 +35,7 @@
 --   3. WG.HumanTakeover.Take / Give / GiveAll / TakeAll are the one API (commands, panel and other widgets all use it).
 -- Included modules see the state as the global HUMAN_TAKEOVER (only in this include env: in LuaUI's globals it is nil, so other bots are untouched).
 -- State toggles (fire state, move state, repeat, on/off, cloak, ...) do not count as taking a unit.
+-- Since 2026-12-24 (tracking #132) the unit runtime also counts the person's units in the army totals, makes every group system let go of them, and posts them on the shared war state ([HT] rows).
 -- Used by candidates/CORE_T1G_HUMAN (all three controllers call M.Wrap; the unit controller calls M.Install).
 
 local M = {}
