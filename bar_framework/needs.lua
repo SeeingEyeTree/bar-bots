@@ -633,7 +633,11 @@ function M.Tick(frame, state, strat)
                     -- SHIVA.FILL (2026-12-23, game match1: from 17:00 the T2 vehicle labs had no orders while one gantry made the Shivas, 145k banked at 18:41): metal
                     -- piling up goes into Tigers from the labs the gantries do not need, up to FILL of them
                     local na = ad and #(Spring.GetTeamUnitsByDefs(Team(), ad.id) or {}) or 0
-                    if ad and V2.FILL and rich then
+                    -- FILL_OWED (nil = off; 2026-12-24, lu9w: from 14:00 on three T2 vehicle labs with 28-37 nanos each had no orders and 10-28k of the army's budget lay unspent, the bank at 0
+                    -- because the economy took it; the first gantry stood at 15:42): also once the T1 economy is built and this many seconds of the army's part lie unspent, until 3 are left
+                    local os = mb and mb.t1Full and mb.armyOwedS or 0
+                    S.fillOwed = V2.FILL_OWED and os >= (S.fillOwed and 3 or V2.FILL_OWED) or false
+                    if ad and V2.FILL and (rich or S.fillOwed) then
                         aShort = math.max(0, V2.FILL - na)
                         M.Set("armour", { prio = 3, tier = "urgent", picks = { ad.name }, want = V2.FILL, have = na, unit = "count", ttl = 300, kind = "assault" })
                     elseif S.needs.armour then M.Drop("armour") end

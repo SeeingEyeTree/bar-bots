@@ -1860,3 +1860,12 @@ User: "The concave logic you are using to get flaking damge works really well in
 - Also seen in lu7m: after T1 was full the army wanted 50% and got 25-32% although the T2 labs had the nanos first.  The T2 labs' own speed was the limit there, not the share.
 - Plays off in VECH (user 2026-12-24): `STRAT_BP` (the pad, its 20 nanos, the eco ferry with it) and unit_controller `PLAYS` (the timed raids).  The code stays.  eco_sim, 4 seeds, plays on -> off: 12:00 892 -> 964, 14:00 1414 -> 1402,
   16:00 2014 -> 2090: no difference.
+
+### #259 After T1 is full the army's share is allowed but not spent (2026-12-24, lu9w v Wasp) -- `built, to be tested`
+
+- Won outright at ~17:20 (77.8k v 10.1k at 16:00) with the cap binding: ground army 22-26% of the metal to 11:37, T1 full at 11:37 (15:05 the game before).
+- Then 50-60% was allowed and 16-28% spent, 10-28k of budget unspent.  At 18 Banishers the Shiva phase stops the T2 vehicle labs' orders, but the first gantry stood at 15:42: 28-37 nanos per lab with nothing to build (this is also part of the idle
+  build power of #258).  Tigers filled in only while metal was banked, and the economy never lets it bank.
+- **Principle:** a switch to a new unit is over when the new lab works, not when it is decided; until then the old labs go on.
+- **Change:** `SHIVA.FILL_OWED = 10`: Tigers too while T1 is full and over 10 s of the army's part is unspent.
+- **Expected:** army 40-55% of the metal from T1 full on, T2 vehicle labs never idle for a minute.
