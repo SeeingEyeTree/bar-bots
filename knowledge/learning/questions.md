@@ -1728,3 +1728,33 @@ User: "The concave logic you are using to get flaking damge works really well in
 - **lq1m (MASS, #244 + #245 + #246, not yet #247): WON by game over at ~16:50**, 52.5k v 11.2k, from 7.7k v 11.3k at 9:00 and 8.8k v 16.0k at 10:00.  MASS: L W L W L W.
   #246: no refused cell, second lab ordered 4:43, con lent 4:47, stands 5:44 (6:53 in lp1m).  #245: six dives, all 552-1,910 away, 392-1,226 of guns there each time; in three of them 7.8k + 0.6k went for 5.0k aimed at
   (12 near dives before: 9.2k for 43k aimed at), Gators / Brutes lost 12.0k.  The T2 air lab came at ~9:00 while behind here too, so the win does not need #247.
+- **lp1b (Blitz, #244 + #245): WON, commander dead after 18:39**, 114.1k v 1.7k at 18:00.  Thirteen dives measured, 8 of 13 within 2,000, all of them after 14:08.
+
+### #248 The group does not count itself (2026-12-24, status: testing)
+- **Point:** lp1b: 9.6k v 2.6k at 9:00, 14.6k v 4.6k at 10:00, first dive only at 14:08.
+- **What it did 10:06-14:08:** 55-87 units went for one lone mex after another behind their base, gave each up as "defended (515 known, ours 209)", and stood off in between.
+- **Cause:** "ours" counts units within 800 of the group's MIDDLE.  62 Brutes at 95% hp are worth ~700; it saw 215.  Counted share (median, 9:00 on, 30+ units):
+  ln15 0.37, lp1m 0.38, lp1b 0.40, ln13 0.41, ln14c 0.46, lo1w 0.47, ln16m 0.58, ln14m 0.60, lq1m 0.67, lk11 0.72, ln15m 0.82, lo1r 0.86, ln16n 0.87, ln13m 0.98.  Low where we led most: the bigger
+  the group the longer the chain, so a lead made it more timid.
+- **Principle:** compare like with like: what they can bring to the place against what we can bring to the place.  What is in sight decides a fight, not where to go.
+- **Change (gator_group `WHOLE_R` 1,400, VECH only):** the choice of a place (dive, target, hold off) counts every unit within 1,400 of the middle; a fight in sight stays at 800.
+- **Expected:** first dive by ~10-11:00 when ahead 2x; "tries elsewhere" rows down by half; the commander killed before 15:00 v Blitz.  Risk: the front of the chain arrives alone and is beaten piecemeal
+  (Brute ratio under 1.3 would show it; 1.6-1.7 now).
+- **No result:** lr1w (WASP) and lr1m (MASS), both with #244-#247, were cut short at 10:26 and 6:20 of game time: the PC was in standby 08:56-10:29.  Only seen: #247 held the T2 air lab in lr1w from 8:10
+  (4.9k v ~7.1k) to 9:32, when income reached 351; 14.4k v 7.4k ground at 10:00.
+
+### #249 Metal in the bank and nobody to place it, 3:30-6:30 (2026-12-24, status: testing)
+- **ls1m (MASS, all of #244-#248): LOST**, commander dead 14:56; 13.5k v 23.8k at 10:00, 22.0k v 42.0k at 13:00.  MASS: L W L W L W L.  Lost in the opening: income 90 v 126 at 6:00 and 180 v 285 at 8:00,
+  15.5k v 27.4k of metal placed 6-8:00, next to no eco killed.  #248 says nothing here (always behind, no dive).
+- **Builders alive** (us / them), scratch `open8.py`:
+  | game | 3:00 | 4:30 | 5:30 | 6:30 | 8:00 | our bank at its highest, 3:30-6:30 |
+  |---|---|---|---|---|---|---|
+  | ls1m L | 3 / 5 | 5 / 8 | 6 / 11 | 11 / 15 | 18 / 28 | 795 |
+  | lp1m L | 3 / 5 | 4 / 6 | 6 / 9 | 12 / 15 | 21 / 34 | 931 |
+  | lq1m W | 3 / 5 | 4 / 5 | 5 / 12 | 14 / 22 | 31 / 33 | 576 |
+- **Cause:** (1) one con per 5 units of the opening pack, bank or not; (2) once the first air lab stands (4:36-4:49) line cons may only come from it, and it is held 60-75 s and more for its first 11 aircraft:
+  "all held for a moment" = no con ordered 4:19-5:59 in lq1m; (3) a con ordered in the vehicle lab waits behind urgent Gators (ordered 4:47, out 6:28 in lp1m).
+- **Change (`CON_FLOAT` { BANK 250, PER 2 }, macro_runtime, VECH only):** the start stays at 3 cons (user); before 7:00, with 250 metal unspent, the vehicle lab makes the next con at once, reserved until it is started,
+  also while the air labs are held.
+- **eco_sim:** con #7 out 4:27 instead of 5:29 (seed 1); income at 8:00 237 v 232 (3 seeds, noise): the sim never floats as long as a real game does.
+- **Expected v MASS:** 7+ cons at 5:00, bank under 400 from 4:00 to 6:30, income at 6:00 within 10% of theirs.  Cost: ~2 Gators later per con.

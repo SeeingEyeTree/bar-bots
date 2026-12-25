@@ -41,7 +41,9 @@
 local M = {}
 M.DEFAULTS = { LINK = 450, COM_R = 750, EDGE_IN = 450, SCOUT_K = 3, START = 1.2, KEEP = 0.85, GO = 1.5, FOE_R = 1500, FOE_S = 20, BACK = 900, MID = 0.55, LEND_R = 900,
                FORM = 4, FORM_R = 2500, DEF_R = 1100, DEF_K = 3, OUT_K = 1, SOLO = 6, SPOT = 2, SPOT_AHEAD = 420, SPOT_SIDE = 260, STICKY = 1.5, PAST = 500, SAY_S = 15, ELSE_S = 6, ELSE_R = 900, ELSE_FOR = 40, ELSE_K = 0.1,
-               GROUP_FIGHT = false, SLOW_R = false, KEEP_CLEAR = false, SPOT_ONE = false, TRACE = false, ROW_N = 14, PER = 8, PER_R = 900, DEEP = false, DEEP_K = 2, WAY = false, OPEN = 4, CHASE = false, DIVE = false, FREE = false, SPLIT = false }
+               GROUP_FIGHT = false, SLOW_R = false, KEEP_CLEAR = false, SPOT_ONE = false, TRACE = false, ROW_N = 14, PER = 8, PER_R = 900, DEEP = false, DEEP_K = 2, WAY = false, OPEN = 4, WHOLE_R = false, CHASE = false, DIVE = false, FREE = false, SPLIT = false }
+--   WHOLE_R (nil = off; 2026-12-24, #248): where to go is judged with every unit of the body within this of its middle.  Weigh counts those within SIGHT_R (800), right for a fight in sight; a body of 60-90 is a
+--              long chain, so it knew 37-47% (median) of itself in the games it led most (ln13, ln15, lo1w, lp1b) and found every place "defended": lp1b 10:06-14:08, from mex to mex behind their base
 --   SPLIT { split_off.lua's options }   (user 2026-12-24: "You want one big group but you can split off 4 to go kill 1 llt ... or 1 unit to go kill a mex with nothing around it"): small teams at other angles;
 --              with it the group drives back to another one (regroup) only from a fight in sight it would lose
 --   FREE { R, K, BACK }   (user 2026-12-24: "It pull back army units when the enemy had zero army units"): a group further on than the body does not drive back to it while what is known round it,
@@ -584,15 +586,21 @@ function M.New(X, cfg)
         for _, c in ipairs(all) do
             local isBody = c == body
             local foes, need, ours = X.Weigh({ allHalf = true, body = isBody, outrange = c.outrange }, c.list, c.x, c.z, isBody and P.dive and {} or zones)
+            local arm = ours
+            if isBody and G.WHOLE_R then
+                arm = 0
+                for _, u in ipairs(c.list) do if Dist(u.x, u.z, c.x, c.z) <= G.WHOLE_R then arm = arm + u.v end end
+                arm = math.max(arm, ours)
+            end
             if isBody then
                 P.worth = ours
                 local was = P.dive
-                P.dive = G.DIVE and DiveAt(frame, c, ours) or nil
+                P.dive = G.DIVE and DiveAt(frame, c, arm) or nil
                 if P.dive and (not was or was.key ~= P.dive.key and frame - (P.diveF or -1e9) >= 150) then
                     P.diveF = frame
-                    X.Log(frame, "body DIVES at %.0f,%.0f: %d buildings%s worth %.0f, %.0f known there or near enough to come, ours %.0f (%d units), %.0f away, %s, guns there %.0f", P.dive.x, P.dive.z, P.dive.n, P.dive.com and " (their COMMANDER)" or "", P.dive.v, P.dive.def or 0,
-                        ours, #c.list, Dist(c.x, c.z, P.dive.x, P.dive.z), P.leadNote or "", P.dive.ally or 0)
-                elseif was and not P.dive then X.Log(frame, "body's dive is over: ours %.0f, %.0f known round it", ours, Known(frame, c.x, c.z, G.DIVE.DEF_R)) end
+                    X.Log(frame, "body DIVES at %.0f,%.0f: %d buildings%s worth %.0f, %.0f known there or near enough to come, ours %.0f of %.0f (%d units), %.0f away, %s, guns there %.0f", P.dive.x, P.dive.z, P.dive.n, P.dive.com and " (their COMMANDER)" or "", P.dive.v, P.dive.def or 0,
+                        arm, c.v, #c.list, Dist(c.x, c.z, P.dive.x, P.dive.z), P.leadNote or "", P.dive.ally or 0)
+                elseif was and not P.dive then X.Log(frame, "body's dive is over: ours %.0f, %.0f known round it", arm, Known(frame, c.x, c.z, G.DIVE.DEF_R)) end
             end
             if G.DIVE and G.DIVE.HUNT and P.dive and P.dive.com and com then c.list = Hunt(frame, c.list) end
             local dc = Dist(c.x, c.z, hx, hz)
@@ -646,14 +654,14 @@ function M.New(X, cfg)
                 end
             elseif not mode then
                 for i = #tried, 1, -1 do if frame > tried[i].till then table.remove(tried, i) end end
-                local rec, spots = Pick(frame, body, ours, X.Soft(zones, ours), blasts)
+                local rec, spots = Pick(frame, body, arm, X.Soft(zones, ours), blasts)
                 if rec and (not target or target.uid ~= rec.uid) then target = { uid = rec.uid, x = rec.x, z = rec.z, name = (UnitDefs[rec.defID] or {}).name } end
                 if not rec then target = nil end
                 local gx, gz = target and target.x or fx, target and target.z or fz
                 local known = math.max(Known(frame, gx, gz, G.FOE_R), Known(frame, c.x, c.z, G.FOE_R))
-                if backing then backing = known * G.GO > ours else backing = known * G.START > ours end
+                if backing then backing = known * G.GO > arm else backing = known * G.START > arm end
                 local mate, md                                          -- (regroup)
-                if #c.list < G.FORM and (not SO or need * G.START > ours) and (not G.GROUP_FIGHT or known * G.GO > ours) and Dist(c.x, c.z, gx, gz) < 2500 + 1000 then
+                if #c.list < G.FORM and (not SO or need * G.START > ours) and (not G.GROUP_FIGHT or known * G.GO > arm) and Dist(c.x, c.z, gx, gz) < 2500 + 1000 then
                     for _, o in ipairs(all) do
                         local d = o ~= c and Dist(o.x, o.z, c.x, c.z)
                         if d and d <= G.FORM_R and Dist(o.x, o.z, hx, hz) < dc and (not md or d < md) then mate, md = o, d end
@@ -668,7 +676,7 @@ function M.New(X, cfg)
                         offF = offF or frame
                         if frame - offF >= G.ELSE_S * 30 then
                             tried[#tried + 1] = { x = target.x, z = target.z, till = frame + G.ELSE_FOR * 30 }
-                            X.Log(frame, "body tries elsewhere: %s at %.0f,%.0f is defended (%.0f known, ours %.0f), %d places left alone", target.name or "?", target.x, target.z, known, ours, #tried)
+                            X.Log(frame, "body tries elsewhere: %s at %.0f,%.0f is defended (%.0f known, ours %.0f), %d places left alone", target.name or "?", target.x, target.z, known, arm, #tried)
                             offF = nil
                         end
                     end

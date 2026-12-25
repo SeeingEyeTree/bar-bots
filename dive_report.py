@@ -7,7 +7,7 @@ U=json.load(open('knowledge/combat/unit_stats.json')); U=U.get('units',U)
 for t in sys.argv[1:]:
     D=[];K=[];S={}
     for l in open(f'{T}/{t}.log',errors='ignore'):
-        m=re.search(r'\[f=(\d+)\] <T0> \[EP\] \S+ body DIVES at (\d+),(\d+): (\d+) buildings(.*?)worth (\d+), (\d+) known.*ours (\d+) \((\d+) units\), (\d+) away, army (\d+) v (\d+)',l)
+        m=re.search(r'\[f=(\d+)\] <T0> \[EP\] \S+ body DIVES at (\d+),(\d+): (\d+) buildings(.*?)worth (\d+), (\d+) known.*ours (\d+)(?: of \d+)? \((\d+) units\), (\d+) away, army (\d+) v (\d+)',l)
         if m: D.append([int(m[1]),int(m[2]),int(m[3]),'COMM' in m[5],int(m[6]),int(m[10]),int(m[9]),int(m[11]),int(m[12])])
         m=re.search(r'\[SNAP\] u frame=(\d+) team=1 (.*)',l)
         if m:

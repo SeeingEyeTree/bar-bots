@@ -30,6 +30,8 @@
 --   * LATE = { S, INC }: also due from S seconds on at the lower income INC (game n49: 350 m/s only came at 10:44, the first T2 area at 14:03)
 --   * UNLESS = true: skipped when one of that lab stands or goes up already (the spine's)
 --   * FIRST = "coraca": until the first of these is out, the lab and the nanos in reach work on it at HIGH priority (n49: 135 s for one constructor)
+--            LEAD (nil = off; 2026-12-24, #247, twelve games: placed 8:57-11:37 while behind, the T2 air lab had its first con 137 s, 149 s, 7 min after or never, 45-60 s in most games ahead; 2.9k = 12 Brutes):
+--            the lower income does not count while our ground army is under LEAD x what they are thought to have (INC itself still does)
 --   * AFTER_ARMY = true (user 2026-12-23, game blitz1: "just do it after 5k in army"): waits for mb.matchFirst.ready (match_first.lua: SPENT metal in ground army, not outmatched)
 --   * FREE = true (2026-12-24): on its own, neither waits for the entry before it nor holds up the one after it.  KEEP = true: no EAT takes it
 --   * REDO = seconds: a lost lab is due again that long after, while no other of its kind stands
@@ -695,6 +697,14 @@ function M.Install(X)
         return false
     end
 
+    -- LATE.LEAD: too few of ours for a building that pays back in minutes
+    local function Behind(T, st, def, frame)
+        local mb = st.e.LATE.LEAD and T.WG and T.WG.MetalBot
+        local est, own = mb and mb.enemyModel and mb.enemyModel.armyEst or 0, mb and mb.armyGround or 0
+        if not mb or own >= st.e.LATE.LEAD * est then return false end
+        if frame - (st.behindF or -1e9) >= 900 then st.behindF = frame; Log(frame, "%s waits: our army %.0f, theirs about %.0f", def.name, own, est) end
+        return true
+    end
     -- AFTER_ARMY: not before match_first.lua says ready
     local function ArmyFirst(T, st, frame)
         if not st.e.AFTER_ARMY or st.state then return true end
@@ -781,7 +791,7 @@ function M.Install(X)
             end
             if inc >= (st.e.INC or 110) then st.incF = st.incF or frame else st.incF = nil end
             local held = st.incF and frame - st.incF >= (st.e.INC_HOLD_S or 0) * 30
-            if (not st.state or st.state == "due") and (held or st.e.LATE and frame >= st.e.LATE.S * 30 and inc >= st.e.LATE.INC) and frame >= (st.nextF or 0)
+            if (not st.state or st.state == "due") and (held or st.e.LATE and frame >= st.e.LATE.S * 30 and inc >= st.e.LATE.INC and not Behind(T, st, def, frame)) and frame >= (st.nextF or 0)
                and (not prev or st.par or st.e.WHEN and st.e.WHEN.PHASE or prev.state == "off" or (st.e.WHEN and not prev.e.WHEN) or (prev.doneF and frame - prev.doneF >= (st.e.AFTER_S or 0) * 30))
                and (not st.e.WHEN or When(T, st, frame, res, inc)) and ArmyFirst(T, st, frame) then
                 if not st.state then st.state, st.dueF = "due", frame; Log(frame, "%s due (income %.0f, bank %.0f)", def.name, inc, res and res.metal or 0) end

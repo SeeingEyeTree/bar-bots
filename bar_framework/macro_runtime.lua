@@ -216,6 +216,9 @@ M.DEFAULTS = {
     -- con, from 4:12 to 5:30): a spine lab job WAIT_S without a builder and no spine con idle -> the nearest line con builds it, while more than KEEP are on the line; N times at most,
     -- before UNTIL.  BANDS BORROW gives it a lane again after.
     SPINE_LEND          = false,
+    -- CON_FLOAT { BANK, PER, UNTIL } (2026-12-24, #249, three MASS games: 3-5 cons 3:00-4:30 against 5-8, 5-6 at 5:30 against 9-12, with 300-930 metal banked 3:30-6:30): before UNTIL, with BANK metal
+    -- unspent, the starter lab makes the next line con ahead of its queue: PER pack units after the last one (instead of PER_CON), and also while every air lab is held for its first aircraft.
+    CON_FLOAT           = false,
     AIR_DENY            = false,    -- { LOST, WINDOW_S, MIN, K, MAX, MAX_S, REST_S } (2026-12-23, air_deny.lua): air cons shot down in a row -> fighters first, no new air con
     LINE_CON_ANY        = false,    -- 2026-12-23 (game n6, lost: 5 band builders from 6:00 to 9:30 with 2-5k banked; con #8 was ordered at 6:20 into a lab that was eaten at 6:26, #9
                                     -- waited 110 s in one air lab behind Shurikens / fighters / scouts put ahead of it): BANDS AIR_CONS orders go to the T1 air lab with the
@@ -860,7 +863,7 @@ end
 -- may the starter lab take a con now?  (the pack: one per PER_CON units)
 function TS.PackLetsCon()
     local P, pk = CFG.OPENING_PACK, TS.pack
-    return not (P and pk and pk.from and not pk.done) or pk.sinceCon >= (P.PER_CON or 4)
+    return not (P and pk and pk.from and not pk.done) or pk.sinceCon >= (TS.conFloat and CFG.CON_FLOAT.PER or P.PER_CON or 4)
 end
 function TS.PackCreated(unitID, unitDefID, builderID)
     local pk = TS.pack
@@ -986,7 +989,10 @@ local function LineConSource()
             end
         end
         if best then return best, d.id, true end
-        if TS.bandAirLab and spGetUnitDefID(TS.bandAirLab) then return nil end          -- (all held for a moment)
+        if TS.bandAirLab and spGetUnitDefID(TS.bandAirLab) then                         -- (all held for a moment: 60-75 s for the first Shurikens)
+            if TS.conFloat and TS.botLabID and spGetUnitDefID(TS.botLabID) and not (eating and eating[TS.botLabID]) then return TS.botLabID, TS.conDefID, false end
+            return nil
+        end
         if eating and TS.botLabID and eating[TS.botLabID] then return nil end
     end
     if A and TS.bandAirLab and spGetUnitDefID(TS.bandAirLab) and not Spring.GetUnitIsBeingBuilt(TS.bandAirLab) then
@@ -1064,6 +1070,8 @@ local function MaybeQueueNextCon(frame, res)
         Spring.Echo(string.format("[BND] %s the open con order is 90 s old: given up", Clock(frame)))
     end
     if TS.conOrderOpen or not TS.lastConFrame or not TS.conDefID then return end
+    local CF = CFG.CON_FLOAT
+    TS.conFloat = CF and frame < (CF.UNTIL or 7 * 60 * 30) and res.metal >= (CF.BANK or 250) and TS.queuedCount >= 3
     local conLab, conDef, conAir = LineConSource()
     if not (conLab and spGetUnitDefID(conLab)) then return end
     if conLab == TS.botLabID and not TS.PackLetsCon() then return end          -- OPENING_PACK
@@ -1152,18 +1160,19 @@ local function MaybeQueueNextCon(frame, res)
     elseif res.metal >= CFG.CON_BANK_TRIGGER then reason = "bank"
     elseif since >= CFG.CON_FALLBACK_FRAMES then reason = "timer" end
     if not reason then return end
-    LT.OrderCon(WG, conLab, conDef, frame, conAir or nil)          -- (BANDS AIR_CONS: the spine's air lab, ahead of its queue)
+    LT.OrderCon(WG, conLab, conDef, frame, conAir or TS.conFloat or nil)          -- (BANDS AIR_CONS: the spine's air lab, ahead of its queue)
     if conAir then TS.lineAirPending = (TS.lineAirPending or 0) + 1 end     -- (only the air cons the line ordered are the line's: the spine orders its own)
     TS.conOrderOpen, TS.conOpenF = true, frame
     if CFG.LINE_CON_ANY then
         TS.lineConLab = conLab
         local lbk = WG and WG.LabBroker
-        if conAir and lbk and lbk.lb and lbk.LB.Hold then lbk.LB.Hold(lbk.lb, conLab, frame + 20 * 30); TS.lineConHeld = conLab end
+        if (conAir or TS.conFloat) and lbk and lbk.lb and lbk.LB.Hold then      -- (CON_FLOAT: else urgent Gators go in ahead of it, 45-100 s)
+            lbk.LB.Hold(lbk.lb, conLab, frame + 20 * 30); TS.lineConHeld = conLab end
     end
     if TS.pack then TS.pack.sinceCon = 0 end
     TS.queuedCount = n
     Spring.Echo(string.format("[LN] %s con #%d queued (reason %s): income %.1f pull %.1f bank %d",
-        Clock(frame), n, reason, res.metalIncome, res.metalPull, res.metal))
+        Clock(frame), n, TS.conFloat and reason .. ", ahead: CON_FLOAT" or reason, res.metalIncome, res.metalPull, res.metal))
 end
 
 -- CON_LAB2 (line_transition/con_lab.lua): the second con lab queues line cons like the starter lab -- one open order at a time, the same
@@ -2597,6 +2606,11 @@ function widget:UnitCreated(unitID, unitDefID, teamID, builderID)
         end
         TS.pendingCons[unitID] = "air"                 -- BANDS AIR_CONS: a line con from the spine's air lab
     elseif builderID and builderID == TS.botLabID and unitDefID == TS.conDefID and not (trans and LT.RadarRingOwns(trans, unitID)) then   -- (a radar-ring con is not a line con)
+        if TS.lineConHeld == builderID then
+            local lbk = WG and WG.LabBroker
+            if lbk and lbk.lb and lbk.LB.Release then lbk.LB.Release(lbk.lb, builderID) end
+            TS.lineConHeld = nil
+        end
         TS.pendingCons[unitID] = true
     elseif builderID and trans and builderID == trans.conLab2ID and unitDefID == TS.conDefID then
         TS.pendingCons[unitID] = "lab2"                -- CON_LAB2: a line con from the second con lab
