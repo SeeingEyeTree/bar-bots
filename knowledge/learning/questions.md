@@ -1987,3 +1987,11 @@ recorder. Three games, different opponents: strong hints, not proof.
 ### #268 Build power in use up to ~70% (user 2026-12-25) -- `being studied`
 > "It is at 55% later in the game right now and that means that half the nanos that get built are not strictly needed so that metal theorticly could have gone into eco or army. ... Transporting around nanos that do exist and building more nanos as needed. ... it is better to over build and spend all the metal than under build and float. Just try and get some improvements there."
 - **Judge it on:** BAR's own "build power in use" graph, late game, 55% -> ~70%, with the bank no higher than before (a float is worse than idle nanos).
+- **Measure:** the tracker's eco row has `bp_use`, `nano_use`, `nano_notgt` (no target at all), sampled every 3 s, both teams.  Ours in real games: 60-72% to 11:00, 50-60% after 12:00.
+- **Tried, taken out: a general brake** (no new nanos while those standing work under 70%).  Real game: use did not rise (the spine had ~114 nanos approved already).  eco_sim, 9 seeds: mean income at 20:00 -13%.
+- **Found:** the spine sized its nanos by army share x income.  From ~13:00, three games: 3-6 labs, 60-170 nanos, 10-14 of 13-18 blocks with no lab.
+- **Change, `NANO_LABS`** (slot_spine): 8 / 20 / 50 nanos per T1 / T2 / T3 lab + 8; no limit while metal floats.  eco_sim, 9 seeds: income at 20:00 up in 8 of 9 (median 4,081 -> 4,317), 12% less metal in nanos.  Real game (one each way): spine
+  nanos approved at 15:14 131 -> 85, **use not shown to rise** (55-60% at 12-16 min in both).
+- T2 areas with 10 nanos in place of 20: late income falls (3,274 at 20:00); 15: no clear difference.  Left at 20.
+- **Next:** nanos with nothing in reach (10-20% of them in real games, the largest single loss in one eco_sim seed looked at).  `eco_ferry.lua` carries such nanos to T2 areas and went off with the plays: run it alone.  Then the swings between metal
+  and energy shortage (energy empty for over half a minute at 9:00, 12:00, 16:00 with 1-12k metal banked, game bp0).

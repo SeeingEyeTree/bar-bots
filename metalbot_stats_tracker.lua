@@ -1350,6 +1350,29 @@ local function probeLabs()
     labU.probes = labU.probes + 1
 end
 
+-- Build power in use (2026-12-25, #268): the engine's own share of its power each builder works at, weighted by build speed; sampled every 3 s.  bp_use = every
+-- builder, nano_use = the nano turrets, nano_notgt = the share of them with no target at all.
+local bpS = { n = 0, use = 0, nano = 0, none = 0 }
+local function probeBuildPower()
+    if not Spring.GetUnitCurrentBuildPower then return end
+    local all, used, nAll, nUsed, nN, nNone = 0, 0, 0, 0, 0, 0
+    for _, uid in ipairs(Spring.GetTeamUnits(myTeam) or {}) do
+        local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+        if d and (d.buildSpeed or 0) > 0 and (d.isBuilder or d.isFactory) and not Spring.GetUnitIsBeingBuilt(uid) then
+            local w = d.buildSpeed * (Spring.GetUnitCurrentBuildPower(uid) or 0)
+            all, used = all + d.buildSpeed, used + w
+            if not d.isFactory and (d.speed or 0) == 0 then
+                nAll, nUsed, nN = nAll + d.buildSpeed, nUsed + w, nN + 1
+                if w == 0 and not Spring.GetUnitIsBuilding(uid) then nNone = nNone + 1 end
+            end
+        end
+    end
+    if all > 0 then
+        bpS.n, bpS.use = bpS.n + 1, bpS.use + used / all
+        bpS.nano, bpS.none = bpS.nano + (nAll > 0 and nUsed / nAll or 0), bpS.none + nNone / math.max(1, nN)
+    end
+end
+
 local function snapshotEco(f)
     local m, ms, mp, mi, _, _, _, _, mx = Spring.GetTeamResources(myTeam, "metal")
     local e, es, ep, ei, _, _, _, _, ex = Spring.GetTeamResources(myTeam, "energy")
@@ -1372,12 +1395,14 @@ local function snapshotEco(f)
         .. "metal_produced=%.0f metal_used=%.0f energy_produced=%.0f energy_used=%.0f "
         .. "stall_m=%.2f stall_e=%.2f float_m=%.2f float_e=%.2f units_total=%d unit_cap=%d "
         .. "wreck_metal=%.0f metal_pull_avg=%.2f energy_pull_avg=%.1f metal_inc_avg=%.2f "
-        .. "energy_inc_avg=%.1f lab_util=%.3f lab_util_t2air=%.3f t2air_labs=%d",
+        .. "energy_inc_avg=%.1f lab_util=%.3f lab_util_t2air=%.3f t2air_labs=%d bp_use=%.3f nano_use=%.3f nano_notgt=%.3f",
         m, ms or 0, mi or 0, mp or 0, mx or 0, e or 0, es or 0, ei or 0, ep or 0, ex or 0,
         s.metalProduced or 0, s.metalUsed or 0, s.energyProduced or 0, s.energyUsed or 0,
         stallM / p, stallE / p, floatM / p, floatE / p, total, cap, wreck,
         pullM / p, pullE / p, incM / p, incE / p,
-        labU.n > 0 and labU.sum / labU.n or 0, labU.nA > 0 and labU.sumA / labU.nA or 0, labU.maxA))
+        labU.n > 0 and labU.sum / labU.n or 0, labU.nA > 0 and labU.sumA / labU.nA or 0, labU.maxA,
+        bpS.use / math.max(1, bpS.n), bpS.nano / math.max(1, bpS.n), bpS.none / math.max(1, bpS.n)))
+    bpS = { n = 0, use = 0, nano = 0, none = 0 }
     labU = { n = 0, sum = 0, nA = 0, sumA = 0, maxA = 0, probes = 0 }
     -- labs row: each lab's mean utilization over the interval and the most assisting BP seen (name#id=util/helpBP)
     local parts, ids = {}, {}
@@ -2007,6 +2032,7 @@ function widget:GameFrame(n)
     safe("damage", DamageRow, n)
     if n % PROBE_EVERY == 0 then
         safe("probe", probeEconomy)
+        if n % (3 * PROBE_EVERY) == 0 then safe("bp", probeBuildPower) end
         safe("labs", probeLabs)
         safe("threats", scanThreats, n)
     end

@@ -67,6 +67,8 @@ M.CFG = {
     NANO_HEADROOM   = 1.15,   -- nano capacity kept over what the spend absorbs
     BUILD_AHEAD     = 1.0,    -- nanos are sized for this share of income whatever the army share (1 = all of it) ...
     NANO_SHARE_CAP  = nil,    -- user 2026-10-27 (8k metal of idle nanos; the machine's attack share is 1.0): nanos are sized for at most this share of income
+    NANO_LABS = false,        -- { T1, T2, T3, PLUS }: nanos are built for the labs that stand or go up (that many each by tech level, + PLUS for the next one), not for
+                              -- army share x income alone, unless metal floats (2026-12-25, #268: 3-6 labs, 60-170 nanos and 10-14 blocks with no lab from 13:00 on)
     NANO_BUILD_UTIL = 0,      -- >0: no NEW nano is built (past LAB_MIN_NANOS' floor) while fewer than this share of the standing nanos are building something
     NANO_UTIL_GATE  = 0,      -- CORE (user 2026-10-26): >0 = build-ahead sizing and every lab beyond the first of its type wait until this share of the
                               -- standing nanos is building something (smoothed, NanoUtil); 0 = off.  Labs/nanos still follow the army share.
@@ -1952,6 +1954,24 @@ local function ThrottleNanos()
             need = math.max(need, math.ceil(K.NANO_HEADROOM * S.spendFloor / gRate - 1e-9))
         end
     end
+    local full = need                                          -- (what the spend asks for: drives guarding, never which nanos are built)
+    if K.NANO_LABS and not (S.gridFloat or S.freeRun or S.floating) then
+        local NL, most, labs = K.NANO_LABS, K.NANO_LABS.PLUS or 8, 0
+        for _, slot in ipairs(S.slots) do
+            if slot.state == "build" or slot.state == "lab" then
+                local d = UnitDefNames[slot.labName or ""]
+                local tl = tonumber(d and d.customParams and d.customParams.techlevel) or 1
+                most, labs = most + (tl >= 3 and NL.T3 or tl == 2 and NL.T2 or NL.T1), labs + 1
+            end
+        end
+        if need > most then
+            if S.frame - (S.nlLogF or -1e9) >= 1800 then
+                S.nlLogF = S.frame
+                Log("nanos for the labs: %d wanted by the spend, %d labs take %d (%d released)", need, labs, most, allowed)
+            end
+            need = most
+        end
+    end
     do
         local G = GCfg and GCfg()
         local SGr = G and G.SHORT_GROW
@@ -1961,7 +1981,7 @@ local function ThrottleNanos()
             Log("grid: %s (nanos released %d, the spend needs %d)", S.gridShort and "SHORT of nanos -- grows as if floating" or "nanos caught up", allowed, need)
         end
     end
-    S.nanoAllowed, S.nanoNeed = allowed, need    -- nanoNeed (what the spend uses) drives guarding; slack nanos stay parked
+    S.nanoAllowed, S.nanoNeed = allowed, full    -- nanoNeed (what the spend uses) drives guarding; slack nanos stay parked
     -- slack: keep SLACK_BLOCKS blocks free of labs, with every nano of theirs standing, on top of the blocks in use
     local buildNeed = need
     -- LAB_MIN_NANOS: build (not necessarily use) the nanos a waiting lab needs: LAB_MIN_NANOS per lab, placed ones + the next
