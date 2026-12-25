@@ -200,6 +200,7 @@ end
 local function Note(uid, defID, x, z, frame, y)
     local rec = seen[uid]
     local c = defID and Class(defID)
+    if M.died[uid] then M.died[uid] = nil end      -- (the id is used again)
     if c then
         blips[uid] = nil
         if c.mobile and c.armed and not c.air and not c.scout and not c.commander and not compSeen[uid] then
@@ -284,8 +285,10 @@ function M.Expire(frame, visible)
     end
 end
 
+M.died = {}                       -- [uid] = true: seen to die (a record that is gone may only be out of sight)
 function M.OnDestroyed(unitID)
     version = version + 1
+    M.died[unitID] = true
     seen[unitID] = nil
     blips[unitID] = nil
     if commander and commander.uid == unitID then commander = nil end

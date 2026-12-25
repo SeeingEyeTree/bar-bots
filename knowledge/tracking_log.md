@@ -1497,3 +1497,16 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Measure:** `[WW]` rows every 30 s: jobs so far raid / help / base / broken off, Wasps made / lost, metal killed.
 - **Before -> after:** jobs raid : base 58 : 1 -> 1 : 10 in we2. Nanos in reach of a T2 air lab 8-14 (two of four labs by the bands) -> 30-55 (spine, eco_sim, 3 seeds).
 - **Still wrong:** v flak most Wasps die before the strike goes in (we2: 97 lost for 15.7k metal killed).
+
+## #140 (2026-12-25) Fighters scattered, Shurikens grounded by a few fighters (questions #272, #274)
+- **Root cause:** fighters stood at ten posts and never went for enemy fighters; any enemy fighter near the waiting Shurikens stopped every launch, also with a raid in the eco.
+- **Fix:** `fighter_ball.lua` (one ball, on our side under 25), stun_wing `BRAVE`; a unit the person takes no longer keeps the bot's hold fire (`human_takeover.lua`).
+- **Measure:** `[STATS]` fighter losses per side, `[FB]` rows; `air_study_log.lua` on a replay.
+- **Before -> after:** enemy fighters down / ours lost: 87 / 85 (we1) -> 250 / 136 (fb4), 176 / ~98 to 17:59 (fb5).
+- **Still wrong:** the ball stays over the enemy's AA when no enemy fighter is left (fb5: ~140 lost 19:00-20:00).
+
+## #141 (2026-12-25) Raids that go round our army were seen and not matched (question #275)
+- **Root cause:** the home guard answered only the group nearest to the base, forgot raiders 15 s after they left sight, and never used the main group.
+- **Fix:** early_pair `GUARD.FLANK` (`defence/flank_guard.lua`): every raid is remembered and gets its own pack of 2 x its worth, on its way.
+- **Measure:** `[EP] guard sent N times so far, k of them never in range`; `ground_flow_log.lua` on a replay (raiders near home against ours beside them).
+- **Before -> after:** first version 46 of 85 never in range (fg1) -> 37 of 201 (fg2), 30 of 98 (fg3). Eco lost by 8:00 367 / 585, inside the spread of earlier games (113-2,376): not proven.

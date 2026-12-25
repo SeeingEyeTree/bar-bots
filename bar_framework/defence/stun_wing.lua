@@ -75,6 +75,8 @@ M.CFG = {
     STAND_R   = 2000,
     SAFE_R    = 450,     -- this close to the AA they run to = there
     CLEAR_S   = 4,       -- no such fighter for this long: over
+    BRAVE     = false,   -- { R, GO, STAY } (#274, 2026-12-25, the user's game: 10 Blitzes / Gators killed 41 buildings 7:18-7:36 while 7-10 Shurikens sat 700 away at our AA because of
+                         -- 2-3 enemy fighters): a raid within R of the eco is flown at with GO Shurikens per enemy fighter near, whatever the alarm says, and the pack stays with STAY per
     FIG_HOLD_R = 1500,   -- no pack goes to a raid with an enemy fighter this close to it (the escort clears it first if it is ESC_VS x as many)
     SCOUT     = "corfink",
     SCOUT_R   = 850,     -- the scout (and the escort while the raid's AA is awake) stays this far from the raid, on our side: out of T1 AA's reach
@@ -766,7 +768,7 @@ function M.New(o)
     function SW.Escorts() local n = 0; for _ in pairs(esc) do n = n + 1 end; return n, scout end
 
     function SW.Plan(frame, ids, threats, hx, hz)
-        SW.homeX, SW.homeZ = hx, hz
+        SW.homeX, SW.homeZ, SW.threats = hx, hz, threats
         if C.ESCORT then
             Escort(frame, #ids)
             local best, bd
@@ -811,10 +813,19 @@ function M.New(o)
         end
         local saving = short and #home >= C.SAVE_FRAC * short.go
         for _, c in ipairs(cand) do
-            if not saving and not alarm and #home >= c.go and not Resting(c.t, frame) then
+            local brave = false
+            if C.BRAVE and (c.t.dEco or 1e9) <= (C.BRAVE.R or 700) and #home >= c.go then
+                local _, a = Danger(c.t.x, c.t.z, C.FLEE_R, true)
+                local _, b = Danger(SW.waitX or c.t.x, SW.waitZ or c.t.z, C.FLEE_R, true)
+                brave = max(a, b) > 0 and #home >= (C.BRAVE.GO or 3) * max(a, b)
+            end
+            if not saving and (brave or not alarm) and #home >= c.go and not Resting(c.t, frame) then
                 local nFig = 0
                 if C.ESCORT then _, nFig = Danger(c.t.x, c.t.z, C.FIG_HOLD_R, true) end
-                if nFig == 0 or Stands(c.t.x, c.t.z, C.FIG_HOLD_R, true) then Launch(frame, c.t, c.need, home)
+                if brave then
+                    Say(frame, "raid #%s is in our eco: %d Shurikens go in spite of the enemy fighters", tostring(c.t.id), #home)
+                    Launch(frame, c.t, c.need, home)
+                elseif nFig == 0 or Stands(c.t.x, c.t.z, C.FIG_HOLD_R, true) then Launch(frame, c.t, c.need, home)
                 else
                     stats.figHeld = stats.figHeld + 1
                     local nE, aa = 0, 0
@@ -1010,6 +1021,9 @@ function M.New(o)
             if foe and Stands(p.cx, p.cz, C.FLEE_R) then
                 foe = nil
                 if not p.stood then p.stood = true; stats.stood = (stats.stood or 0) + 1; Say(frame, "pack %d stays: %d enemy fighters are for the escort", p.id, n) end
+            end
+            if foe and C.BRAVE and not p.strike and p.phase ~= "flee" and #mine >= (C.BRAVE.STAY or 2) * n then      -- its raid is still in our eco: it stays on it
+                for _, t in ipairs(SW.threats or {}) do if t.id == p.tid and (t.dEco or 1e9) <= (C.BRAVE.R or 700) then foe = nil; break end end
             end
             if foe then
                 if p.phase ~= "flee" then

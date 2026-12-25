@@ -2042,10 +2042,24 @@ recorder. Three games, different opponents: strong hints, not proof.
   we2: 128 Wasps made, 97 lost by 17:30, 15.7k metal killed: five strikes ended "too few left to go in" (14 -> 5, 11 -> 6, 14 -> 7, 15 -> 7, 25 -> 8): they died on the way to the strike or at the place they meet.
 - **Open:** why they die before going in (route and meeting place within reach of AA or fighters?); energy is often low, the next limit on Wasp numbers; T3 did not start in wd1 / wd2.
 
-### #272 How the user flies Wasps and fighters (user 2026-12-25) -- `waiting for the user's game`
+### #272 How the user flies Wasps and fighters (user 2026-12-25) -- `studied, two games; the fighter ball is in VECH, being tested`
 - **User:** "It is fine for them to chase raids ... you are mostly just looking for fights you can decisively win quickly"; "I can control the wasps to show how to use them"; "Also look at how I use figs the bot does not do a great job I would say of using them".
 - **Set up:** `CORE_v5_HUMAN` leaves every Wasp to the person from birth (`HT.Install` ALWAYS `corape`), other units become theirs when ordered. Headless check: 0 LUAERR, both Wasps stayed the person's.
 - **To read after the game:** which fights the Wasps took and turned down (value, AA, fighters, how far from the base), how many went together, how long each fight took, where fighters flew relative to the Wasps. Then loosen or tighten wasp_wing's raid limits (`RAID_FAR`, `RAID_SKIP`) to match.
 
 ### #273 Area defence engages too late (user 2026-12-25) -- `queued`
 - **User (screenshot, two groups of ~8 closing on the base from N and S):** "there is no reason to let them get so close to the base, that is more a problem with the area defend, it does not seem to try and kill units until too late".
+
+### #274 Early raid damage while there were enough Shurikens (user 2026-12-25) -- `cause found, fix in, being tested`
+- **User:** "It also took a decent amount of slowing it down damage in early raids for some reason, when I think there were enough shuriken to slow it down."
+- **Answer** (`studies/2026-12-25_user_air_control.md`): right. 7-10 Shurikens stood idle within 900 of the raid because 2-3 enemy fighters near them stop every launch. Now a raid inside our eco is flown at with 3 Shurikens per enemy fighter (`BRAVE`).
+
+### #275 Raids that go round our army are seen and not matched (user 2026-12-25) -- `cause found, fix in VECH, being tested`
+- **User:** "It sees enemy units move to one side of the map but then does not have units ready to go out and fight them ... You want to send as many units as you can to the enemy side of the map as you can but you also want to match what ever units they are sending your way."
+- **Traced** (game B, 7:18; `ground_flow_log.lua`): 18 raiders worth ~2,200 metal, 7-8 round the south, 10 round the north. 12 of 14 were in sight at 6:24, one at 7:06: sight was lost while they went round.
+- **Why:** the home guard (early_pair `GUARD`) knew only enemies seen in the last 15 s, answered only the group nearest to our base, and never took a unit from the main group. The south group got 8 Gators 9 s before it arrived, the north group nothing; ~2,000 metal of army stood in the middle.
+- **More optimal:** everything goes forward, except what each group on its way round costs to stop: about 1.5 x its worth, sent to a point on its path in time.
+- **Change:** `GUARD.FLANK` (`bar_framework/defence/flank_guard.lua`). `[EP] flank` rows.
+- **How the user does it** (game C, `2026-12-25_23-07-49-371`: "keeping track of all the groups of enemies I saw and then using what I can to deal with them"): every group seen gets units, a Finch looks where the next one may be, all the Shurikens (8, later 35) fly to the group and the ground follows to the same spot. 8:10: 19 raiders at (3500, 8200), 30 of ours there, 41 twenty seconds later, 12 of 55 forward. Almost nothing was lost to the enemy all game (to 14:55); the buildings that go from 10:00 on are our own upgrades (killed by our nanos and constructors).
+- **First version** (fg1 v BLITZ, won on phi, 14 min): 1,518 of eco lost by 8:00 (fb3-fb5 without it: 1,914-2,376; fb1, fb2: 113-130, so one game shows nothing). Packs of 1.5 x swapped every few seconds, 46 of 85 sent never in range, raiders did not come on the straight line. Now 2 x, a pack keeps its raiders, the way follows their heading first.
+- **Second version** (12 min each, both won on phi): never in range 37 of 201 (fg2 v BLITZ) and 30 of 98 (fg3 v T1G), first version 46 of 85. Eco lost by 8:00: 367 and 585; by 10:00: 2,399 and 1,084. Games before it ranged 113-2,376 at 8:00, so the eco number is not proof yet. Open: packs still change often (135 in fg2), and the main group gives almost nobody because it is too far forward to be in time.

@@ -119,6 +119,8 @@ M.CFG = {
     -- { HALF = 0.6, OVER = 2, KEEP_OUT = 4, START = 0.9, KEEP = 0.6, EDGE = 500, HOLD = 520, JOIN_R = 900, UNTIL_S = 900 }
     -- STAY_S (2026-12-25, #269, a game against a person: 9 Platypuses ate the eco for 90 s, 3 units on them, 40 Brutes joining the front group): a raider within EDGE of our
     -- buildings stays there and kills them, it does not run through: whoever gets there within STAY_S is sent, however fast the raider is.  nil = off
+    -- FLANK (#275, default nil = off): the raids that go round our main group each get their own pack, sent to their way in time and remembered out of sight
+    -- (defence/flank_guard.lua; {} = its defaults); GuardStep answers what is left
     GUARD        = false,
     -- GROUP (user 2026-12-23): the PLAN squads' lead units (Gators) are one group with one target, gator_group.lua; needs MICRO + TOUR.  { ... its DEFAULTS }
     GROUP        = false,
@@ -1480,6 +1482,7 @@ end
 -- GUARD CATCH (user 2026-12-24: "You don't want to chase units that are faster then the unit chascing unless there are shuriken on the way"; game chase1: 53 of 99 guards never
 -- in range): a guard with no way to get the raider into range (defence/sent.lua Verdict) is not sent, one without for 4 s is let go for 20 s
 local GC = {}
+local FG                              -- GUARD.FLANK: defence/flank_guard.lua
 local function CannotCatch(frame, uid, d, x, z, T, sent)
     if not (C.GUARD.CATCH and ARMY and ARMY.EachDuty) then return false end
     GC.v = GC.v or VFS.Include("LuaUI/Widgets/bar_framework/defence/sent.lua").New{ ARMY = ARMY }
@@ -1507,7 +1510,15 @@ local function GuardStep(frame)
     local g = C.GUARD
     local was, mode0 = guards.units, guards.mode
     guards.units, guards.mode, guards.target = {}, nil, nil
-    if frame > g.UNTIL_S * 30 then return end
+    if frame > g.UNTIL_S * 30 then FG = nil; return end
+    if g.FLANK then
+        if not FG then
+            FG = VFS.Include("LuaUI/Widgets/bar_framework/defence/flank_guard.lua").New({ C = C, EI = EI, MM = MM, Dist = Dist, Need = Need, HpFrac = HpFrac, FightStep = FightStep, Move = Move,
+                SetTarget = SetTarget, Log = Log, squads = squads, LEADS = LEADS, WAR = function() return VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG) end }, g.FLANK)
+        end
+        FG.Step(frame, PG)
+        for uid in pairs(FG.units) do guards.units[uid] = true end
+    end
     local hx, hz = MM.Base()
     local fx, fz = MM.Foe()
     if not (hx and fx) then return end
@@ -1517,14 +1528,14 @@ local function GuardStep(frame)
         local c = rec.c
         if c.mobile and c.hitsGnd and not c.scout and not c.aaOnly and not c.commander and not (UnitDefs[rec.defID] or {}).canFly and frame - rec.frame <= C.FRESH then
             local d = Dist(rec.x, rec.z, hx, hz)
-            if d <= g.HALF * L then
+            if d <= g.HALF * L and not (FG and FG.claimed[rec.uid]) then
                 foes[#foes + 1] = rec
                 if not T or d < T.d then T = { d = d, x = rec.x, z = rec.z, uid = rec.uid, def = rec.defID } end
             end
         end
     end
     if not T then
-        if mode0 then Log(frame, "guard: nothing on our half any more"); for uid in pairs(was) do SetTarget(uid, nil) end end
+        if mode0 then Log(frame, "guard: nothing on our half any more"); for uid in pairs(was) do if not guards.units[uid] then SetTarget(uid, nil) end end end
         return
     end
     -- (game plan1, 5:45-6:21: the nearest one out of sight for a moment turned the fight back into a retreat, and six Blitz drove past 16 of ours into the base): the
@@ -1547,6 +1558,7 @@ local function GuardStep(frame)
         if not sq.find and not sq.via and not sq.flood and sq.play ~= "follow" then
             for uid in pairs(sq.units) do
                 local x, _, z = Spring.GetUnitPosition(uid)
+                if FG and FG.units[uid] then x = nil end                 -- (on a raid that goes round)
                 local d = x and Spring.GetUnitDefID(uid)
                 local late = false
                 if d and PG then                                     -- (user, a replay: "units ... are sent back but by the time they get back the fight will be over")
@@ -1689,8 +1701,10 @@ function M.Step(frame)
             end
         end
         if PG then T("group_fight", PG.Fights, frame) end
+        if FG then FG.Fights(frame, function(uid) return guards.units[uid] end) end
         if guards.mode == "fight" and guards.target then
             local list = Members(guards)
+            if list and FG then for i = #list, 1, -1 do if FG.units[list[i].uid] then table.remove(list, i) end end if #list == 0 then list = nil end end
             if list then FightStep(frame, guards, list) end
         end
     end

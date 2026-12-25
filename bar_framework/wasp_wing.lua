@@ -74,6 +74,10 @@ function M.Lost(uid, given)
 end
 function M.Killed(attackerID, v) if attackerID and units[attackerID] then G.kills = G.kills + (v or 0) end end
 -- where fighter_screen's fighters fly for the wing: x, z, how many
+function M.Count()                                          -- Wasps alive, the person's too
+    local n, d = Count(units), C and UnitDefNames[C.UNIT]
+    return n > 0 and n or d and #(Spring.GetTeamUnitsByDefs(D.teamID, { d.id }) or {}) or 0
+end
 function M.Cover()
     local n = Count(units)
     if n == 0 and C then                                    -- (the person flies them, human_takeover ALWAYS: the escort goes with the most of them together)

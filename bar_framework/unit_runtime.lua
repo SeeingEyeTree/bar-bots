@@ -2508,7 +2508,7 @@ function widget:Initialize()
     if K.FIGHTER_SCREEN and ARMY and MM then
         NET.fscreen = Load("fighter_screen")
         if NET.fscreen then
-            NET.fscreen.Init{ ARMY = ARMY, UQ = UQ, MM = MM, EI = EI, teamID = myTeamID, cfg = type(K.FIGHTER_SCREEN) == "table" and K.FIGHTER_SCREEN or nil,
+            NET.fscreen.Init{ WG = WG, ARMY = ARMY, UQ = UQ, MM = MM, EI = EI, teamID = myTeamID, cfg = type(K.FIGHTER_SCREEN) == "table" and K.FIGHTER_SCREEN or nil,
                               body = function() if NET.ep and NET.ep.Body then return NET.ep.Body() end end,
                               groups = function() return CA and CA.Groups and CA.Groups() or nil end }
         end

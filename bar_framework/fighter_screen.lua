@@ -41,6 +41,9 @@ M.CFG = {
     -- AA trucks (UNIT) drive BACK behind the group's middle: MIN from the first FROM metal of enemy air-to-ground known, one more for every PER, MAX at most; asked of the labs ahead of the queue
     -- (they are slow, 52: the first must leave when the first Shurikens are seen)
     BODY = false,
+    -- BALL (2026-12-25, #272): all free fighters as one group that kills enemy aircraft, fighters too, and goes with the Wasps (fighter_ball.lua, true or its options);
+    -- then BODY only asks the labs, and the posts / hunt / covers are not used (a bomb wave still takes them)
+    BALL = false,
 }
 M.TRUCKS = { UNIT = "cormist", MIN = 2, FROM = 100, PER = 350, MAX = 8, BACK = 120, SPREAD = 110 }
 local CFG = M.CFG
@@ -55,6 +58,7 @@ local TAKE = { HOME_GUARD = true, AIR_SCREEN = true, MUSTER = true, LINE = true,
 function M.Init(o)
     ARMY, UQ, MM, teamID, EI, GroupsFn = o.ARMY, o.UQ, o.MM, o.teamID, o.EI, o.groups
     BodyFn = o.body
+    S.WG = o.WG
     BC.Apply("fighter_screen", CFG, o.cfg, o.label)
 end
 
@@ -183,7 +187,7 @@ local function OverBody(frame, list, on, all)
         if fd and #list < want and all < want + 8 then LO.Request("bodyaa", { picks = { fd.name }, n = want - #list, tier = "urgent", held_ok = true, over_cons = true, budget = false, require = false }) else LO.Drop("bodyaa") end
     end
     if B.TRUCKS then Trucks(frame, B.TRUCKS, v, bx, bz, LO) end
-    local k = math.min(want, #list)
+    local k = CFG.BALL and 0 or math.min(want, #list)
     if frame - (S.bodyLogF or -1e9) >= 900 and want > 0 then
         S.bodyLogF = frame
         Spring.Echo(string.format("[FS] %d:%02d BODY: enemy air-to-ground %.0f known, %d fighters wanted over the group, %d alive, %d free for it, nearest enemy air %s", math.floor(frame / 1800),
@@ -231,6 +235,15 @@ function M.Update(frame)
         local all = 0
         for defID, uids in pairs(snap.byDef) do if IsFighter(defID) then all = all + #uids end end
         list = OverBody(frame, list, on, all)
+    end
+    if CFG.BALL and EI and EI.ArmedRecords and not (WG and WG.MetalBot and WG.MetalBot.bombWave and WG.MetalBot.bombWave.At()) then
+        S.ball = S.ball or VFS.Include("LuaUI/Widgets/bar_framework/fighter_ball.lua")
+        local bx, bz = MM.Base()
+        if not bx then bx, bz = MM.Home() end
+        S.ball.Step(frame, { WG = S.WG or WG, ARMY = ARMY, EI = EI, MM = MM, uids = list, body = BodyFn, base = { x = bx, z = bz }, cfg = CFG.BALL }, on)
+        for uid in pairs(S.on) do if not on[uid] and ARMY.RoleOf(uid) == "AIR_SCREEN" then ARMY.Release(uid) end end
+        S.on = on
+        return
     end
     local n = math.min(#list, CFG.MAX)
     -- AG_HUNT: fighters to the air-to-ground clusters first (each until RATIO x its value), the rest on the posts
