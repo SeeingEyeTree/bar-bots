@@ -1852,3 +1852,11 @@ User: "The concave logic you are using to get flaking damge works really well in
 - **Metal per second one nano spends (200 BP, no stall):** wind 5.1, T1 mex 5.4, Shiva 6.3, Banisher 6.7, moho 8.5, nano 8.7, Incisor 10.4, Brute 12.1, fusion 12.2, labs 18-24.  T2 army needs twice the build power of Brutes; the T1 bands need the most.
 - **Principle:** build power is worth its price only while a resource is left over that it can spend.  With both banks looked at (the scarcer one decides) the question "carry or build" comes third: first is anything short of build power, then is
   one in reach, then is one to carry.
+
+**Results after #256-#258 (2026-12-24 evening):**
+- #256 finish: lu8n v NEEDS won outright at ~12:30, 45 s after the first `[FIN]` row (20k v 4k).  lu6b v Blitz: on at 18:55 only (60k v an estimated 13.6k), 116.6k v 4.3k at 20:00 and not over.  One quick win, one too late to tell.
+- #257 cap: the T1 labs' match orders sit outside the labs' budget and went on after the T2 lab stood, however much was spent (lu7m: ground army 29-37% of all metal by the opening's own count).  `MIX.SHARE_HOLD`: they stop while the
+  army is over its part; outmatched they get 60 s more.  Being tested (lu9m, lu9w).
+- Also seen in lu7m: after T1 was full the army wanted 50% and got 25-32% although the T2 labs had the nanos first.  The T2 labs' own speed was the limit there, not the share.
+- Plays off in VECH (user 2026-12-24): `STRAT_BP` (the pad, its 20 nanos, the eco ferry with it) and unit_controller `PLAYS` (the timed raids).  The code stays.  eco_sim, 4 seeds, plays on -> off: 12:00 892 -> 964, 14:00 1414 -> 1402,
+  16:00 2014 -> 2090: no difference.

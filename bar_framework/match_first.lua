@@ -82,6 +82,18 @@ local function MixTick(C, frame, D, LO)
     mbx.mixThen = S.t2 and true or nil
     local list = S.t2 and { { X.THEN or "corraid", 1 } } or X.UNITS
     local lead = UnitDefNames[list[1][1]]
+    -- SHARE_HOLD (nil = off; user 2026-12-24: "have the cap keep army spending at 25% till full t1"; game lu7m: 40-46% all the same): these orders are outside the labs' budget, so once the T2 lab
+    -- stands they stop while the ground army has had more than its part of the metal.  Outmatched they go on for SHARE_HOLD seconds in all, as an eco cut may
+    if X.SHARE_HOLD and S.t2 then
+        local over = S.spent - S.spent0 > (S.fullF and X.SHARE_FULL or X.SHARE_THEN or 0.3) * S.made + (S.over and 0 or 240)
+        if over and S.on then S.overS = (S.overS or 0) + 1 elseif not over then S.overS = math.max(0, (S.overS or 0) - 1 / 3) end
+        local hold = over and not (S.on and S.overS <= X.SHARE_HOLD)
+        if hold ~= (S.over or false) then
+            S.over = hold
+            Log(frame, "T1 army orders %s: %.0f of %.0f metal made went into army (%.0f%%)", hold and "HELD" or "go on", S.spent - S.spent0, S.made, 100 * (S.spent - S.spent0) / math.max(1, S.made))
+        end
+        if hold then for _, k in ipairs({ "match", "mixvs", "mix2", "mix3", "mix4" }) do LO.Drop(k) end S.push = false; return false end
+    end
     local n1 = lead and (S.built[lead.id] or 0) - (S.mix0[lead.id] or 0) or 0
     local nOrd = S.t2 and C.AHEAD or C.AHEAD + 1
     if X.FILL and S.on and not S.t2 and S.spent - S.spent0 < (X.SHARE or 0.4) * S.made then
