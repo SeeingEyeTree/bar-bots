@@ -2007,3 +2007,11 @@ recorder. Three games, different opponents: strong hints, not proof.
 - **Tested:** two games v Blitz won, eco lost by 14:00 5.6k and 1.7k (3.9k and 4.8k before): no difference to claim.  In gs1 12:00-12:40 eight raiders were in the base with 51 of 70 units in a fight 4,000 away: 1-7 could come in time, the Shurikens held them.
 - **Principle:** a raid has two phases.  On the way, only who can cut it off counts; once it shoots buildings, everybody near counts, because it stands still.
 - **Open:** the enemy model's AA count (bombers: "no_aa") still misses these units; nothing stays home when the whole army is in one far fight.
+
+### #270 The second won game against the same person: ~70 Shurikens lost, most to Manticores (user's game 2026-12-25 09:42, won 13.9 min) -- `one fix in, not seen in a real game yet`
+- **State:** no raid of note. Our losses 10:00-13:00: Brutes / Gators walking into Cans (15 + 26 in three fights) and Mammoths (8 Brutes); Shurikens to `coraak` (Manticore).
+- **What happened:** the defence sent packs of 5, 8 and 10 at groups of 2-3 units with Manticores in them; 7 of 23 came back, two of the three packs stunned nothing.
+- **Mechanic:** a Manticore's missile reaches 1300 (one per 1.4 s) and only targets aircraft. At ~260 a second a pack takes 4-5 missiles on the way in; the wing counted 4 Shurikens per T2 AA unit and only within 850. Stunning one alone gains nothing: it cannot hurt ground units.
+- **Change:** stun_wing `AA_LONG` (VECH): an AA unit counts from its own range, `W_AA_T2` 4 -> 6, a group that can only shoot aircraft gets no Shurikens. Stub check: two Manticores 10 -> 0, Gators + a Manticore 8 -> 10, a Manticore 1100 away from the Gators 4 -> 10.
+- **Tested:** two 20-min games v Blitz won, 0 LUAERR; Blitz builds no Manticore, so the rule itself did not act there.
+- **Open:** Brutes / Gators into Cans; in the bot games most Shurikens die to fighters (`corveng` 74 and 63 in a pack).

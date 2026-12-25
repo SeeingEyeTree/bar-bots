@@ -1483,3 +1483,9 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Fixes:** GUARD `STAY_S = 25` (VECH); `UQ.has_aa_weapon` in `stun_wing` Kind.
 - **Measures:** `[EP] guard fight / meet: N enemies worth X ..., M of ours worth Y`; `[WING] ... lost n in a pack; killers:`.
 - **Before -> after:** before: 134 of theirs in the base, 40 of ours sent, 20+ units within 25 s. After: not seen yet in the same situation.
+
+## #138 (2026-12-25) Shurikens sent at Manticores (a game against a person, question #270)
+- **Root cause:** the wing's cost of a T2 AA unit was a guess (4 Shurikens, within 850); a Manticore's missile reaches 1300, and a lone one is no danger to ground units.
+- **Fix:** stun_wing `AA_LONG`, `W_AA_T2 = 6` (VECH).
+- **Measure:** `[WING] pack N: n go for raid ...` against `pack N home ... k of n back`; `killers: coraak`.
+- **Before -> after:** before: 23 sent in three packs, 7 back. After: stub check only (two Manticores: 10 asked for -> 0).

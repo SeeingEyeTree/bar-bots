@@ -34,6 +34,8 @@ M.CFG = {
     W_SHOT    = 0.25,    -- ... at least this per shot it takes (a guess past Brutes, 4 shots: not measured)
     W_AA      = 2,       -- ... per mobile T1 AA unit
     W_AA_T2   = 4,       -- ... per T2 AA unit (flak) and per static AA gun near the raid (a guess: not measured)
+    AA_LONG   = false,   -- 2026-12-25 (#270): true = an AA unit counts from its own missile range (a Manticore: 1300, not MOB_R 850), and a group that can only shoot
+                         -- aircraft gets no Shurikens (stunned or not, it cannot hurt the ground units)
     STATIC_R  = 900,
     EMP       = 600,     -- one shot (corbw)
     GO_R      = 2000,    -- raids this close to the eco ...
@@ -192,11 +194,30 @@ function M.New(o)
             k.mobile, k.armed = true, armed
             k.aa = (armed and ((UQ.is_dedicated_aa and UQ.is_dedicated_aa(defID)) or C.AA_NAMES[d.name] or UQ.has_aa_weapon and UQ.has_aa_weapon(defID))) and true or false
             local shots = ceil(k.mhp / C.EMP)
+            if k.aa and C.AA_LONG then
+                k.only = UQ.is_dedicated_aa and UQ.is_dedicated_aa(defID) or false
+                k.aaR = 0
+                for _, w in ipairs(d.weapons) do
+                    local wd = WeaponDefs and WeaponDefs[type(w) == "table" and w.weaponDef or -1]
+                    if wd and type(w.onlyTargets) == "table" and w.onlyTargets.vtol then k.aaR = max(k.aaR, wd.range or 0) end
+                end
+            end
             if k.aa then k.w = ((tonumber((d.customParams or {}).techlevel) or 1) >= 2) and C.W_AA_T2 or C.W_AA
             elseif armed then k.w = shots <= 1 and C.W_LIGHT or max(C.W_UNIT, C.W_SHOT * shots) end
         end
         kind[defID] = k
         return k
+    end
+
+    -- (AA_LONG) every unit of it is known and can only shoot aircraft
+    local function OnlyAA(t)
+        if not C.AA_LONG or #(t.ids or {}) == 0 then return false end
+        local recs = EI and EI.Records and EI.Records() or {}
+        for _, eid in ipairs(t.ids) do
+            local defID = Spring.GetUnitDefID(eid) or (recs[eid] and recs[eid].defID)
+            if not (defID and Kind(defID).only) then return false end
+        end
+        return true
     end
 
     -- ── enemy fighters, our AA ─────────────────────────────────────────────────
@@ -295,6 +316,7 @@ function M.New(o)
 
     -- the least number of Shurikens that stuns this threat
     local AN = ST and ST.AA_NEAR or nil
+    local function MobR(k) return max(AN.MOB_R, k.aaR or 0) end
     local function GunR(c) return min(900, ((c.range or 0) > 0 and c.range or 760) + AN.STAND) end
     local function FixW(id)                  -- (AA_NEAR.FIX_W: what a standing gun that shoots air costs, in Shurikens)
         local d = UnitDefs[id or -1]
@@ -325,13 +347,14 @@ function M.New(o)
                         local k = skip and AN and AN.FIX_W and FixW(r.defID) or C.W_AA_T2
                         w, aaW = w + k, aaW + k
                     end
-                elseif r.uid and r.defID and not own[r.uid] and d2 <= (skip and AN and (Kind(r.defID).aa and AN.MOB_R or AN.CROWD_R) or C.ENGAGE_R) ^ 2 and frame - (r.frame or -1e9) <= (skip and AN and (Kind(r.defID).aa and AN.MOB_S or AN.CROWD_S) or C.NEAR_S) * 30 then w = w + W(r.defID) end
+                elseif r.uid and r.defID and not own[r.uid] and d2 <= (skip and AN and (Kind(r.defID).aa and MobR(Kind(r.defID)) or AN.CROWD_R) or C.ENGAGE_R) ^ 2 and frame - (r.frame or -1e9) <= (skip and AN and (Kind(r.defID).aa and AN.MOB_S or AN.CROWD_S) or C.NEAR_S) * 30 then w = w + W(r.defID) end
             end
         end
         return ceil(w - 1e-6), ceil(aaW - 1e-6)
     end
 
     local function RaidNeed(t)
+        if OnlyAA(t) then return 0 end
         if not (C.RAID_CAP and AN) then return (SW.Need(t)) end
         local need, aaW = SW.Need(t, ST.NO_AA or {})
         return min(need, C.RAID_CAP + aaW)
@@ -340,7 +363,7 @@ function M.New(o)
     -- how many Shurikens to have: enough for every raid near us and for what is on its way
     function SW.Want(threats, incomingN)
         local n = 0
-        for _, t in ipairs(threats) do if (t.dEco or 1e9) <= 2 * C.GO_R then n = n + max(C.MIN_PACK, ceil(C.SAFE * RaidNeed(t))) end end
+        for _, t in ipairs(threats) do if (t.dEco or 1e9) <= 2 * C.GO_R and not OnlyAA(t) then n = n + max(C.MIN_PACK, ceil(C.SAFE * RaidNeed(t))) end end
         n = n + ceil(C.SAFE * C.W_UNIT * (incomingN or 0))
         return min(C.WANT_MAX, n)
     end
@@ -573,7 +596,7 @@ function M.New(o)
                         mob = mob + FixW(r.defID)
                         if mob >= (have or 0) then return "AA" end
                     end
-                    if c.mobile and Kind(r.defID).aa and d2 <= AN.MOB_R ^ 2 and frame - (r.frame or -1e9) <= AN.MOB_S * 30 and not (Spring.GetUnitIsStunned and Spring.GetUnitPosition(r.uid) and Spring.GetUnitIsStunned(r.uid)) then
+                    if c.mobile and Kind(r.defID).aa and d2 <= MobR(Kind(r.defID)) ^ 2 and frame - (r.frame or -1e9) <= AN.MOB_S * 30 and not (Spring.GetUnitIsStunned and Spring.GetUnitPosition(r.uid) and Spring.GetUnitIsStunned(r.uid)) then
                         mob = mob + Kind(r.defID).w
                         if mob >= (have or 0) then return "AA" end
                     end
@@ -646,6 +669,7 @@ function M.New(o)
                         if t.alone then no = "no follow-up"
                         elseif t.mates < ST.MATE_K * t.v then no = "no ground units there"
                         elseif t.v < ST.MIN_V then no = "not worth it"
+                        elseif OnlyAA(t) then no = "only AA"
                         else
                             local aaW
                             t.need, aaW = SW.Need(t, ST.NO_AA)
