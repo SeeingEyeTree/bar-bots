@@ -37,11 +37,14 @@
 --                resistance, labs and nanos too; the commander counts COM_V for a body worth COM.  Nano and commander circles do not hold it, and it stops for nobody worth under 1 / PASS of it (they shoot
 --                on the move).  Over when it is under OFF x MIN or under OFF x K times what is known round it.
 --   TRACE        a lost Gator's last seconds, one row
+--   TRAIL        { K, MIN_S, OUT, SAME } (nil = off; 2026-12-24, #266, user: "it was over chaseing it had like 8 gators following 2 that were at half hp"; 5:36-6:36 of that game: eight Gators 350-470
+--                behind two hurt ones for a minute, same speed, range 230).  An enemy driving away from a group at SAME x its speed or more, out of range by OUT, for MIN_S seconds is not caught from
+--                behind: the nearest units worth K x the runaways stay on them (together, whatever group they are in), the others go on with what they were doing.  One that stops is a fight again.
 -- [EP] "body" rows.
 local M = {}
 M.DEFAULTS = { LINK = 450, COM_R = 750, EDGE_IN = 450, SCOUT_K = 3, START = 1.2, KEEP = 0.85, GO = 1.5, FOE_R = 1500, FOE_S = 20, BACK = 900, MID = 0.55, LEND_R = 900,
                FORM = 4, FORM_R = 2500, DEF_R = 1100, DEF_K = 3, OUT_K = 1, SOLO = 6, SPOT = 2, SPOT_AHEAD = 420, SPOT_SIDE = 260, STICKY = 1.5, PAST = 500, SAY_S = 15, ELSE_S = 6, ELSE_R = 900, ELSE_FOR = 40, ELSE_K = 0.1,
-               GROUP_FIGHT = false, SLOW_R = false, KEEP_CLEAR = false, SPOT_ONE = false, TRACE = false, ROW_N = 14, PER = 8, PER_R = 900, DEEP = false, DEEP_K = 2, WAY = false, OPEN = 4, WHOLE_R = false, CHASE = false, DIVE = false, FREE = false, SPLIT = false }
+               GROUP_FIGHT = false, SLOW_R = false, KEEP_CLEAR = false, SPOT_ONE = false, TRACE = false, ROW_N = 14, PER = 8, PER_R = 900, DEEP = false, DEEP_K = 2, WAY = false, OPEN = 4, WHOLE_R = false, TRAIL = false, CHASE = false, DIVE = false, FREE = false, SPLIT = false }
 --   WHOLE_R (nil = off; 2026-12-24, #248): where to go is judged with every unit of the body within this of its middle.  Weigh counts those within SIGHT_R (800), right for a fight in sight; a body of 60-90 is a
 --              long chain, so it knew 37-47% (median) of itself in the games it led most (ln13, ln15, lo1w, lp1b) and found every place "defended": lp1b 10:06-14:08, from mex to mex behind their base
 --   SPLIT { split_off.lua's options }   (user 2026-12-24: "You want one big group but you can split off 4 to go kill 1 llt ... or 1 unit to go kill a mex with nothing around it"): small teams at other angles;
@@ -134,6 +137,44 @@ function M.New(X, cfg)
         end
         table.sort(out, function(p, q) return p.uid < q.uid end)
         return out
+    end
+    local runs, trailOn, TR = {}, {}, { ch = 0, go = 0, f = 0 }      -- TRAIL: [enemy] = { f0, f }; [enemy] = what is behind it this step; unit-seconds
+    -- every enemy this group could fight drives away from it and is out of range -> the group's units that stay behind them, the others
+    local function Trail(frame, c, foes, need)
+        local R = G.TRAIL
+        local sp = (UnitDefs[c.lead] or {}).speed or 60
+        local n, T, all = 0, nil, true
+        for _, e in ipairs(foes) do
+            if not e.covered then
+                local vx, _, vz = Spring.GetUnitVelocity(e.uid)
+                local out = false
+                if vx and not X.Stunned(e.uid) then
+                    vx, vz = vx * 30, vz * 30
+                    local s = math.sqrt(vx * vx + vz * vz)
+                    local bd, bu
+                    for _, u in ipairs(c.list) do local d = Dist(u.x, u.z, e.x, e.z); if not bd or d < bd then bd, bu = d, u end end
+                    out = bu and s >= (R.SAME or 0.85) * sp and bd > ((UnitDefs[bu.d] or {}).maxWeaponRange or 230) + (R.OUT or 40) and (e.x - bu.x) * vx + (e.z - bu.z) * vz > 0.3 * bd * s
+                end
+                local r = runs[e.uid]
+                if out then
+                    if not r or frame - r.f > 45 then r = { f0 = frame }; runs[e.uid] = r end
+                    r.f = frame
+                    if frame - r.f0 < (R.MIN_S or 3) * 30 then all = false end
+                    n = n + 1
+                    if not T then T = e end
+                else runs[e.uid] = nil; all = false end
+            end
+        end
+        if not all or n == 0 then return nil end
+        local want = (R.K or 1.2) * need - (trailOn[T.uid] or 0)
+        table.sort(c.list, function(p, q) local a, b = Dist(p.x, p.z, T.x, T.z), Dist(q.x, q.z, T.x, T.z); if a ~= b then return a < b end return p.uid < q.uid end)
+        local on, rest, v = {}, {}, 0
+        for _, u in ipairs(c.list) do if v < want then on[#on + 1] = u; v = v + u.v else rest[#rest + 1] = u end end
+        for _, e in ipairs(foes) do trailOn[e.uid] = (trailOn[e.uid] or 0) + v end
+        TR.ch, TR.go = TR.ch + #on, TR.go + #rest
+        if #rest == 0 then return nil end
+        if frame - (TR.sayF or -1e9) >= 300 then TR.sayF = frame; X.Log(frame, "TRAIL: %d runaways worth %.0f at %.0f,%.0f are not caught from behind: %d stay on them, %d go on", n, need, T.x, T.z, #on, #rest) end
+        return on, rest, T
     end
     local function Clusters(units)
         local list, seen = {}, {}
@@ -630,6 +671,11 @@ function M.New(X, cfg)
     end
     function P.Step(frame, zones, blasts)
         P.lent, P.fights = {}, {}
+        trailOn = {}
+        if G.TRAIL and frame - TR.f >= 1800 then
+            for id, r in pairs(runs) do if frame - r.f > 300 then runs[id] = nil end end
+            TR.f = frame; X.Log(frame, "trail so far: %.0f unit-seconds behind runaways, %.0f let go", TR.ch * C.EVERY / 30, TR.go * C.EVERY / 30)
+        end
         local fx, fz = MM.Foe()
         local hx, hz = MM.Base()
         if not (hx and fx) then return end
@@ -690,6 +736,17 @@ function M.New(X, cfg)
                     if Dist(e.x, e.z, hx, hz) > dc - G.PAST and not (G.SLOW_R and Slow(e.def) and e.covered and e.d > e.r + 230) then keep[#keep + 1] = e; need = need + X.Need(e.def) * X.HpFrac(e.uid) * (X.Awake and C.JOIN_STRIKE and X.Awake(e.uid) or 1) end      -- (a stunned one counted in full here: the group went back from tanks that could not shoot)
                 end
                 foes = keep
+            end
+            if G.TRAIL and #foes > 0 and not struck then
+                local on, rest, T = Trail(frame, c, foes, need)
+                if on then
+                    if #on > 0 then
+                        local s = { list = on, x = c.x, z = c.z, lead = c.lead, outrange = c.outrange, target = T.uid, mode = "fight" }
+                        X.FightStep(frame, s, on)
+                        P.fights[#P.fights + 1] = s
+                    end
+                    c.list, foes, need = rest, {}, 0
+                end
             end
             local was = P.was and c.list[1] and P.was[c.list[1].uid]
             local mode

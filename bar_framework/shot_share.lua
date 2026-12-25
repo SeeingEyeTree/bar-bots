@@ -10,6 +10,8 @@
 local M = {}
 -- OWN = k (nil = off; 2026-12-23, games n47-n54: 9-32k metal of our own army a game killed by our own Banishers, Brutes that had closed in on the target): the blast (65, half the
 -- damage at its edge) hurts ours too, so our own health in it (a missile's flight wider: OWN_PAD) counts k times against the target.  Every shot a loss -> the unit holds its fire.
+-- COM = V (nil = off; 2026-12-24, #266, the user's Blitz game 13:16-13:40: their commander stood 15 s within 750-850 of five Banishers and not one aimed at him.  He was on radar and
+-- seen only for moments; the health of a unit that is only on radar is not known, and what has no health was left out): he counts V metal and, unseen, his last known health.
 M.CFG = { OWN_PAD = 30, LEAD = 45, REACH = 120, KILL = 1.5, SPLASH = 0.5, NEAR = 0.5, KEEP = 1.2, ARMED = 2, SLACK = 15 }
 local CMD_SET_TARGET = 34923
 local pos, defOf, health = Spring.GetUnitPosition, Spring.GetUnitDefID, Spring.GetUnitHealth
@@ -37,7 +39,8 @@ function M.New(cfg)
     local C = {}
     for k, v in pairs(M.CFG) do C[k] = v end
     for k, v in pairs(type(cfg) == "table" and cfg or {}) do C[k] = v end
-    local S = { shots = 0, dup = 0, given = 0, held = 0 }
+    local S = { shots = 0, dup = 0, given = 0, held = 0, com = 0 }
+    local comHp = {}
     local st, air = {}, {}                              -- st[uid] = { rl, tg }; air = missiles on the way { t, dmg, arr }
     function S.Step(frame, uids)
         local pend, n = {}, 0
@@ -61,6 +64,7 @@ function M.New(cfg)
                     local ex, _, ez = nil, nil, nil
                     if t then ex, _, ez = pos(t) end
                     S.shots = S.shots + 1
+                    if t and comHp[t] then S.com = S.com + 1 end
                     if ex then
                         if (pend[t] or 0) >= (health(t) or 1e9) then S.dup = S.dup + 1 end
                         air[#air + 1] = { t = t, dmg = k.dmg, arr = frame + math.sqrt((ex - x) ^ 2 + (ez - z) ^ 2) / k.v + C.SLACK }
@@ -82,8 +86,12 @@ function M.New(cfg)
                         local hp, mhp = health(e)
                         local ex, _, ez = pos(e)
                         local d = UnitDefs[defOf(e) or -1]
+                        local com = C.COM and d and d.customParams and d.customParams.iscommander
+                        if com then
+                            if hp then comHp[e] = hp else hp, mhp = comHp[e] or d.health or 3700, d.health or 3700; comHp[e] = hp end
+                        end
                         if hp and ex and d then
-                            f = { hp = hp, mhp = math.max(1, mhp or hp), x = ex, z = ez, c = (d.metalCost or 100) * (#(d.weapons or {}) > 0 and C.ARMED or 1) }
+                            f = { hp = hp, mhp = math.max(1, mhp or hp), x = ex, z = ez, c = com and C.COM or (d.metalCost or 100) * (#(d.weapons or {}) > 0 and C.ARMED or 1) }
                         end
                     end
                     foes[e] = f

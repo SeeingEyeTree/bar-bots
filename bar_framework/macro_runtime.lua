@@ -1082,8 +1082,23 @@ local function MaybeQueueNextCon(frame, res)
         TS.lineAirPending = math.max(0, (TS.lineAirPending or 0) - 1)
         Spring.Echo(string.format("[BND] %s the open con order is 90 s old: given up", Clock(frame)))
     end
-    if TS.conOrderOpen or not TS.lastConFrame or not TS.conDefID then return end
     local CF = CFG.CON_FLOAT
+    -- JUMP = seconds (2026-12-24, #266, the user's Blitz game: con #9 went to the back of the queue at 5:05, 16 Gators went first, it came out at 6:47 with 1.7k banked; one order open at a
+    -- time, so the ahead rule below was shut until the order was given up at 90 s; 8 cons at 6:00 instead of 11-12): one waiting at the back goes to the front when the metal floats, or after that long
+    if CF and CF.JUMP and TS.conOrderOpen and TS.conBack and TS.queuedCount > 3 and TS.conOpenF and frame < (CF.UNTIL or 7 * 60 * 30) and frame - TS.conOpenF >= 60
+       and (res.metal >= (CF.BANK or 250) or frame - TS.conOpenF >= CF.JUMP * 30) then
+        local lab, cd = TS.lineConLab, TS.conBack
+        TS.conBack = nil
+        local bid = lab and spGetUnitDefID(lab) and Spring.GetUnitIsBuilding(lab)
+        if lab and spGetUnitDefID(lab) and not (bid and spGetUnitDefID(bid) == cd) then
+            Spring.GiveOrderToUnit(lab, -cd, {}, { "right" })              -- (the one at the back)
+            LT.OrderCon(WG, lab, cd, frame, true)
+            local lbk = WG and WG.LabBroker
+            if lbk and lbk.lb and lbk.LB.Hold then lbk.LB.Hold(lbk.lb, lab, frame + 20 * 30); TS.lineConHeld = lab end
+            Spring.Echo(string.format("[LN] %s con #%d waited %d s at the back of the queue: to the front (bank %d)", Clock(frame), TS.queuedCount, math.floor((frame - TS.conOpenF) / 30), res.metal))
+        end
+    end
+    if TS.conOrderOpen or not TS.lastConFrame or not TS.conDefID then return end
     TS.conFloat = CF and frame < (CF.UNTIL or 7 * 60 * 30) and res.metal >= (CF.BANK or 250) and TS.queuedCount >= 3
     -- MORE: with this much unspent the cons come back to back, no units between them (game lu1m: 435-579 in the bank 3:30-4:30, con #6 out at 4:40)
     if TS.conFloat and CF.MORE and res.metal >= CF.MORE then TS.conFloat = 2 end
@@ -1176,6 +1191,7 @@ local function MaybeQueueNextCon(frame, res)
     elseif since >= CFG.CON_FALLBACK_FRAMES then reason = "timer" end
     if not reason then return end
     LT.OrderCon(WG, conLab, conDef, frame, conAir or TS.conFloat or nil)          -- (BANDS AIR_CONS: the spine's air lab, ahead of its queue)
+    TS.conBack = not (conAir or TS.conFloat) and conDef or nil
     if conAir then TS.lineAirPending = (TS.lineAirPending or 0) + 1 end     -- (only the air cons the line ordered are the line's: the spine orders its own)
     TS.conOrderOpen, TS.conOpenF = true, frame
     if CFG.LINE_CON_ANY then

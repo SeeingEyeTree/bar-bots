@@ -40,7 +40,7 @@ MACRO.Install(widget, WG, {
     LINE_WIND_SPILL = 0.9,
     LINE_WIND_SPILL_STORE = 3000,
     LINE_WIND_FLOAT = { S = 5, TAU = 20, FROM = 3 * 60 * 30 },
-    CON_FLOAT = { BANK = 250, PER = 2, MORE = 350 },
+    CON_FLOAT = { BANK = 250, PER = 2, MORE = 350, JUMP = 30 },
     LINE_QUEUE2 = true,
     LANE_MOVE_ON = true,
     NANO_LAB_REPAIR = true,

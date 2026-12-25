@@ -1951,3 +1951,16 @@ Playbacks of both games (unit finished / destroyed). Game 1 = `04-37-08-590`, ga
   while a T2 vehicle lab job had "1 lab to eat". It wanted 5-6 and got no new one until 13:30. Fighters went ahead of Shurikens in the queue.
 - Metal finished 9:00-13:00: eco 52k (34%) v 92k (48%), army 69k (45%) v 56k (29%). At 9:00 3.3k metal lay in the bank.
 - To look at if picked up: why air lab sites are dropped, and the T2 job eating an air lab while air labs are short.
+
+### #266 The user's three games: what their control added, and what it showed about v5 (user 2026-12-24) -- `studied; three fixes in, stun follow-up open`
+Games (user's own replays): 1 `04-37-08-590` and 2 `05-22-36-095` = user + v5 v the Blitz bot (won); 3 `06-18-46-638` = user + Blitz v the v5 bot (lost ~16:05). Playbacks with a full-game
+recorder. Three games, different opponents: strong hints, not proof.
+- **Metal used at 13:00:** v5 247k / 276k / 201k; Blitz 158k / 156k (bot) / 215k (user, but that Blitz also had newer eco rules). In game 3 v5 was slightly ahead 6:00-11:00, the user from ~12:00.
+- **T1 eco full (v5):** 12:01 / 10:37 / 13:45. v5 did NOT build more army in game 3 than in 1 and 2 (the "80%" in the FSM rows is what was asked for, not what was built).
+- **The raids of game 3 were defended well (user agrees):** the user's units killed ~20k to 13:00 for ~46k lost.
+- **User v bot micro:** see #263: stuns followed up 74% v 16% (41 kills v 1), Brutes driven in to ~119 v ~291, Gators at the edge of range with a sixth of the reversals.
+- **Commander, 13:16-13:40:** 750-850 from up to five Banishers (range 800), full health, on radar all the time, in sight only for moments. `shot_share` asks for a health; radar gives none; he was left out.
+- **Over-chasing, 5:36-6:36:** eight Gators 260-470 behind two hurt ones, same speed, range 230. The "can it catch them" check was only for home guards, not for the Gator groups.
+- **Start / stop:** all of them stood still 5:41-5:44 and again ~5:53. Likely (not proven) the switch from "fight" to "join the main group" when the runaways left the group's view.
+- **Constructors:** con #9 at the back of the lab's queue 5:05 -> out 6:47; 8 cons at 6:00 v 11-12. None had been killed by then.
+- **Open:** ground units killing what Shurikens stun (JOIN_STRIKE exists; measure it again), Brutes closing in.

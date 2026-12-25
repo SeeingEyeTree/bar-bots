@@ -37,6 +37,9 @@ M.CFG = {
     -- false = always kite
     WALK = false,
     SHARE = false,       -- true: no more missiles on one tank than kill it (bar_framework/shot_share.lua; questions #130)
+    -- COM_STEP { R, STAND, N, CLEAR } (nil = off; 2026-12-24, #266): their commander known within R of a Banisher's range, N of them that near: they go up to STAND x range from him (he D-guns at 250),
+    -- unless a tank is within CLEAR.  Four missiles kill him.
+    COM_STEP = false,
     SAFE_FIRE = false,   -- true: weigh every shot's splash (see SafeFire)
     HOME_K = 1.5, HOME_MIN = 2, HOME_FRAC = 0.5, HOME_N = 4, HOME_D = 4500, FRONT_R = 1500, ROW = 14, ROW_GAP = 130,
 }
@@ -401,6 +404,20 @@ function M.Step(frame)
             Log(frame, "fire sharing: %d missiles so far, %d of them at a tank already doomed; %d targets given, %d times held (every shot would hit ours)", G.share.shots, G.share.dup, G.share.given, G.share.held or 0)
         end
     end
+    local cAt                                                  -- COM_STEP: their commander, where he is now (radar will do)
+    if C.COM_STEP then
+        for _, rec in ipairs(EI.ArmedRecords()) do
+            if rec.c.commander then
+                local ex, _, ez = spPos(rec.uid)
+                if ex then
+                    local n = 0
+                    for _, uid in ipairs(ids) do local x, _, z = spPos(uid); if x and not units[uid].hurt and (x - ex) ^ 2 + (z - ez) ^ 2 <= (units[uid].r + (C.COM_STEP.R or 250)) ^ 2 then n = n + 1 end end
+                    if n >= (C.COM_STEP.N or 3) then cAt = { x = ex, z = ez, n = n } end
+                end
+            end
+        end
+        if cAt and frame - (G.comStepF or -1e9) >= 300 then G.comStepF = frame; Log(frame, "their COMMANDER in reach at %.0f,%.0f: %d Banishers on him, %d missiles at him so far", cAt.x, cAt.z, cAt.n, G.share and G.share.com or 0) end
+    end
     local recOf = {}                                            -- (one record per enemy and step, shared by every shooter that sees it: 0.8 GB of garbage in 16 min before)
     for i, uid in ipairs(ids) do
         local u = units[uid]
@@ -427,7 +444,11 @@ function M.Step(frame)
             if f < C.HURT then u.hurt = true elseif f >= C.HEALED then u.hurt = nil end
             local walk = C.WALK and near and not u.hurt and ev * C.WALK <= (u.mates or u.v)
             if walk and nd < C.HOLD * u.r then G.walks = (G.walks or 0) + 1 end
-            if near and nd < C.EDGE * u.r and not walk then
+            local cd = cAt and not u.hurt and sqrt((cAt.x - x) ^ 2 + (cAt.z - z) ^ 2)
+            local st = (C.COM_STEP and C.COM_STEP.STAND or 0.85) * u.r
+            if cd and cd <= u.r + (C.COM_STEP.R or 250) and cd > st and (not near or nd >= (C.COM_STEP.CLEAR or 250)) then
+                Move(uid, u, cAt.x + (x - cAt.x) / cd * st * 0.95, cAt.z + (z - cAt.z) / cd * st * 0.95, frame, "commander")
+            elseif near and nd < C.EDGE * u.r and not walk and not (cd and cd <= u.r and cd > 300 and nd >= (C.COM_STEP.CLEAR or 250)) then
                 local step = math.max(C.MIN_STEP, C.BACK * u.r - nd)
                 local k = nd > 1 and 1 / nd or 0
                 local ax, az = (x - u.ex) * k, (z - u.ez) * k

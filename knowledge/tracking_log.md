@@ -1460,3 +1460,14 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Fix:** CORE_v5's values in `candidates/BLITZ`; new option slot_spine GRID `LAB_FIRST` (off by default): an open block without a lab gets one before another block opens.
 - **Measure:** `[SLOT] blocks N ... slots` rows: standing labs per open block at ~9:40. Before 5/10, 4/12; config only 4/16, 7/12; with LAB_FIRST 5/6 and 0/9 (that spine was overrun, army 2.2k v 17.4k).
 - **Open:** Blitz (alone) lost all 8 games to CORE_v5; fighters at 9:00 9 before, 3-13 after more air labs (not shown to help); 4-7 spine cons for 7 lab jobs.
+
+## #135 (2026-12-24) Banishers ignored a commander on radar; a Gator pack behind two runaways; a constructor stuck in the lab queue (user's Blitz game, questions #266)
+- **Root causes:** (a) `shot_share` skipped any enemy without a known health, and radar gives none. (b) `gator_group` fought whatever was in sight with everybody. (c) one con order may be open at a time;
+  one queued at the back (reason timer) waited behind the Gators and kept CON_FLOAT's "ahead" rule shut until the order was given up after 90 s.
+- **Fixes (options, on in VECH):** SKIRMISH `SHARE.COM = 25000` (last known health when unseen) + `COM_STEP` (3+ Banishers near him walk up to 0.85 of their range); GROUP `TRAIL` (units worth 1.2 x the
+  runaways stay on them, the others go on); `CON_FLOAT.JUMP = 30` (con #4 on, also in BLITZ: to the front when the metal floats or after 30 s).
+- **Measures:** `[SKR] their COMMANDER in reach`, `[EP] TRAIL` / `trail so far`, `[LN] con #N waited`; queued -> out times in the `[LN]` rows.
+- **Before -> after:** (a) five Banishers near him for 15 s, none aiming -> trl1 14:26-14:38, radar only, full health: aimed at him, walked 860 -> 650, killed, game won (one case). (b) fired 1-2 times a game
+  against bots (they rarely run): NOT proven. (c) before: 102 s, and 52 s in trl1; trl3 / trl4: at most 63 s, 12 cons queued by 6:42, but the jump itself did not fire in them.
+- **Slip:** without the "con #4 on" limit the jump also reordered the opening (trl2: con #5 at 4:48).
+- **Games:** v5 won trl1 (commander), trl3, trl4 (phi); trl2 (the slip) had no winner line and v5 behind on income (911 v 1660).
