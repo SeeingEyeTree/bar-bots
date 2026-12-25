@@ -98,6 +98,24 @@ function M.is_dedicated_aa(defID)
     return aaOnly
 end
 
+-- Has a weapon made for aircraft (it targets vtol and nothing else), whatever else it carries: a Platypus / Jaguar has a laser and a 600-range missile, so
+-- is_dedicated_aa says no (2026-12-25, #269: 26 Shurikens sent at Platypuses, 22 lost)
+local aaWeapon = {}
+function M.has_aa_weapon(defID)
+    local v = aaWeapon[defID]
+    if v ~= nil then return v end
+    v = false
+    for _, w in ipairs((UnitDefs[defID] or {}).weapons or {}) do
+        local air, other = false, false
+        for cat, on in pairs(type(w) == "table" and w.onlyTargets or {}) do
+            if on then if cat == "vtol" then air = true else other = true end end
+        end
+        if air and not other then v = true end
+    end
+    aaWeapon[defID] = v
+    return v
+end
+
 function M.has_weapons(defID)
     local d = defID and UnitDefs[defID]
     return d ~= nil and d.weapons ~= nil and #d.weapons > 0

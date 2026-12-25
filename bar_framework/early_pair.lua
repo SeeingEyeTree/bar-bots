@@ -117,6 +117,8 @@ M.CFG = {
     --   go and meet it together; KEEP_OUT fast ones stay in their base.  Strong enough (START, kept to KEEP) or EDGE from our buildings: they fight.  Else they stay
     --   HOLD in front of it on our side, going back as it comes, so the others and the edge guards are with them when they fight.  Needs MICRO.
     -- { HALF = 0.6, OVER = 2, KEEP_OUT = 4, START = 0.9, KEEP = 0.6, EDGE = 500, HOLD = 520, JOIN_R = 900, UNTIL_S = 900 }
+    -- STAY_S (2026-12-25, #269, a game against a person: 9 Platypuses ate the eco for 90 s, 3 units on them, 40 Brutes joining the front group): a raider within EDGE of our
+    -- buildings stays there and kills them, it does not run through: whoever gets there within STAY_S is sent, however fast the raider is.  nil = off
     GUARD        = false,
     -- GROUP (user 2026-12-23): the PLAN squads' lead units (Gators) are one group with one target, gator_group.lua; needs MICRO + TOUR.  { ... its DEFAULTS }
     GROUP        = false,
@@ -1540,6 +1542,7 @@ local function GuardStep(frame)
     local need, n = 0, 0
     for _, r in ipairs(foes) do if Dist(r.x, r.z, T.x, T.z) <= g.JOIN_R then need, n = need + Need(r.defID), n + 1 end end
     local pool, fast = {}, 0
+    local inside = g.STAY_S and MM.BaseDist(T.x, T.z) <= g.EDGE
     for _, sq in ipairs(squads) do
         if not sq.find and not sq.via and not sq.flood and sq.play ~= "follow" then
             for uid in pairs(sq.units) do
@@ -1551,7 +1554,9 @@ local function GuardStep(frame)
                     -- (games grp1 / grp1n: 77 of 97 and 120 of 157 sent never fired: scouts pulled off their raids, and others swapped as the nearest raider changed)
                     late = PG.inBody[uid] or PG.Out(uid) or v >= 120 and Dist(x, z, T.x, T.z) > 900 or not was[uid] and Dist(x, z, hx, hz) > T.d and math.max(0, Dist(x, z, T.x, T.z) - 300) / v > math.max(0, MM.BaseDist(T.x, T.z)) / tv
                 end
-                if d and not late and CannotCatch(frame, uid, d, x, z, T, was[uid]) then late = true end
+                if inside and d and PG and not (PG.inBody[uid] or PG.Out(uid)) and (UnitDefs[d].speed or 60) < 120 then
+                    late = math.max(0, Dist(x, z, T.x, T.z) - 300) / math.max(1, UnitDefs[d].speed or 60) > g.STAY_S
+                elseif d and not late and CannotCatch(frame, uid, d, x, z, T, was[uid]) then late = true end
                 if d and not late and not Spring.GetUnitIsBeingBuilt(uid) then
                     local sc = (UnitDefs[d].speed or 0) >= 120
                     if sc then fast = fast + 1 end

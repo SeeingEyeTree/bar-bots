@@ -1477,3 +1477,9 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Root cause.** No "can our ground get there" test for raid packs; the danger test counted their fighters and never ours.
 - **Measure.** `[WING] ... follow-up:` rows (targets looked at with / without our ground there) and `[WING] pack N runs: / stays:`.  The stuns themselves were counted from replays (each enemy unit stunned near a Shuriken, seconds until one of our guns has it in range).
 - **Before -> after:** nobody within 7 s 42% -> 4% (15%, 25% on the way); killed while stunned 47% -> 62-76%; stunned units killed a game ~50 -> 67-87.
+
+## #137 (2026-12-25) A raid inside the base that nobody was sent at; Shurikens into a unit with a laser and an AA missile (a game against a person, question #269)
+- **Root causes:** (a) `early_pair` GUARD's "too late" and "cannot catch it" tests assume the raider runs past; inside the base both refuse everybody. (b) `UQ.is_dedicated_aa` is the only AA test of the Shuriken wing.
+- **Fixes:** GUARD `STAY_S = 25` (VECH); `UQ.has_aa_weapon` in `stun_wing` Kind.
+- **Measures:** `[EP] guard fight / meet: N enemies worth X ..., M of ours worth Y`; `[WING] ... lost n in a pack; killers:`.
+- **Before -> after:** before: 134 of theirs in the base, 40 of ours sent, 20+ units within 25 s. After: not seen yet in the same situation.

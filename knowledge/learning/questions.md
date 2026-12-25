@@ -1995,3 +1995,15 @@ recorder. Three games, different opponents: strong hints, not proof.
 - T2 areas with 10 nanos in place of 20: late income falls (3,274 at 20:00); 15: no clear difference.  Left at 20.
 - **Next:** nanos with nothing in reach (10-20% of them in real games, the largest single loss in one eco_sim seed looked at).  `eco_ferry.lua` carries such nanos to T2 areas and went off with the plays: run it alone.  Then the swings between metal
   and energy shortage (energy empty for over half a minute at 9:00, 12:00, 16:00 with 1-12k metal banked, game bp0).
+
+### #269 A won game against a person, and a raid that ate the eco for 90 s (user 2026-12-25) -- `two fixes in, the same raid not seen again yet`
+> "There is a game to check vs a person if you want, it won but it took more damge than it should have from a raid"
+- **The game** (replay `2026-12-25_09-28-30-488`, CORE_v5_HUMAN, our side rated 26, theirs 37, won at ~12:00).  Army 21.7k v 6.2k at 11:00.
+- **The raid:** 9-10 Platypuses (`armamph`: speed 90, 1170 health, laser + a 600-range missile that only hits aircraft), in the eco 10:00-11:30.  10:20-11:40: ~18k lost (56 mexes, 51 wind, 16 nanos, 2 T2 air labs).  Income 484 -> 416.
+- **Ground:** 20-25 Brutes / Gators could have been there within 25 s at 10:00-10:15; none was within 900.  The bot saw it ("9 enemies worth 134, 3 of ours worth 40").  The home guard refuses who arrives after the raider reaches our buildings (time left ~0 once it is
+  inside) and who cannot catch it (Brute 72 v 90).  Both ask "will it run past?"; a raider in the base stays and shoots.
+- **Air:** 26 Shurikens sent in 6 packs, 15 lost in a pack by 11:00, one pack of 9 in 10 s.  `is_dedicated_aa` is false for a unit with a laser as well.
+- **Changes:** GUARD `STAY_S = 25` (a raider within 500 of our buildings: whoever arrives within 25 s may go, the front group stays out of it); `UQ.has_aa_weapon` (a weapon that targets only vtol) counts as AA for the Shurikens: Platypus, Jaguar.
+- **Tested:** two games v Blitz won, eco lost by 14:00 5.6k and 1.7k (3.9k and 4.8k before): no difference to claim.  In gs1 12:00-12:40 eight raiders were in the base with 51 of 70 units in a fight 4,000 away: 1-7 could come in time, the Shurikens held them.
+- **Principle:** a raid has two phases.  On the way, only who can cut it off counts; once it shoots buildings, everybody near counts, because it stands still.
+- **Open:** the enemy model's AA count (bombers: "no_aa") still misses these units; nothing stays home when the whole army is in one far fight.

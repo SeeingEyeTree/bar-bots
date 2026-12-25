@@ -190,7 +190,7 @@ function M.New(o)
         if d and UQ.is_mobile(defID) and not d.canFly then
             local armed = d.weapons and #d.weapons > 0
             k.mobile, k.armed = true, armed
-            k.aa = (armed and ((UQ.is_dedicated_aa and UQ.is_dedicated_aa(defID)) or C.AA_NAMES[d.name])) and true or false
+            k.aa = (armed and ((UQ.is_dedicated_aa and UQ.is_dedicated_aa(defID)) or C.AA_NAMES[d.name] or UQ.has_aa_weapon and UQ.has_aa_weapon(defID))) and true or false
             local shots = ceil(k.mhp / C.EMP)
             if k.aa then k.w = ((tonumber((d.customParams or {}).techlevel) or 1) >= 2) and C.W_AA_T2 or C.W_AA
             elseif armed then k.w = shots <= 1 and C.W_LIGHT or max(C.W_UNIT, C.W_SHOT * shots) end

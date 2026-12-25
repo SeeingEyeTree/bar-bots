@@ -960,5 +960,15 @@ def main():
     a.fn(a)
 
 
+def low_priority():
+    """BELOW NORMAL on Windows, like the game engines (the user plays BAR on this PC); worker processes inherit it.  METALBOT_PRIORITY=normal: off."""
+    if sys.platform == "win32" and os.environ.get("METALBOT_PRIORITY", "below").lower() != "normal":
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x4000)
+
+
 if __name__ == "__main__":
+    low_priority()
     main()
