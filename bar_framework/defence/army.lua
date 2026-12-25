@@ -73,6 +73,9 @@ function M.Mode(t, defenders, C)
         for _, u in ipairs(defenders) do cx, cz = cx + u.x, cz + u.z end
         contact = Dist(cx / #defenders, cz / #defenders, t.x, t.z) <= C.ENGAGE_R
     end
+    -- AIR_IN (2026-12-25, user: "the ground army did not go in when the shurikens were going in"; area_defence sets t.airIn with WAR on): our air is on
+    -- it and there is enough ground to use the stun -> the ground goes in now instead of holding its line
+    if t.airIn then contact = true end
     local dive = t.dEco <= C.LEAK_R and t.closing >= C.CLOSING
     local mode
     if t.fortV and not dive and t.dEco > C.FIGHT_R then contact = false end   -- FORTIFIED (threats FORT_R): hold the line out of the static's reach

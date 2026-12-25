@@ -125,6 +125,7 @@ end
 M.NIL_OPTIONS = { "ECO_BONUS", "VALUE_WEIGHT", "OPPORTUNE", "BANK_MAX_S", "WAVE_SCOUT_NAMES", "BANK_STANCE_FLAG", "BANK_MIN", "STATION_BACK", "SCOUTED_R", "ENERGY_BIAS" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
 function M.Init(o)
     MM, UQ, EI, ARMY = o.MM, o.UQ, o.EI, o.ARMY
+    M.WAR = o.WAR              -- war_state.lua (unit_runtime WAR), nil when off
     bombersSet, combat, guards = o.bombers, o.combat, o.guards or {}
     scoutsSet = o.scouts or {}
     BC.Apply("bomb_run", CFG, o.cfg, o.label, M.NIL_OPTIONS)
@@ -325,6 +326,8 @@ function M.PointsNow(frame, want, aaCap)
             if aa <= aaCap then
                 cands[#cands + 1] = { x = x, z = z, damage = sum, aa = aa,
                                       score = sum / (1 + Dist(hx, hz, x, z) / CFG.DIST_SCALE) / (1 + CFG.AA_PENALTY * aa / math.max(aaCap, 1)) }
+                -- WAR: bombs where the ground goes in (the shared objective, a raid / push on its way there)
+                if M.WAR then local c = cands[#cands]; c.score = c.score * M.WAR.Pull(x, z, "air") end
             end
         end
     end
@@ -607,6 +610,20 @@ function M.Update(frame, plan)
             Log(frame, "wave %d: %d bombers drop on the way first (%d of them on ground units; eco / army on their line, reloaded before their point)", S.waves, nOpp, nOppG)
         end
         S.points = pts
+        if M.WAR and #bombers > 0 then                        -- WAR: which points the wave hits, for the ground forces near them
+            local bx, bz, sp, n, units = 0, 0, UnitDefs[bombers[1].defID or Spring.GetUnitDefID(bombers[1].uid) or -1], {}, {}
+            for _, b in ipairs(bombers) do
+                local x, _, z = Spring.GetUnitPosition(b.uid)
+                if x then bx, bz = bx + x, bz + z end
+                units[b.uid] = true
+                local i = who[b.uid]
+                if i then n[i] = (n[i] or 0) + b.v end
+            end
+            for i, p in ipairs(pts) do
+                M.WAR.Post("bomb:" .. i, { owner = "bomb_run", domain = "air", strike = true, phase = "go", x = bx / #bombers, z = bz / #bombers, tx = p.x, tz = p.z,
+                                           value = n[i] or 0, speed = sp and sp.speed or 200, units = i == 1 and units or nil }, frame)
+            end
+        end
         local lead = pts[1]
         for _, f in ipairs(fighters) do Claim(frame, f.uid, CMD_FIGHT, lead.x, lead.z) end
         if wave.scouts then                                   -- the wave's scouts keep the points in sight

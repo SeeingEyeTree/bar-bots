@@ -15,6 +15,7 @@
 --   HD.Update(frame)
 
 local M = {}
+local WG = WG   -- the widget's WG, passed in by Init: a module's bare WG is nil in a real game (2026-12-25)
 
 M.MAX_COST   = 400    -- metal: enemy units dearer than this are not worth a nano's time (it would never finish)
 M.ENTER      = 0.95   -- start an order when the target is inside this share of the build range
@@ -38,6 +39,7 @@ M.state = S
 function M.Init(o)
     S.team, S.ally, S.NANO = o.teamID, o.allyID, o.NANO
     M.UQ = o.UQ
+    WG = o.WG or WG
     for k, v in pairs(o.cfg or {}) do M[k] = v end
     S.hp, S.conJob, S.started, S.repairs, S.lastLog = {}, {}, 0, 0, -1e9
     if CMD then CMD_RECLAIM = CMD.RECLAIM or 90; CMD_INSERT = CMD.INSERT or 1; CMD_REMOVE = CMD.REMOVE or 2 end

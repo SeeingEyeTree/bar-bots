@@ -9,6 +9,7 @@ local GU  = VFS.Include("LuaUI/Widgets/bar_framework/needs/guard.lua")
 local CAT = VFS.Include("LuaUI/Widgets/bar_framework/needs/categories.lua")
 
 local M = {}
+local WG = WG   -- the widget's WG, passed in by Init: a module's bare WG is nil in a real game (2026-12-25)
 local needs, order = {}, {}
 local opts = { ECO = false, AIR = false }
 local logF = -1e9
@@ -29,7 +30,8 @@ function N.Drop(key)
 end
 function N.List() return needs end
 
-function M.Init(cfg)
+function M.Init(cfg, WGw)
+    WG = WGw or WG
     needs, order = {}, {}
     for k, v in pairs(cfg or {}) do
         if k == "ECO" or k == "AIR" then opts[k] = v else GU.CFG[k] = v end

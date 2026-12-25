@@ -95,6 +95,16 @@ widget: edit LICHE_RUSH, then `python bots/supreme/candidates/sync_liche.py`. No
 - **Report:** `python army_report.py` (milestones vs the replay, strikes predicted vs taken, bails, drops, losses by killer, the ledger).
 - **Notes:** `knowledge/bots/banshee_drop_2026-12-11.md`; tracking_log #18.
 
+**2026-12-25: the shared war state -- every fighting system posts what it does and decides with it (`WAR`; not yet in a real game).**
+- User: "Everything is fighting single battles instead of together to accomplish goals to progress the game."
+- **Bots:** `candidates/CORE_v5_WAR` = CORE_v5 + `WAR = true` (`python bots/fmp/candidates/derive_war.py`); BANSHEE_DROP has it on (`army.core.WAR`).
+  CORE_v5 itself has it off, with identical eco_sim orders.
+- **What changes:** support beside a raid group counts in its go / no-go; a target only winnable together is attacked together (wait up to 40 s);
+  the ground goes in when our air is on a threat; our static counts as cover (at most 60% of the need); bombers and raids prefer each other's targets.
+- **Also fixed for every bot:** heavy_push, click_army, home_defence, needs, guard_runner and raid_response read a bare `WG`, nil in a real game, so
+  their links (raids avoiding the push, the push's Lashers and rez bots, wall reclaim ...) did nothing there. CORE_v5's real games change by this.
+- **Measure:** `[WAR]` rows (`together N%`). Notes: `knowledge/bots/war_state_2026-12-25.md`; tracking_log #19, #20.
+
 **2026-11-30: the simplification pass -- live bots, frozen bots, dead code out.** Notes: `knowledge/sessions/simplify_2026-11-30.md`.
 - **Live bots (`candidates/`):** CORE_T1G and its variants (BLITZ, HUMAN, CLOAK, NEEDS), CORE_v5 (= CORE_T1G_AIR) and CORE_v5_HUMAN. The
   framework only has to serve these; 50 older bots went to `archive/candidates/` (user: "I don't care too much about old bots").
@@ -444,6 +454,18 @@ commit in this repo like any other file. The separate `bar-framework` GitHub rep
 - Planners at 1-2 Hz; per-event callins O(1).
 - New debug rows on a `log.lua` channel, off by default.
 - Measure with `speed_bench.py`.
+
+**The shared-state rule (user 2026-12-25): a new system updates the shared state when applicable and reads its information from it.**
+"The decision making process for everything needs to be shared since everything is dependent on each other."
+- **The state:** `bar_framework/war_state.lua` (one per team, `WG.WarState`; option `WAR`): our forces by place whoever owns them, our static cover, the
+  operations board (who goes where, with what, forming / going / fighting / pulling back) and one shared objective.
+- **A system that gives orders to fighting units** takes `WAR` at its Init, then each tick:
+  1. `WAR.Post(key, op, frame)` what its units are doing (and `Drop` it when done; a post not refreshed expires in 3 s);
+  2. before a go / no-go decision asks what else is there (`Allies`, `Decide`, `StaticCover`), never only its own units;
+  3. leans its targets toward where the others go (`Pull`, `Objective`).
+- **A system that builds defences** posts them (`domain = "static"`) while they go up; finished guns are seen by themselves.
+- **WG is passed in at Init.** A bare `WG` in an included module is nil in a real game, though it works in eco_sim and the tests.
+- `python tests/check_war_state.py` fails on a new module that breaks this (it is in the test suite). Notes: `knowledge/bots/war_state_2026-12-25.md`.
 
 A bot is a **folder** containing three Lua widget files:
 

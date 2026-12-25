@@ -437,3 +437,20 @@ Keep it light: a measure that does not separate before from after on real runs i
   - game 4: 45 kills / 14 lost (9.1k worth), the replay 35 / 18;
   - K fit 44 (game 1, inflated by a death-blast hp of -16k) -> 5.1 -> 4.5 -> 6.4: still optimistic. Probably mobile AA and fighters that are
     never seen before the strike; not yet attributable.
+## 19. Fighting systems decided on their own units only (2026-12-25, CORE_v5 / BANSHEE_DROP)
+- **Problem** (user): Brutes did not know their Banishers were with them and did not go in; the ground did not go in when the Shurikens did; most systems
+  do not know of the forward cons' static.
+- **Root cause.** `WG.MetalBot` carries signals, not forces or intent. click_army weighs a target against its own group's value; area_defence counts walls and
+  borrowed army (not static, not that our air is on the threat); only defence_interrupts counted static, privately; nobody posted where it was going.
+- **Fix.** `bar_framework/war_state.lua` (option `WAR`), read and written by every fighting system.
+- **Measure:** the `[WAR]` row, every 30 s, `together N%` = the share of strike value going where another strike goes too, with the operations board. Nothing
+  measured this before. `tests/check_war_state.py` stops new modules from skipping it.
+- **Before -> after** (`tests/test_war_state.lua`): 10 Brutes with 6 heavy support units beside them against 30 LLTs turn away (WAR off) / go in (WAR on); alone they
+  turn away in both. **No real game yet**, so `together` has no before / after from a fight.
+
+## 20. Links between modules were dead in real games: a bare `WG` (2026-12-25, CORE_v5 and older)
+- **Root cause.** An included module has no `WG` in BAR (only the widget has). heavy_push, click_army `PUSH_AVOID`, home_defence, needs, guard_runner and
+  raid_response read one anyway behind `if WG and ...`, so they silently did nothing: no push position published, no Lasher / rez orders for the push, no
+  wall reclaim, no guard orders. eco_sim and the test stub define a global `WG`, which hid it.
+- **Fix.** `WG` is passed in at Init.
+- **Measure:** `tests/check_war_state.py` rule 2 (6 modules before -> 0). In a real game: `mb.push` / `push:aa` orders in `[LB]` rows should now appear.

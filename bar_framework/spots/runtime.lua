@@ -55,7 +55,7 @@ function M.Install(widget, WG, cfg)
     BC.Apply("spots.runtime", M.CFG, cfg.runtime, name)
     local C = M.CFG
 
-    local S = { cfg = cfg, frame = 0, units = {}, byClass = {}, count = {}, res = {}, labHold = {}, wants = {},
+    local S = { cfg = cfg, WG = WG, frame = 0, units = {}, byClass = {}, count = {}, res = {}, labHold = {}, wants = {},
                 builtSpots = { t1 = 0, t2 = 0, geo2 = 0 }, flyDemand = 0 }
     S.log = function(s) Spring.Echo(s) end
     S.Clock = function(f) return string.format("%d:%02d", math.floor(f / 1800), math.floor(f / 30) % 60) end

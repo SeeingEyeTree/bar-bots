@@ -33,6 +33,9 @@ RT.Install(widget, WG, {
     -- the first 5 minutes are the army's (user 2026-12-11: "Getting to 7k kill in 5 minutes is most important"; game 5 put 5.6k of its
     -- 28.4k metal by 5:00 into a T2 bot lab + 7 T2 cons, and 2.6k into T1 cons / rez bots -- the user 1.3k; army 4.9k vs the user's 8.0k)
     army   = {
+        -- (2026-12-25, user: "Everything is fighting single battles instead of together") the shared state: lanes, strikes, drop and Ticks know of
+        -- each other (bar_framework/war_state.lua)
+        core       = { WAR = true },
         -- (replay study 2026-12-12: the user's Ticks killed a mex 270 from team 7's commander; games 81-85 got 0-2 kills by 2:00 with a target
         -- refused inside a commander's range + 120 and a flee at + 120) the real range edge, commanders counted 10 s after last seen
         ticks      = { MAX_ALIVE = 12, MIN_EVAL = 16, PAD = 0, FLEE_PAD = 60, FLEE_EDGE = 100, RUN_PAD = 200, COM_S = 10, WALK = true },
