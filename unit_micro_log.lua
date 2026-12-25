@@ -10,6 +10,8 @@
 --   [UM] R f team uid def tgt cmd                 another unit ordered to repair / guard a tracked unit (rez bots healing it)
 --   [UM] H f team uid def dmg adef                damage a tracked unit took in the last PERIOD frames, by attacker type (summed)
 --   [UM] K f team uid def x z adef                a tracked unit died
+--   [UM] X f team uid def vdef metal x z          (2026-12-24) a tracked unit killed an enemy (built part of its metal).  Damage has no such row: widgets get no
+--                                                 attacker with UnitDamaged, only with UnitDestroyed
 -- `python unit_micro_report.py <infolog.txt>` reads them.
 function widget:GetInfo()
     return { name = "MetalBot Unit Micro Log", desc = "replay analysis: fine-grained state of tracked unit types", author = "MetalBot",
@@ -71,6 +73,12 @@ function widget:UnitDamaged(uid, def, team, damage, paralyzer, wdef, proj, aid, 
 end
 
 function widget:UnitDestroyed(uid, def, team, aid, adef, ateam)
+    if aid and adef and tracked[adef] and ateam ~= team then
+        local x, _, z = Spring.GetUnitPosition(uid)
+        local bp = select(5, Spring.GetUnitHealth(uid)) or 1
+        Echo(string.format("X %d %d %d %s %s %d %d %d", Spring.GetGameFrame(), ateam or -1, aid, UnitDefs[adef].name, UnitDefs[def].name,
+            (UnitDefs[def].metalCost or 0) * bp, x and math.floor(x) or -1, z and math.floor(z) or -1))
+    end
     if not tracked[def] then return end
     local x, _, z = Spring.GetUnitPosition(uid)
     Echo(string.format("K %d %d %d %s %d %d %s", Spring.GetGameFrame(), team, uid, UnitDefs[def].name, x and math.floor(x) or -1, z and math.floor(z) or -1,

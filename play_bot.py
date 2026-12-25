@@ -79,7 +79,11 @@ def main() -> None:
     data = str(bt.BAR_DATA_DIR)
     (root / "bot").mkdir(parents=True)
     # game_end_target / end_frame out of reach: the harness widgets must never end a person's game
-    bt.setup_player(bot_wd, files, 1, "T1", include_stats=True, game_end_target=NEVER, do_selfd=False, end_frame=NEVER, spring_data=data)
+    # Its own core: left alone the engine puts every process's main thread on the same one (0x1000 or 0x4000 here).  First real game, 2026-12-24:
+    # bot and person shared a core with the bot at low priority, and its order delay went 3 frames -> 200 at 13:30 -> 858 at 15:00.
+    core = bt.main_core_masks(3)[2]
+    bt.setup_player(bot_wd, files, 1, "T1", include_stats=True, game_end_target=NEVER, do_selfd=False, end_frame=NEVER, spring_data=data,
+                    main_core_mask=core)
     if args.test:
         my_wd.mkdir()
         bt.setup_player(my_wd, [], 0, "T0", include_stats=False, game_end_target=NEVER, do_selfd=False, end_frame=NEVER, spring_data=data)
@@ -102,7 +106,7 @@ def main() -> None:
 
     me = start(exe, my_wd, mine, bt.engine_flags() if args.test else 0)
     time.sleep(2)
-    bot = start(headless, bot_wd, theirs, bt.engine_flags())
+    bot = start(headless, bot_wd, theirs, bt.engine_flags() if args.test else subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0)
     print("Started. The bot leaves by itself when you close your game.")
     want = args.test * 1800
     t0 = time.monotonic()
@@ -123,6 +127,12 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        log = bot_wd / "infolog.txt"
+        lat = re.findall(r"\[LAT\].*?frame=(\d+).*?med=(\d+)", log.read_text(errors="replace")) if log.exists() else []
+        late = [(int(f), int(m)) for f, m in lat if int(m) > 30]
+        if lat:
+            print("Bot's order delay: " + (f"over 1 s from {late[0][0] // 1800}:{late[0][0] // 30 % 60:02d} (worst {max(m for _, m in late) / 30:.0f} s): "
+                                           "it could not keep up after that" if late else "under 1 s all game"))
         bt.graceful_stop(bot)
         if args.test:
             bt.graceful_stop(me)

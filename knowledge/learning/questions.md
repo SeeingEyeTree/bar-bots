@@ -1904,3 +1904,15 @@ at 16:00-20:00 50-60% of our ground army stood in our own first two quarters whi
 - **Expected:** income level to 12:00, higher after.  **eco_sim, 4 seeds:** 14:00 1,303 -> 1,477 m/s on average, up on all four; 8:00-12:00 about level.  Real game ec1m (MASS, 20 min): the first T2 area's 4 fusions went first; income 2,580 v 76 at 20:00, their commander killed 19:52 (their income led to 13:00: 700 v 634).
 - **Real games on the deployed version (CORE_v5_HUMAN, one each):** Wasp 14 min won, Blitz 16 min LOST (income 274 v 594 at 12:00), Blitz again 15 min won (475 v 247 at 12:00; 1,032 v 586 at 15:00).  0 Lua errors in all three.
   Same settings, opposite results against Blitz: the early fights (first Gators dead at 5:18, 22 constructors lost) decide it more than this change does.  Three games do not show what the change is worth.
+
+### #263 How the user's Gators and Brutes beat the bot's in the same game (user v Blitz, 2026-12-24 20:37; "it seems flipy ... not getting as much value as they can") -- `studied, not changed`
+
+- **Method.** play_bot.py game, CORE_v5 with the user taking units over.  Replay packets split the user's clicks (COMMAND) from the bot's orders (AICOMMAND); unit_micro_log.lua gives positions, kills (X rows, new) and
+  shots.  "In contact" = an armed enemy within range + 200.  Only up to 12:30: the Blitz bot's order delay grew from 3 frames to 97 at 13:00 and 858 at 15:00 (both engines sat on one CPU core; play_bot.py fixed).
+- **Gators, about 10 contact-minutes each:** user killed 2.2k metal for 0.6k lost (5 Gators), bot 2.1k for 1.9k (16).  Same killing, a third of the losses.  Median distance to the nearest enemy 241 (just outside the 230
+  range) v 193; in range 45% v 64% of the time.
+- **Brutes, 35 and 25 contact-minutes:** user 12.0k for 8.7k, bot 4.0k for 5.9k.  Median distance 119 v 291 at range 350, in range 92% v 64%, 37 v 24 shots a minute.  The opposite of the Gators: driven right in.
+- **Flipping:** move orders that turn the last one round within 3 s: bot's Gators 3.1 a contact-minute, user's 0.5; real U-turns 1.24 v 0.32.  Worst 8:30-8:40 and 7:30-7:40.
+- **Likely cause at 8:30 (not proven):** early_pair KeepOff SLIDE: a goal beyond a Pounder's circle becomes a point 0.6 rad along the circle; with the goal less than 1.6 rad round, the side is picked again every step, and the
+  LINE slot (the goal) moves as columns and nearest enemies change -> 300 one way, 330 the other, 0.2 s apart.  At 7:30: a Gator jammed among our own buildings with orders of 2-60 elmos.
+- **Caveats:** one game, small counts for Gators; the user picked which fights to take over; kills only (no damage credit).
