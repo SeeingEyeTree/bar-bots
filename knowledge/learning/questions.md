@@ -1984,7 +1984,7 @@ recorder. Three games, different opponents: strong hints, not proof.
 - **Principle:** a stun is worth what kills the unit before it wakes.  Ask "who shoots it, and when" before "what can I reach".
 - **Open:** on their side the ground needs to close in on what is stunned; one game lost 30 Shurikens (17 to fighters, 10 to Flashes).
 
-### #268 Build power in use up to ~70% (user 2026-12-25) -- `being studied`
+### #268 Build power in use up to ~70% (user 2026-12-25) -- `studied: spine nanos cut, the rest is worth ~2.5% of the metal`
 > "It is at 55% later in the game right now and that means that half the nanos that get built are not strictly needed so that metal theorticly could have gone into eco or army. ... Transporting around nanos that do exist and building more nanos as needed. ... it is better to over build and spend all the metal than under build and float. Just try and get some improvements there."
 - **Judge it on:** BAR's own "build power in use" graph, late game, 55% -> ~70%, with the bank no higher than before (a float is worse than idle nanos).
 - **Measure:** the tracker's eco row has `bp_use`, `nano_use`, `nano_notgt` (no target at all), sampled every 3 s, both teams.  Ours in real games: 60-72% to 11:00, 50-60% after 12:00.
@@ -1995,6 +1995,12 @@ recorder. Three games, different opponents: strong hints, not proof.
 - T2 areas with 10 nanos in place of 20: late income falls (3,274 at 20:00); 15: no clear difference.  Left at 20.
 - **Next:** nanos with nothing in reach (10-20% of them in real games, the largest single loss in one eco_sim seed looked at).  `eco_ferry.lua` carries such nanos to T2 areas and went off with the plays: run it alone.  Then the swings between metal
   and energy shortage (energy empty for over half a minute at 9:00, 12:00, 16:00 with 1-12k metal banked, game bp0).
+- **2026-12-25, the T2 areas' pace and the ferry:**
+  - Real games bp0, nlr0, nlr1: from ~11:00 metal is the limit in most minutes while energy banks (25k-190k); 9-19 T2 areas are open at once, most of them short of nanos.
+  - Expected: fewer areas at once = each done sooner, fewer nanos, income level or up. **Wrong.** eco_sim, 9 seeds, median income at 20:00 by FLOOR.PER / FULL.PER: 125 / 100 (now) 4,317; 180 / 150 3,036; 250 / 200 2,136. The number of open areas is the eco's claim on the metal against the army.
+  - Faster, 90 / 75: 16:00 1,996 -> 2,222, 18:00 2,929 -> 3,281, 20:00 4,317 -> 4,555 (5 of 9 seeds up), army spent by 16:00 133k -> 115k. Not adopted: the user wants more army once on T2 (2026-12-24).
+  - Ferry without the plays: no free transport, 0-5 idle nanos out of reach of an area up to 14:00. Not kept.
+  - Size of the prize: nanos are ~13-14% of the metal earned (aa1: 498 standing at 20:00 = 115k of ~850k). Going from 57% to 70% use with the same work done = ~19% fewer nanos = ~2.5% of the metal.
 
 ### #269 A won game against a person, and a raid that ate the eco for 90 s (user 2026-12-25) -- `two fixes in, the same raid not seen again yet`
 > "There is a game to check vs a person if you want, it won but it took more damge than it should have from a raid"
