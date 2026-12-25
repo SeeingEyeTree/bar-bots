@@ -44,6 +44,22 @@ def script(host: bool, me: str, my_name: str, bot_name: str, port: int, args) ->
     return re.sub(r"\s*FixedRNGSeed=1;", "", s)
 
 
+def other_cores() -> None:
+    """Keep this process, and so the bot's engine it starts next, off the cores the person's engine takes.  Left alone every engine puts its main
+    thread on the same core (0x1000 here): first real game, 2026-12-24, the bot's order delay went 3 frames -> 200 at 13:30 -> 858 at 15:00.
+    The engine pins its threads to every second physical core (0x1 0x10 0x100 0x1000); 0xCCCC is the others.  springsettings' SetCoreAffinity
+    is not reliable for this: 1024 was read and then ignored."""
+    n = os.cpu_count() or 1
+    if sys.platform != "win32" or n < 8 or n > 64:
+        return
+    import ctypes
+    k = ctypes.windll.kernel32
+    k.GetCurrentProcess.restype = ctypes.c_void_p
+    k.SetProcessAffinityMask.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+    if not k.SetProcessAffinityMask(k.GetCurrentProcess(), sum(1 << b for b in range(n) if b % 4 >= 2)):
+        print("(could not give the bot its own CPU cores: it may fall behind late in the game)")
+
+
 def client_running() -> bool:
     if sys.platform != "win32":
         return False
@@ -79,11 +95,7 @@ def main() -> None:
     data = str(bt.BAR_DATA_DIR)
     (root / "bot").mkdir(parents=True)
     # game_end_target / end_frame out of reach: the harness widgets must never end a person's game
-    # Its own core: left alone the engine puts every process's main thread on the same one (0x1000 or 0x4000 here).  First real game, 2026-12-24:
-    # bot and person shared a core with the bot at low priority, and its order delay went 3 frames -> 200 at 13:30 -> 858 at 15:00.
-    core = bt.main_core_masks(3)[2]
-    bt.setup_player(bot_wd, files, 1, "T1", include_stats=True, game_end_target=NEVER, do_selfd=False, end_frame=NEVER, spring_data=data,
-                    main_core_mask=core)
+    bt.setup_player(bot_wd, files, 1, "T1", include_stats=True, game_end_target=NEVER, do_selfd=False, end_frame=NEVER, spring_data=data)
     if args.test:
         my_wd.mkdir()
         bt.setup_player(my_wd, [], 0, "T0", include_stats=False, game_end_target=NEVER, do_selfd=False, end_frame=NEVER, spring_data=data)
@@ -106,6 +118,7 @@ def main() -> None:
 
     me = start(exe, my_wd, mine, bt.engine_flags() if args.test else 0)
     time.sleep(2)
+    other_cores()
     bot = start(headless, bot_wd, theirs, bt.engine_flags() if args.test else subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0)
     print("Started. The bot leaves by itself when you close your game.")
     want = args.test * 1800
