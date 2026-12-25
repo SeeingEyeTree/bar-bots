@@ -1280,8 +1280,9 @@ local function StepSquad(frame, sq, zones, blasts, fresh, picks)
         if sq.via then                                           -- PLAYS: out over the flank first (a stronger enemy in sight: past it, away from him)
             local v = sq.via
             local fx, fz = MM.Foe()
+            local PV = C.PLAYS or { VIA = 3000, VIA_S = 90 }                       -- (the flood scouts go round too, with PLAYS off: 2026-12-24, an error every step from 11:06)
             local out = (cx - v.hx) * v.nx + (cz - v.hz) * v.nz                    -- (how far out on this play's side: in the middle, near him, is not round yet)
-            if Dist(cx, cz, v.x, v.z) < 500 or not v.strict and out > 0.4 * C.PLAYS.VIA and Dist(cx, cz, fx, fz) < 0.6 * Dist(v.x, v.z, fx, fz) or frame - v.f > C.PLAYS.VIA_S * 30 then
+            if Dist(cx, cz, v.x, v.z) < 500 or not v.strict and out > 0.4 * PV.VIA and Dist(cx, cz, fx, fz) < 0.6 * Dist(v.x, v.z, fx, fz) or frame - v.f > PV.VIA_S * 30 then
                 if not sq.flood then Log(frame, "squad %d is round (%d units, %d s)", sq.id, #list, math.floor((frame - v.f) / 30)) end
                 sq.via = sq.vias and table.remove(sq.vias, 1) or nil
                 if sq.via then sq.via.f = frame end

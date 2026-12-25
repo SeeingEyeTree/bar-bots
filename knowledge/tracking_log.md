@@ -1425,3 +1425,10 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Measure:** `tests/check_war_state.py` rule 2 (6 modules before -> 0). In a real game: `mb.push` / `push:aa` orders in `[LB]` rows should now appear.
 - **Checked 2026-12-24 (VECH merge):** in our harness games a bare `WG` in an included module IS the widget's (`[WAR] <runtime>: modules' WG was the widget's`, both teams, 3 games), so the "nil" above was not
   seen there; a lobby game is not checked yet.  Every runtime's Install now binds it (`wg_bind.lua`) and logs what it was; rule 2 of the check is now "each runtime calls wg_bind".
+
+## #131 Play system off = the early raid groups' step failed every time from 11:06 (2026-12-24, VECH fef27a5 .. dc32a25)
+- **Root cause.** early_pair's "go round the flank" step read `C.PLAYS.VIA` / `VIA_S`; the flood scouts use the same step, so with `PLAYS = nil` it errored from the first flood scout on and everything after it in
+  early_pair stopped. eco_sim did not show it (no error in any seed), so "0 errors" there said nothing about it.
+- **Fix.** The step has its own defaults when PLAYS is off.
+- **Measure (already there):** `[LUAERR]` rows, printed as "bot module(s) CRASHED" only when a game ENDS; the two running games had 27 and 10 rows and I read their other rows first. Look at `grep -c LUAERR` on a running log before anything else.
+- **Before:** lu10b 27 rows, lu11m 10 rows, both stopped at 18 / 12 min and void. **After:** games dep1 / dep2 (result below when they end).
