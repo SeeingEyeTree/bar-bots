@@ -401,6 +401,7 @@ function M.Step(frame)
             Log(frame, "fire sharing: %d missiles so far, %d of them at a tank already doomed; %d targets given, %d times held (every shot would hit ours)", G.share.shots, G.share.dup, G.share.given, G.share.held or 0)
         end
     end
+    local recOf = {}                                            -- (one record per enemy and step, shared by every shooter that sees it: 0.8 GB of garbage in 16 min before)
     for i, uid in ipairs(ids) do
         local u = units[uid]
         local x, _, z = spPos(uid)
@@ -411,7 +412,7 @@ function M.Step(frame)
             for _, e in ipairs(Spring.GetUnitsInCylinder(x, z, u.r) or {}) do
                 if Spring.GetUnitAllyTeam(e) ~= my then
                     local d = UnitDefs[Spring.GetUnitDefID(e) or -1]
-                    if seen and not (d and d.canFly) then local ex, _, ez = spPos(e); if ex then seen[#seen + 1] = { e, ex, ez, d and d.metalCost or 100 } end end
+                    if seen and not (d and d.canFly) then local ex, _, ez = spPos(e); if ex then local q = recOf[e]; if not q then q = { e, ex, ez, d and d.metalCost or 100 }; recOf[e] = q end; seen[#seen + 1] = q end end
                     if not d or (not d.canFly and #(d.weapons or {}) > 0) then
                         local ex, _, ez = spPos(e)
                         local q = ex and sqrt((ex - x) ^ 2 + (ez - z) ^ 2)
