@@ -292,6 +292,18 @@ local function New()
         end
         return k
     end
+    -- Pull for many places at once: the strikes are looked up once -> fn(x, z), good for this step only
+    function W.Puller(domain, notKey)
+        local at = {}
+        for key, op in pairs(ops) do
+            if key ~= notKey and op.strike and Going(op) and op.domain ~= (domain or "ground") then at[#at + 1] = op end
+        end
+        return function(x, z)
+            local k = W.OnObjective(x, z) and C.OBJ_W or 1
+            for i = 1, #at do if Dist(at[i].tx, at[i].tz, x, z) <= C.JOIN_R then return k * C.ARM_W end end
+            return k
+        end
+    end
     -- the strike forces near (x, z): value of the ground operations fighting there or on their way through (area_defence: a raid is met by them too)
     function W.StrikeNear(x, z, r)
         local v = 0

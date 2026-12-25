@@ -89,6 +89,7 @@ function M.New(X, cfg)
     -- WAR (2026-12-24, war_state.lua; unit_runtime WAR, off: every answer is 0): the body posts what it does, and what of ours fights beside it (Banishers, Brutes of another
     -- owner, the forward cons' guns) counts in what it dares
     local WST = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua")
+    local ZI = VFS.Include("LuaUI/Widgets/bar_framework/zone_index.lua")
     local NV = C.MICRO and C.MICRO.NEED_VALUE or 20
     local function Beside(frame, c, x, z)
         local W = WST.Get(WG)
@@ -191,6 +192,9 @@ function M.New(X, cfg)
         end
         local fireR = 230 * C.FIRE_FRAC
         local best, bs, bspots
+        -- (once for all their buildings: where the scout squads are at work, and the strikes the others are on -- ~1,000 buildings x 50 squads x 80 ops made this 0.2 s in one frame)
+        local aims, Lean = {}, WST.Get(WG).Puller("ground", "gators")
+        for _, sq in ipairs(X.squads) do if sq.aim and not sq.lead and next(sq.units) then aims[#aims + 1] = { x = sq.aim.x, z = sq.aim.z, r = 500 } end end
         for _, rec in ipairs(EI.EcoRecords()) do
             local w = X.TargetWeight(rec.c, G.WAY)
             if G.CHASE and rec.c.mobile and (#body.list > G.CHASE or (UnitDefs[rec.defID] or {}).canFly) then w = 0 end
@@ -202,8 +206,8 @@ function M.New(X, cfg)
                 if way then far = fld.Cost(rec.x, rec.z) or 4 * far + 6000 end
                 local s = w * rec.c.value / (far + 1500) / (1 + G.DEF_K * def / math.max(1, ours)) * (1 + G.OUT_K * math.max(0, Dist(rec.x, rec.z, rg.x, rg.z) - 700) / 1000)
                 if def * G.START > ours then s = s * 0.05 end
-                for _, sq in ipairs(X.squads) do                       -- what the scouts are killing
-                    if sq.aim and not sq.lead and next(sq.units) and Dist(sq.aim.x, sq.aim.z, rec.x, rec.z) <= 500 then s = s * G.SCOUT_K; break end
+                for _, a in ipairs(ZI.At(aims, rec.x, rec.z)) do       -- what the scouts are killing
+                    if Dist(a.x, a.z, rec.x, rec.z) <= 500 then s = s * G.SCOUT_K; break end
                 end
                 if com then s = s * math.max(0.2, math.min(1, (Dist(rec.x, rec.z, com.x, com.z) - 600) / 1600)) end
                 local shut = false

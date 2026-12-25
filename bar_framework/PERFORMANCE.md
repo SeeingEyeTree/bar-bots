@@ -58,6 +58,14 @@ not a private copy in your module.
 - Enemy records include every building, and BAR bases have hundreds of winds.
 - 800 candidates × 2,500 records is 2 million iterations in one call.
 
+**Before writing a search or a loop over units / buildings (2026-12-24, tracking #133: three searches broke these rules and froze late games for 0.3-1.3 s):**
+- **Work out the count at late-game size** and put it in the comment: 3,000 units, 1,000+ known enemy buildings, 900 planned cells, 50 scout squads, 80 posted operations. Loops inside loops multiply; over ~20,000 steps in one frame is
+  too many in BAR's Lua. A helper that is reused for more units than it was written for gets a new count.
+- **Ask what the largest value of every input is.** A search radius taken from "our longest range" is 72,000 once a nuke silo stands; a bank as a share of storage means 2 s for energy and 30 s for metal.
+- **"Is this point in one of these circles":** `zone_index.lua`, never a walk over the list.
+- **Best of many candidates with a costly check:** score all cheaply, sort, check from the best down, stop at the first that cannot win.
+- **After the first long game:** `grep "\[SLOW\]"` (every step over 25 ms logs one, both controllers).
+
 **If a feature seems to need O(n²) or O(n × m) per tick:**
 1. **Bucket grid.** Put the points in cells of the query radius, keyed by integer (`math.floor(x / R) * 65536 + math.floor(z / R)`),
    and look at the 3×3 cells around the query. Examples: `bomb_run.PointsNow`, click_army `EnemyArmyCluster` / `SteerValueNear`.
