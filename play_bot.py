@@ -1,0 +1,130 @@
+"""
+Play against a bot on ONE computer: your normal BAR client hosts the game, and a hidden spring-headless process joins it over localhost as
+the enemy player and runs the bot's widgets there (what TreeServer did, without the second PC).
+
+  python play_bot.py                                  you v CORE_v5_BANDS_VECH, Full Metal Plate, close spawns
+  python play_bot.py --bot candidates/CORE_T1G_BLITZ  another bot
+  python play_bot.py --start far                      corner spawns ("x0,z0;x1,z1" works too: yours; the bot's)
+  python play_bot.py --test 3                         no window: an idle stand-in plays your side for 3 game-minutes (checks the setup)
+
+No cheats, no godmode, no shim: the bot is an ordinary player with its own fog, and so are you.  It does not read your start position
+(METALBOT_BLIND_START).  Close BAR first: two clients cannot share its data folder.
+
+YOUR side: whatever widgets are on in your own BAR run as always.  If a bot is deployed there and enabled (F11: Macro / Lab / Unit controller), it
+plays your base with you: CORE_v5 v a bot if you want that, or switch those three off to play by hand.
+
+The bot's log (tracker rows and all) stays in the folder printed at the start.  The replay goes to BAR's demos folder as usual.
+"""
+import argparse
+import os
+import random
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+import bot_testing as bt
+import repo_layout as RL
+
+NEVER = 10 ** 9
+
+
+def script(host: bool, me: str, my_name: str, bot_name: str, port: int, args) -> str:
+    speeds = (args.test_speed, args.test_speed) if args.test else (0.3, 10)
+    s = (bt.render_host_script if host else bt.render_player_script)(
+        me, bt.get_game_type(), args.map, True, port, my_name, bot_name, speeds)
+    s = s.replace("        fullview=1;\n", "").replace("GameStartDelay=0", "GameStartDelay=5")
+    s = s.replace("HostIP=::1;", "HostIP=127.0.0.1;")
+    if host:
+        s = s.replace(f"HostPort={port};", f"HostIP=127.0.0.1;\n    HostPort={port};", 1)
+    # FixedRNGSeed: only the test harness wants every game to roll the same dice
+    return re.sub(r"\s*FixedRNGSeed=1;", "", s)
+
+
+def client_running() -> bool:
+    if sys.platform != "win32":
+        return False
+    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq spring.exe", "/NH"], capture_output=True, text=True).stdout
+    return "spring.exe" in out
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--bot", default="candidates/CORE_v5_BANDS_VECH")
+    ap.add_argument("--map", default=bt.MAP_NAME)
+    ap.add_argument("--start", default="close", help="close | far | x0,z0;x1,z1 (you; the bot)")
+    ap.add_argument("--units", type=int, default=3000, help="unit cap")
+    ap.add_argument("--name", default="Player", help="your name in the game")
+    ap.add_argument("--test", type=float, default=0, metavar="MINUTES", help="headless check with an idle stand-in for you")
+    ap.add_argument("--test-speed", type=float, default=20)
+    args = ap.parse_args()
+
+    if not args.test and client_running():
+        sys.exit("BAR is open. Close it first (this starts its own BAR window), then run this again.")
+
+    bot_dir = (Path(__file__).resolve().parent / RL.resolve_bot(args.bot)).resolve()
+    files = sorted(bot_dir.glob("*.lua"))
+    if not files:
+        sys.exit(f"no bot in {bot_dir}")
+    os.environ["METALBOT_STARTPOS"] = args.start
+    os.environ["METALBOT_MAXUNITS"] = str(args.units)
+    os.environ["METALBOT_BLIND_START"] = "1"
+
+    root = Path(os.environ.get("TEMP", "/tmp")) / f"playbot_{datetime.now():%Y%m%d_%H%M%S}"
+    bot_wd, my_wd = root / "bot", (root / "stand_in") if args.test else bt.BAR_DATA_DIR
+    data = str(bt.BAR_DATA_DIR)
+    (root / "bot").mkdir(parents=True)
+    # game_end_target / end_frame out of reach: the harness widgets must never end a person's game
+    bt.setup_player(bot_wd, files, 1, "T1", include_stats=True, game_end_target=NEVER, do_selfd=False, end_frame=NEVER, spring_data=data)
+    if args.test:
+        my_wd.mkdir()
+        bt.setup_player(my_wd, [], 0, "T0", include_stats=False, game_end_target=NEVER, do_selfd=False, end_frame=NEVER, spring_data=data)
+
+    port = random.randint(20000, 30000)
+    bot_name = bt.bot_player_name(bot_dir, 1)
+    mine, theirs = root / "you.txt", root / "bot.txt"
+    bt.write_script(mine, script(True, args.name, args.name, bot_name, port, args))
+    bt.write_script(theirs, script(False, bot_name, args.name, bot_name, port, args))
+
+    env = {**os.environ, "SPRING_DATADIR": data}
+    print(f"Bot      : {bot_dir.name} as {bot_name}\nBot's log: {bot_wd / 'infolog.txt'}")
+    headless = bt.find_engine("spring-headless.exe")
+    exe = headless if args.test else bt.find_engine("spring.exe")
+
+    def start(e, wd, scr, flags):
+        with open(root / (scr.stem + ".out"), "wb") as fh:
+            return subprocess.Popen([str(e), "--isolation", "--write-dir", str(wd), str(scr)], cwd=str(wd), stdout=fh, stderr=subprocess.STDOUT,
+                                    env=env, creationflags=flags)
+
+    me = start(exe, my_wd, mine, bt.engine_flags() if args.test else 0)
+    time.sleep(2)
+    bot = start(headless, bot_wd, theirs, bt.engine_flags())
+    print("Started. The bot leaves by itself when you close your game.")
+    want = args.test * 1800
+    t0 = time.monotonic()
+    try:
+        while me.poll() is None:
+            time.sleep(1)
+            if bot.poll() is not None:
+                print(f"The bot's process ended (code {bot.returncode}); see its log.")
+                if not args.test:
+                    me.wait()
+                break
+            if args.test:
+                log = bot_wd / "infolog.txt"
+                f = [int(x) for x in re.findall(r"\[f=(\d+)\]", log.read_text(errors="replace"))[-1:]] if log.exists() else []
+                if (f and f[0] >= want) or time.monotonic() - t0 > 600:
+                    print(f"test over at frame {f[0] if f else 'none'} after {time.monotonic() - t0:.0f} s")
+                    break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        bt.graceful_stop(bot)
+        if args.test:
+            bt.graceful_stop(me)
+
+
+if __name__ == "__main__":
+    main()
