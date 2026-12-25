@@ -3,7 +3,7 @@ Play against a bot on ONE computer: your normal BAR client hosts the game, and a
 the enemy player and runs the bot's widgets there (what TreeServer did, without the second PC).
 
   python play_bot.py                                  you v CORE_v5_BANDS_VECH, Full Metal Plate, close spawns
-  python play_bot.py --bot candidates/CORE_T1G_BLITZ  another bot
+  python play_bot.py --bot candidates/CORE_T1G_BLITZ  another bot (--bot is always the ENEMY)
   python play_bot.py --start far                      corner spawns ("x0,z0;x1,z1" works too: yours; the bot's)
   python play_bot.py --test 3                         no window: an idle stand-in plays your side for 3 game-minutes (checks the setup)
 
@@ -11,7 +11,8 @@ No cheats, no godmode, no shim: the bot is an ordinary player with its own fog, 
 (METALBOT_BLIND_START).  Close BAR first: two clients cannot share its data folder.
 
 YOUR side: whatever widgets are on in your own BAR run as always.  If a bot is deployed there and enabled (F11: Macro / Lab / Unit controller), it
-plays your base with you: CORE_v5 v a bot if you want that, or switch those three off to play by hand.
+plays your base with you: CORE_v5 v a bot if you want that, or switch those three off to play by hand.  To have your own orders recorded
+switch on "Human Control Logger" too ([HCL] rows in BAR's infolog.txt; human_control_report.py).
 
 The bot's log (tracker rows and all) stays in the folder printed at the start.  The replay goes to BAR's demos folder as usual.
 """
@@ -68,6 +69,7 @@ def main() -> None:
     files = sorted(bot_dir.glob("*.lua"))
     if not files:
         sys.exit(f"no bot in {bot_dir}")
+    bt.add_bot_tweakdefs(bot_dir)          # (CORE_T1G_BLITZ: the unit tweak that lets its labs build Blitz; it applies to both sides)
     os.environ["METALBOT_STARTPOS"] = args.start
     os.environ["METALBOT_MAXUNITS"] = str(args.units)
     os.environ["METALBOT_BLIND_START"] = "1"
