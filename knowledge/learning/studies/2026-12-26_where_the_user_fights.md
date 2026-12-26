@@ -54,3 +54,14 @@ our ground units there.  Still a guess: it says "mine" at 12:56, where the user 
 
 **Use for the user's choices:** the mirror, UPG, DEFENCE_BOT and NEEDS games, and the opening of 23-07.  The other two Blitz games are mostly the bot's.
 v Blitz 11:02: the Shurikens "were going in and dying since we did not have air superiority so I was trying to pull them back and save them".  It lost because Blitz never went to T2 or T2 air.
+
+## The Brutes in the mirror game, 12:51 (`2026-12-25_23-40-26-364`): the raid was good, its last leg a misclick
+
+User: "I just lost track of the brutes ... I queued up a path for them to go out and then come back in"; "What they did in the game is exactly what not to do"; "it is right next to the enemy labs there is static defence and
+they don't have any figs ready to cover them, and there should already have been units in that area chasing them".  On the map: "go down until enemy units stop chasing then go back in if figs are ready to cover".
+
+Checked: 20 Brutes ran along the base's lower side 12:00-12:45 without losing one.  12:44.1-12:44.6: orders down and out (8320,8597 -> 9839,9058).  **12:45.9: one order to 9506,5222, through the base.**  12:51: 3 labs and
+3 towers within 900, 12 of their tanks (19 by 12:54), none of our fighters within 1500.  12:57.7: the user pulls back with 13 left; 5 got out.
+
+**The raid's loop (user's drawing):** in at a soft edge -> out, away from their labs, until the chasers stop -> wide round -> in again at another edge, further from the labs, once the fighters are there.
+Conditions to go back in: nobody chasing, fighters ready, not by the labs, not where the last chasers still stand.
