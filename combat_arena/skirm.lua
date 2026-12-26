@@ -238,8 +238,15 @@ local function Pile(c, f, S, mine, foes)
     for _, u in ipairs(mine) do cx, cz = cx + u.x / #mine, cz + u.z / #mine end
     local T, bd
     for _, e in ipairs(foes) do local d = (e.x - cx) ^ 2 + (e.z - cz) ^ 2; if not bd or d < bd then T, bd = e, d end end
+    -- cfg.back (user 2026-12-26: "pull the low health one back a tiny step so that ... the high hp ones get shot first", all keep firing): a unit under cfg.hp of its health, and cfg.gap below the
+    -- healthiest, stands at back x its range instead of 0.85 x; cfg.rank = 1: everybody by health, the healthiest at 0.80 x, the weakest at back x
+    local B, best, worst = S.cfg.back, 0, 1
+    if B then for _, u in ipairs(mine) do local h, m = Spring.GetUnitHealth(u.uid); u.h = h / m; best, worst = max(best, u.h), min(worst, u.h) end end
     for _, u in ipairs(mine) do
-        local a, r = math.atan2(u.z - T.z, u.x - T.x), u.s.range_g * 0.85
+        local k = 0.85
+        if B and S.cfg.rank == 1 then k = best - worst > 0.1 and 0.80 + (B - 0.80) * (best - u.h) / (best - worst) or 0.85
+        elseif B and u.h < (S.cfg.hp or 0.6) and best - u.h > (S.cfg.gap or 0.2) then k = B end
+        local a, r = math.atan2(u.z - T.z, u.x - T.x), u.s.range_g * k
         Order(c, f, u.uid, CMD_MOVE, T.x + math.cos(a) * r, T.z + math.sin(a) * r)
         Target(S, u.uid, T.uid)
     end
