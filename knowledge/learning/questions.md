@@ -2141,6 +2141,7 @@ recorder. Three games, different opponents: strong hints, not proof.
 ### #293 Leave what is already covered: Shurikens over Banishers with AA are not the fighters' job; the raid on the other side is (user 2026-12-26, 11:30) -- `partly in (fighter_ball RAID)`
 
 ### #294 Raids are for constructors and new buildings, and the way there is half of it (user 2026-12-25) -- `queued`: "We found out how valuable cons are and limiting expand. Part of it is just seeing the path the units should move along" (#280: a con at 4:00 = 2,450 metal by 8:00)
+- **Studied: `studies/2026-12-25_slow_the_expansion.md`.**  To 5:00 the user killed 17 enemy buildings, v5 3, with as few units.  Scouts sit where the enemy builds next and kill mexes half-built; Gators come round to there.  **First on the list now.**
 ### #295 v5 loses to CORE_v5_BANDS_UPG (22 of 68; 2026-12-25: 398 Gators + 164 Shurikens, into the base at 10:00, 47 wind + 23 mexes in a minute) -- `queued`; the user may play it: how do they stop the flood at 9:00-11:00?
 
 **Work list before the user's next game (2026-12-25, from the walk-through of the mirror game; one at a time, in this order):**

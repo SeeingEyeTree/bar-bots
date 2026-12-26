@@ -249,6 +249,7 @@ Scope so far: Full Metal Plate, 1v1, Cortex, T1 into early T2.
 - **Fighters are for what shoots the ground** (user 2026-12-26): "if they kill the shuriken and die it does not matter".  Enemy fighters over nothing of ours are let be; ours go where our Shurikens and raiders are.
 - **Aircraft need room to shoot** (alt move, arena 2026-12-26): a group sent to one point bunches up; in rows of 8, 64 apart, 16 fighters won 75% of the even fights instead of 38% and lost half as many.  Same idea as combat width on the ground.
 - **Units that pick their own target waste shots when they stand together** (fighters, 2026-12-25): side by side they all choose the same few.  Fighters v fighters: 200 apart on FIGHT beat a box 64 apart 24 of 24, same numbers.
+- **Early raiders belong where the enemy builds next** (user's game 2026-12-25): two scouts at the edge of the expansion killed each mex half-built for 55 s; 17 buildings by 5:00, against 3 for the bot, whose scouts died inside the base.
 - **What they bought says what they cannot have** (user 2026-12-26): eight Shurikens at 5:44 is lab time and metal that did not become fighters, so ours can go in.
 - **Do not advance under an air you cannot answer** (user 2026-12-26).  If the units die anyway, let it be near our side, where the wrecks are ours.
 - **Show on one side, go in on the other** (user 2026-12-26): AA follows what it has seen, and aircraft cross the map faster than trucks.
