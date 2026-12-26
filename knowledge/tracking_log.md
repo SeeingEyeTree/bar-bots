@@ -1524,3 +1524,10 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Fix / measure:** `check_lua_unbound.py` now compiles every framework and candidate file (lupa) and reports "does not parse".
 - **Before -> after:** the broken split_off.lua: "0 unbound" -> "does not parse: 299: 'end' expected".
 - **Also new:** `[SCT]` rows for our fighters (METALBOT_LOG=SCT): which system owned a fighter when it died. 74 of 96 were Shuriken escorts, after two wrong guesses without it.
+
+
+## #144 (2026-12-25) Scouts died in their base with nothing killed (question #294)
+- **Root cause:** three. A scout squad is one unit to the fight rule, so three scouts spread over the map all drove at one Grunt; the way to the next edge went through the base; the dodge steered round weapons only, not nanos (reach 400).
+- **Fix:** `scout_post.lua` (each scout for itself, at the newest, outermost building), asked before the fight rule; round the outside; nanos in the dodge for scouts on a post.
+- **Measure:** `kills_by_minute.py` (their buildings / constructors killed to 5:00, 8:00, 11:00); `[SCT] died corfav ... killer=cornanotc`.
+- **Before -> after:** killed to 5:00 v UPG 3, 7 -> 14; v Blitz 6, 8 -> 17. Scouts reclaimed to 8:00: 3-6 a game -> 0, 1.

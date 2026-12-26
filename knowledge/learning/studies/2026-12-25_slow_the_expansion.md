@@ -26,3 +26,20 @@ One game each: the kills are facts, the income gap has other causes too.
 1. A scout's post is where the enemy builds NEXT (its last started / unfinished buildings), not its base. It shoots what is unfinished and constructors, and leaves for the next such place when armed units or a nano come in range.
 2. The first Gators go round to that place, not down the middle, and move along the edge.
 3. Measure: enemy buildings killed to 5:00 (v5 3, user 17).
+
+## What the user added, and what the recordings say
+"Part of it was just leading the enemies units around that let the bot gread harder": partly.  7:00-9:00 the user had 18-23 units on their side (v5 7) with ~70% of their army within 1,500 of them; but their army stayed by its own base
+about as much against v5, and we lost about as many buildings (11, v5 9 to 11:00).  The first cause is the early kills: the user killed nothing from 5:00 to 9:00 and the income gap still grew.  Then 3-5 places at once from 11:00.
+
+## Done: scouts (`scout_post.lua`, early_pair `TOUR.POST`, on in VECH)
+Enemy buildings / constructors killed (`data_2026-12-25_expand/kills_by_minute.py`, from the game log, no playback), 12-minute games, one each:
+
+| | v UPG to 5:00 | to 8:00 | v Blitz to 5:00 | to 8:00 | scouts reclaimed to 8:00 (UPG, Blitz) |
+|---|---|---|---|---|---|
+| Before (2 games each) | 3/0, 7/1 | 5/0, 7/1 | 6/2, 8/1 | 15/2, 8/1 | - |
+| Posts, squad still chased | 0/0 | 0/0 | 13/1 | 39/7 | - |
+| Posts before the squad's fight | 8/1 | 9/1 | 15/5 | 25/6 | 3, 4 |
+| + round the outside to the next edge | 5/1 | 6/1 | 18/5 | 18/5 | 6, 3 |
+| + nanos in the dodge | 14/1 | 14/1 | 17/3 | 30/4 | 0, 1 |
+
+Not solved: against UPG nothing is killed from 5:00 to 8:00 in any version.  Part of the kills to 5:00 are the Gators', who lean to where the scouts are at work.

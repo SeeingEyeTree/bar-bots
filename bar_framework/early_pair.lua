@@ -524,6 +524,7 @@ end
 function M.Forget(uid) goalOf[uid], dodged[uid], wayOf[uid] = nil, nil, nil end
 local function DodgeStep(frame)
     local D = C.DODGE
+    local foesN                                                              -- (with their nanos: scouts on a post)
     DG = DG or VFS.Include("LuaUI/Widgets/bar_framework/dodge.lua")
     local foes
     for _, sq in ipairs(squads) do
@@ -551,7 +552,21 @@ local function DodgeStep(frame)
                         end
                     end
                     local hx, _, hz = Spring.GetUnitDirection(uid)
-                    local sx, sz, way = DG.Steer({ prev = wayOf[uid], x = x, z = z, hx = hx or 1, hz = hz or 0, v = d.speed }, g.x, g.z, foes, D)
+                    local list = foes
+                    if sq.mode == "post" then                            -- (pb1, pc1, pc2: 13 of the scouts that died before 9:00 were reclaimed, 50-330 inside the reach of nanos that had stood a minute)
+                        if not foesN then
+                            foesN = {}
+                            for i, e in ipairs(foes) do foesN[i] = e end
+                            for _, rec in ipairs(EI.EcoRecords()) do
+                                local c = rec.c
+                                if c.builder and not c.mobile and not c.factory then
+                                    foesN[#foesN + 1] = { x = rec.x, z = rec.z, vx = 0, vz = 0, r = (UnitDefs[rec.defID] or {}).buildDistance or 400, v = 0 }
+                                end
+                            end
+                        end
+                        list = foesN
+                    end
+                    local sx, sz, way = DG.Steer({ prev = wayOf[uid], x = x, z = z, hx = hx or 1, hz = hz or 0, v = d.speed }, g.x, g.z, list, D)
                     wayOf[uid] = way
                     if sx then
                         dodged[uid] = frame

@@ -5,10 +5,11 @@
 --   Each scout of a tour group decides for itself, while the tour's own rules (danger zones, dodge) keep it out of ranges:
 --   shoot   what is nearest and worth it within REACH: constructors on the ground, buildings not finished (little health, the con has paid the walk), then what was built lately; PER scouts on one at most
 --   post    nothing to shoot: a safe spot by the building that is newest and furthest out (that is where the next one goes), another scout's post APART from it; it stays until something newer is seen
+--   way     to a post on another side: round the outside (ROUND sectors apart or more, within ROUND_R of the middle)
 --   leave   no safe firing spot any more (an armed unit, a nano in range): the next best place
 -- Until UNTIL_S of the game, then the tour as before.  O(scouts x enemy buildings) at 2 Hz.  [EP] rows "post".
 local M = {}
-M.DEFAULTS = { UNTIL_S = 600, REACH = 900, YOUNG_S = 90, PER = 2, APART = 900, STAND = 330, CON_W = 6, NEW_W = 5, YOUNG_W = 1.2, OLD_W = 0.5, STICKY = 1.5, GIVE_UP_S = 15, AGAIN_S = 45, OUT_K = 1, FAR_K = 0.4, SAY_S = 60 }
+M.DEFAULTS = { UNTIL_S = 600, REACH = 900, YOUNG_S = 90, PER = 2, APART = 900, STAND = 330, CON_W = 6, NEW_W = 5, YOUNG_W = 1.2, OLD_W = 0.5, STICKY = 1.5, GIVE_UP_S = 15, AGAIN_S = 45, OUT_K = 1, FAR_K = 0.4, SAY_S = 60, ROUND = 3, ROUND_R = 3000 }
 
 function M.New(X, cfg)
     local P = {}
@@ -46,6 +47,20 @@ function M.New(X, cfg)
         return n
     end
 
+    -- to a post on another side of their base: along the outside (the tour's ring), not through it (pb1 4:22, 4:27: both scouts of the first edge cut through to the next one and were reclaimed by nanos)
+    local function Round(u, x, z, rg)
+        local n = X.C.TOUR.SECT
+        local a, b = math.atan2(u.z - rg.z, u.x - rg.x), math.atan2(z - rg.z, x - rg.x)
+        local da = (b - a + math.pi) % (2 * math.pi) - math.pi
+        local step = 2 * math.pi / n
+        if math.abs(da) < P.ROUND * step or Dist(u.x, u.z, rg.x, rg.z) > P.ROUND_R then return x, z end
+        local dir = da > 0 and 1 or -1
+        for k = 2, math.floor(math.abs(da) / step) do
+            local q = rg[math.floor(((a + dir * step * k) % (2 * math.pi)) / (2 * math.pi) * n) % n]
+            if q then return q.x, q.z end
+        end
+        return x, z
+    end
     -- true: it drove this group
     function P.Step(frame, units, zones, blasts, rg)
         if frame > P.UNTIL_S * 30 then return false end
@@ -113,7 +128,8 @@ function M.New(X, cfg)
                 if not best then return false end                               -- (nowhere safe: the tour's ring)
                 if not s.post or s.post.uid ~= best.uid then X.Log(frame, "post: scout %d by the newest at %.0f,%.0f", u.uid, best.x, best.z) end
                 s.post = best
-                X.Move(frame, u.uid, best.sx, best.sz)
+                local gx, gz = Round(u, best.sx, best.sz, rg)
+                X.Move(frame, u.uid, gx, gz)
                 X.SetTarget(u.uid, nil)
             end
         end
