@@ -28,7 +28,7 @@ One game each: the kills are facts, the income gap has other causes too.
 3. Measure: enemy buildings killed to 5:00 (v5 3, user 17).
 
 ## What the user added, and what the recordings say
-"Part of it was just leading the enemies units around that let the bot gread harder": partly.  7:00-9:00 the user had 18-23 units on their side (v5 7) with ~70% of their army within 1,500 of them; but their army stayed by its own base
+"Part of it was just leading the enemies units around that let the bot gread harder": partly.  (**Wrong reading, corrected below: most of those units held the middle.**)  7:00-9:00 the user had 18-23 units on their side (v5 7) with ~70% of their army within 1,500 of them; but their army stayed by its own base
 about as much against v5, and we lost about as many buildings (11, v5 9 to 11:00).  The first cause is the early kills: the user killed nothing from 5:00 to 9:00 and the income gap still grew.  Then 3-5 places at once from 11:00.
 
 ## Done: scouts (`scout_post.lua`, early_pair `TOUR.POST`, on in VECH)
@@ -43,3 +43,16 @@ Enemy buildings / constructors killed (`data_2026-12-25_expand/kills_by_minute.p
 | + nanos in the dodge | 14/1 | 14/1 | 17/3 | 30/4 | 0, 1 |
 
 Not solved: against UPG nothing is killed from 5:00 to 8:00 in any version.  Part of the kills to 5:00 are the Gators', who lean to where the scouts are at work.
+
+## Correction: 7:00-9:00 was the middle, not raids (user 2026-12-25)
+"I was trying to get control of the reclaim and establish the position. If you can control the center you can attack the sides easier." / the raids: "I just lost track of them and did not keep them moving and they died."
+"On their side" above means only: nearer to their base than to ours, so a unit just past the middle counted as a raider.  Split by place (`data_2026-12-25_expand/where.py`, average fighting ground units, ours / theirs in the middle third of the way):
+
+| | User, middle | User, within 2,500 of their base | v5 (ba1), middle | v5, near their base |
+|---|---|---|---|---|
+| 7:00-8:00 | 11 / 4 | 5 | 14 / 12 | 5 |
+| 8:00-9:00 | 26 / 6 | 8 | 25 / 31 | 2 |
+| 9:00-10:00 | 33 / 11 | 6 | 50 / 13 | 6 |
+
+As many of ours in the middle in both games; the user had it nearly to themself at 8:00-9:00, v5 shared it with 31 of theirs.  One game each.  So the next point is holding the middle and its wrecks, with raids down the sides from there, not "15-20 raiders".
+User, same day, after DEFENCE_BOT: air constructors are needed to expand at the exponential rate, but very risky when behind on air.
