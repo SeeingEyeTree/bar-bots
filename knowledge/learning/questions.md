@@ -2135,3 +2135,10 @@ recorder. Three games, different opponents: strong hints, not proof.
 ### #287 Fight for the early reclaim: 1k metal at 7:10 is a quarter of an army (user 2026-12-26) -- `queued`
 ### #288 Shurikens do not stun what nobody comes to kill; scouts least of all (user 2026-12-26, 8:19) -- `queued` (FOLLOW_UP covers strikes; the raid answers?)
 ### #289 Wasps trim the back of the base where the AA is weak, never known flak or the labs that print AA (user 2026-12-26, 13:20 / 14:30) -- `queued`; more air scouts with the fighters
+### #291 Split the army round an enemy that comes down the middle (user 2026-12-26, 6:30) -- `queued`: "I can either attack both sides of the enemy or colapse on the center army"
+### #292 After losing the air: one tempo slower, fighters in the middle by the Banishers; their fighters over nothing get a flak truck, not our fighters (user 2026-12-26, 10:05) -- `queued`
+### #293 Leave what is already covered: Shurikens over Banishers with AA are not the fighters' job; the raid on the other side is (user 2026-12-26, 11:30) -- `partly in (fighter_ball RAID)`
+
+**Work list before the user's next game (2026-12-25, from the walk-through of the mirror game; one at a time, in this order):**
+1. #290 ball flies loose, FIGHT against fighters.  2. #284 Gators back when Shurikens are there and we have no answer.  3. #288 stunned scouts get killed, no Shurikens or fighters parked on them.
+4. #285 + #281 raid steps back for seconds when Shurikens come, the fighters go in.  5. #287 early reclaim.  6. #291 split round the middle.  7. #286 + #283 other side, round the AA.  8. #292 after losing the air.  9. #289 Wasps trim the back.
