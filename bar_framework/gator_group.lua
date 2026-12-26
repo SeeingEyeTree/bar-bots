@@ -40,9 +40,13 @@
 --   TRAIL        { K, MIN_S, OUT, SAME } (nil = off; 2026-12-24, #266, user: "it was over chaseing it had like 8 gators following 2 that were at half hp"; 5:36-6:36 of that game: eight Gators 350-470
 --                behind two hurt ones for a minute, same speed, range 230).  An enemy driving away from a group at SAME x its speed or more, out of range by OUT, for MIN_S seconds is not caught from
 --                behind: the nearest units worth K x the runaways stay on them (together, whatever group they are in), the others go on with what they were doing.  One that stops is a fight again.
+--   AIR { ACT, R, N, FIG_R, GO, MAX_S, REST_S }  (nil = off; user 2026-12-26, #284: "you can't go forward when you know there is enemy air and you have no respons to it" / "pull them back so even
+--                if they do die the recalim is closer to yout side"): N or more air-to-ground of theirs within R of the body, more than its own AA deals with (air_cover.lua) and fewer than GO x half of
+--                all their aircraft there in fighters of ours within FIG_R: "bare".  ACT: the body steps back toward home while it is, MAX_S seconds at most, then not again for REST_S; past MID of
+--                the way home it stays.  Without ACT only the "bare" rows (seconds bare, units it had and has)
 -- [EP] "body" rows.
 local M = {}
-M.DEFAULTS = { LINK = 450, COM_R = 750, EDGE_IN = 450, SCOUT_K = 3, START = 1.2, KEEP = 0.85, GO = 1.5, FOE_R = 1500, FOE_S = 20, BACK = 900, MID = 0.55, LEND_R = 900,
+M.DEFAULTS = { AIR = false, LINK = 450, COM_R = 750, EDGE_IN = 450, SCOUT_K = 3, START = 1.2, KEEP = 0.85, GO = 1.5, FOE_R = 1500, FOE_S = 20, BACK = 900, MID = 0.55, LEND_R = 900,
                FORM = 4, FORM_R = 2500, DEF_R = 1100, DEF_K = 3, OUT_K = 1, SOLO = 6, SPOT = 2, SPOT_AHEAD = 420, SPOT_SIDE = 260, STICKY = 1.5, PAST = 500, SAY_S = 15, ELSE_S = 6, ELSE_R = 900, ELSE_FOR = 40, ELSE_K = 0.1,
                GROUP_FIGHT = false, SLOW_R = false, KEEP_CLEAR = false, SPOT_ONE = false, TRACE = false, ROW_N = 14, PER = 8, PER_R = 900, DEEP = false, DEEP_K = 2, WAY = false, OPEN = 4, WHOLE_R = false, TRAIL = false, CHASE = false, DIVE = false, FREE = false, SPLIT = false }
 --   WHOLE_R (nil = off; 2026-12-24, #248): where to go is judged with every unit of the body within this of its middle.  Weigh counts those within SIGHT_R (800), right for a fight in sight; a body of 60-90 is a
@@ -102,6 +106,8 @@ function M.New(X, cfg)
         local _, p = W.Allies(frame, { key = "gators", x = x, z = z, mine = function(uid) return mine[uid] end })
         return (p.near + p.static) / NV
     end
+    local AC = G.AIR and VFS.Include("LuaUI/Widgets/bar_framework/air_cover.lua")
+    local bare = { s = 0, n = 0, lost = 0 }
     local PHASE = { fight = "fight", strike = "fight", raid = "fight", dive = "go", to = "go", go = "go", ["hold off"] = "hold", regroup = "form", back = "back", join = "form" }
     local function Tell(frame, c, isBody, i)
         local W = WST.Get(WG)
@@ -750,7 +756,28 @@ function M.New(X, cfg)
             end
             local was = P.was and c.list[1] and P.was[c.list[1].uid]
             local mode
-            if #c.list == 0 then mode = "dive"                              -- (HUNT: all of them are on their commander)
+            if AC and isBody and #c.list > 0 then
+                local A = G.AIR
+                local ag, fig, ax, az = AC.Theirs(EI, frame, c.x, c.z, A.R or 1500, 90)
+                local isBare = ag >= (A.N or 3) and ag > AC.KILL * AC.GroupAA(c.x, c.z, 900, Spring.GetMyTeamID())
+                    and AC.Figs(c.x, c.z, A.FIG_R or 2500, Spring.GetMyTeamID()) < (A.GO or 1) * (ag + fig) / 2
+                if isBare then
+                    if not bare.f then bare.f, bare.n0 = frame, #c.list; X.Log(frame, "body BARE: %d Shurikens and %d fighters of theirs over %d units at %.0f,%.0f", ag, fig, #c.list, c.x, c.z) end
+                    bare.last = frame
+                    bare.s = bare.s + C.EVERY / 30
+                elseif bare.f and frame - bare.last > 150 then
+                    X.Log(frame, "body bare no more after %.0f s: %d units then, %d now, %.0f s in all", (bare.last - bare.f) / 30, bare.n0, #c.list, bare.s)
+                    bare.f = nil
+                end
+                if A.ACT and isBare and not struck and frame >= (bare.rest or 0) and dc > 0.3 * L then
+                    if not bare.act or frame - bare.actL > 150 then bare.act = frame end
+                    bare.actL = frame
+                    if frame - bare.act > (A.MAX_S or 20) * 30 then bare.rest, bare.act = frame + (A.REST_S or 30) * 30, nil
+                    else mode = "back"; FallBack(frame, c, all, ax, az, hx, hz) end
+                end
+            end
+            if mode then                                                    -- (AIR)
+            elseif #c.list == 0 then mode = "dive"                              -- (HUNT: all of them are on their commander)
             elseif struck then mode = "strike"
             elseif isBody and P.dive and need * G.DIVE.PASS <= ours then
                 local at = P.dive

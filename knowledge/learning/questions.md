@@ -2124,6 +2124,7 @@ recorder. Three games, different opponents: strong hints, not proof.
   So `fighter_ball` FACE (turn on fighters within 1300, no deeper than 0.4) worked on the wrong fighters; kills per loss 1.2 before, 0.74 with it, 0.95 with the depth limit: not shown to help.  Next: the escort, after the user has explained their own moves.
 - **RAID rule tried (2026-12-25), to 11:48 a game, figs lost / their figs / our Shurikens / theirs:** before 23/31/16/30 (5 games); RAID + ESC_TAKE 0.2 36/44/33/38 (4); RAID alone 25/32/18/34 (4).  Fewer escorts hurt (ESC_TAKE off); the rest shows no difference.
 ### #290 Same fighters, one side wins (user 2026-12-25) -- `answered`: `studies/2026-12-25_fighters_v_fighters.md`.  Tight box = everybody shoots the same few; 200 apart on FIGHT wins 24 of 24 against it.  To do: the bot's ball flies loose against fighters.
+- **In VECH (2026-12-25), ball 200 apart, FIGHT within 1500 (4 games to 11:48):** figs lost 39, theirs 55 (1.4 a loss; 1.3 before), our Shurikens 17, theirs 30, their air cons 4.5 (2.2).  Small gain at most.  112 of 155 lost fighters are still the Shurikens' escorts, which fly one by one: next.
 ### #282 Fighters hunt air constructors to slow the expansion (user 2026-12-25) -- `queued`
 - **User:** "I also used the figs to try and kill air cons to slow down the expansion as well."
 
@@ -2138,6 +2139,9 @@ recorder. Three games, different opponents: strong hints, not proof.
 ### #291 Split the army round an enemy that comes down the middle (user 2026-12-26, 6:30) -- `queued`: "I can either attack both sides of the enemy or colapse on the center army"
 ### #292 After losing the air: one tempo slower, fighters in the middle by the Banishers; their fighters over nothing get a flak truck, not our fighters (user 2026-12-26, 10:05) -- `queued`
 ### #293 Leave what is already covered: Shurikens over Banishers with AA are not the fighters' job; the raid on the other side is (user 2026-12-26, 11:30) -- `partly in (fighter_ball RAID)`
+
+### #294 Raids are for constructors and new buildings, and the way there is half of it (user 2026-12-25) -- `queued`: "We found out how valuable cons are and limiting expand. Part of it is just seeing the path the units should move along" (#280: a con at 4:00 = 2,450 metal by 8:00)
+### #295 v5 loses to CORE_v5_BANDS_UPG (22 of 68; 2026-12-25: 398 Gators + 164 Shurikens, into the base at 10:00, 47 wind + 23 mexes in a minute) -- `queued`; the user may play it: how do they stop the flood at 9:00-11:00?
 
 **Work list before the user's next game (2026-12-25, from the walk-through of the mirror game; one at a time, in this order):**
 1. #290 ball flies loose, FIGHT against fighters.  2. #284 Gators back when Shurikens are there and we have no answer.  3. #288 stunned scouts get killed, no Shurikens or fighters parked on them.

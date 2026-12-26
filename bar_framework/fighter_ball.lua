@@ -38,7 +38,9 @@ M.CFG = {
     --   BALL   the ball stays the group it was (KEEP_BALL) while new ones pile up at home: the densest place was often the lab, so the front was called home and flew back and forth in
     --          ones (2026-12-26 sy1 9:38-9:49: seven shot down 3,000-4,400 from "the ball").  New ones leave the base JOIN_N at a time
     --   EVEN   it stands beside the raid only with EVEN x the most fighters of theirs seen at once in SEEN_S seconds, else at SMALL.STAND ("just use how many we have seen on the map at once")
-    RAID = false,                      -- {} = { NEAR = 1200, GO = 1, AA_KILL = 1.8, AA_R = 900, AIM_R = 900, KEEP_BALL = 2, EVEN = 0.8, SEEN_S = 60 }
+    RAID = false,                      -- {} = { NEAR = 1200, GO = 1, AA_KILL = 1.8, AA_R = 900, AIM_R = 900, KEEP_BALL = 2, EVEN = 0.8, SEEN_S = 60, LOOSE = 200, WIDE = 6, FIGHT_R = 1500 }
+    --   LOOSE  against fighters (#290, 2026-12-25, 672 arena duels): rows of WIDE, LOOSE apart, and FIGHT once theirs are within FIGHT_R of the ball.  In a box 64 apart they all shoot the same few
+    --          (0 of 24 won on MOVE, 8 on FIGHT), 200 apart on FIGHT 20-24 of 24.  LOOSE = 64 and FIGHT_R = 0: the alt box as before
     -- user 2026-12-25 (#281): "you can't run away with figs ... Figs can only shoot forward and have the same move speed so if you run away they just get shot for free."
     FACE = 1300,                       -- a fighter of theirs this near the ball, or a joiner: at it and through it, whatever the odds; false = off
     FACE_DEEP = 0.4,                   -- ... as far as this share of the way to the enemy base (the Wasps' escort: anywhere).  Kills per loss 1.2 before FACE (6 games), 0.74 with it (9), 0.95 with
@@ -47,31 +49,13 @@ M.CFG = {
     CONS = 6, CONS_DEEP = 0.6, CONS_AA = 0.1,      -- as far as CONS_DEEP of the way, under CONS_AA x the ball in ground AA; CONS = false: off
 }
 local C = M.CFG
+local AC = VFS.Include("LuaUI/Widgets/bar_framework/air_cover.lua")
 local floor, sqrt, max, min = math.floor, math.sqrt, math.max, math.min
 local S = { goal = {}, logF = -1e9 }
 
 local function Worth(uid)
     local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
     return d and ((d.metalCost or 0) + (d.energyCost or 0) / 70) or 0
-end
-
--- what a unit of ours counts as ground AA, in T1 AA units (arena: one kills ~1.8 Shurikens on their way in): flak 5, a Banisher 1
-local aaOf = {}
-local function AAUnits(defID)
-    local v = defID and aaOf[defID]
-    if defID and not v then
-        v = 0
-        local d = UnitDefs[defID]
-        if d and not d.canFly then
-            for _, w in ipairs(d.weapons or {}) do
-                local n = w.onlyTargets
-                if n and n.vtol then v = tonumber((d.customParams or {}).techlevel or 1) >= 2 and 5 or 1 end
-            end
-            if v == 0 and d.name == "corban" then v = 1 end
-        end
-        aaOf[defID] = v
-    end
-    return v or 0
 end
 
 -- the densest place: { x, z, n }
@@ -164,10 +148,10 @@ function M.Step(frame, o, on)
 
     local small = nb < C.SMALL.N
     -- RAID: who needs the ball
-    local R = C.RAID and { NEAR = C.RAID.NEAR or 1200, GO = C.RAID.GO or 1, AA_KILL = C.RAID.AA_KILL or 1.8, AA_R = C.RAID.AA_R or 900, AIM_R = C.RAID.AIM_R or 900, EVEN = C.RAID.EVEN or 0.8, SEEN_S = C.RAID.SEEN_S or 60 } or nil
+    local R = C.RAID and { NEAR = C.RAID.NEAR or 1200, GO = C.RAID.GO or 1, AA_KILL = C.RAID.AA_KILL or 1.8, AA_R = C.RAID.AA_R or 900, AIM_R = C.RAID.AIM_R or 900, EVEN = C.RAID.EVEN or 0.8, SEEN_S = C.RAID.SEEN_S or 60, LOOSE = C.RAID.LOOSE or 200, WIDE = C.RAID.WIDE or 6, FIGHT_R = C.RAID.FIGHT_R or 1500 } or nil
     local groupAA = 0
     if R and bx then
-        for _, uid in ipairs(Spring.GetUnitsInCylinder(bx, bz, R.AA_R, Spring.GetMyTeamID()) or {}) do groupAA = groupAA + AAUnits(Spring.GetUnitDefID(uid)) end
+        groupAA = AC.GroupAA(bx, bz, R.AA_R, Spring.GetMyTeamID())
     end
     local function Needed(t)                                    -- true: there is something of ours under it that cannot deal with it; also how many aircraft are there
         local n, all = 0, 0
@@ -252,6 +236,16 @@ function M.Step(frame, o, on)
     local face = C.FACE and Near(ball.x, ball.z)
     if face and (what ~= "kill" or best ~= face) then what, gx, gz = "face", Through(ball.x, ball.z, face) end
 
+    -- LOOSE: their nearest fighters, if within FIGHT_R: at them on FIGHT (each turns after its own)
+    local duel, dd
+    if R then
+        for _, t in ipairs(air) do
+            local d = sqrt((t.x - ball.x) ^ 2 + (t.z - ball.z) ^ 2)
+            if t.f > 0 and d <= R.FIGHT_R and (not dd or d < dd) then duel, dd = t, d end
+        end
+        if duel then gx, gz = duel.x, duel.z; if what ~= "kill" then what = "duel" end end
+    end
+
     -- joiners: the ones out of the ball; far from it they collect at the station first
     local atS = 0
     for _, u in ipairs(list) do if u.d > C.JOIN_R and (u.x - sx) ^ 2 + (u.z - sz) ^ 2 <= C.JOIN_R ^ 2 then atS = atS + 1 end end
@@ -266,8 +260,8 @@ function M.Step(frame, o, on)
     for _, u in ipairs(list) do
         local x, z = gx, gz
         if R and u.d <= C.JOIN_R then
-            local i, r = slot % 8, floor(slot / 8); slot = slot + 1
-            local across, back = (i - 3.5) * 64, r * 64
+            local i, r = slot % R.WIDE, floor(slot / R.WIDE); slot = slot + 1
+            local across, back = (i - (R.WIDE - 1) / 2) * R.LOOSE, r * R.LOOSE
             x, z = gx - uz * across - ux * back, gz + ux * across - uz * back
         end
         if u.d > C.JOIN_R then
@@ -296,15 +290,16 @@ function M.Step(frame, o, on)
             on[u.uid] = S.goal[u.uid]
         else
         if g and g.t then g = nil end
-        if not g or o.ARMY.RoleOf(u.uid) ~= "AIR_SCREEN" or (g.x - x) ^ 2 + (g.z - z) ^ 2 > C.STEP ^ 2 or frame - g.f > 150 then
-            o.ARMY.Claim(o.ARMY.PRIO.HOME_GUARD, u.uid, { role = "AIR_SCREEN", cmd = CMD.MOVE, x = x, z = z }, frame)
-            S.goal[u.uid] = { x = x, z = z, f = frame }
+        local cmd = duel and u.d <= C.JOIN_R and CMD.FIGHT or CMD.MOVE
+        if not g or g.cmd ~= cmd or o.ARMY.RoleOf(u.uid) ~= "AIR_SCREEN" or (g.x - x) ^ 2 + (g.z - z) ^ 2 > C.STEP ^ 2 or frame - g.f > 150 then
+            o.ARMY.Claim(o.ARMY.PRIO.HOME_GUARD, u.uid, { role = "AIR_SCREEN", cmd = cmd, x = x, z = z }, frame)
+            S.goal[u.uid] = { x = x, z = z, f = frame, cmd = cmd }
         end
         on[u.uid] = S.goal[u.uid]
         end
     end
     for uid in pairs(S.goal) do if not set[uid] then S.goal[uid] = nil end end
-    W.Post("fighterball", { owner = "fighter_ball", domain = "air", phase = (best or face) and "fight" or wing and "go" or "hold", x = ball.x, z = ball.z, tx = gx, tz = gz, value = val, units = set }, frame)
+    W.Post("fighterball", { owner = "fighter_ball", domain = "air", phase = (best or face or duel) and "fight" or wing and "go" or "hold", x = ball.x, z = ball.z, tx = gx, tz = gz, value = val, units = set }, frame)
     if frame - S.logF >= C.LOG_EVERY or what ~= S.what and frame - S.logF >= 150 then
         S.logF, S.what = frame, what
         Spring.Echo(string.format("[FB] %d:%02d %s: %d of %d fighters together at (%d, %d), %d joining, going to (%d, %d)%s; %d enemy air group(s) seen, %d fighters at once", floor(frame / 1800), floor(frame / 30) % 60,

@@ -24,6 +24,7 @@ M.TABLE = {
         scout_veh    = "corfav",       -- T1 vehicle scout (Rascal): the scout wing's ground posts
         fighter_t1   = "corveng",   fighter_t2 = "corvamp",
         bomber_t1    = "corshad",   bomber_t2  = "corhurc",
+        rocket_tank  = "corban",       -- Banisher: its missiles hit aircraft too (air_cover.lua)
         stunner      = "corbw",        -- cheap air raider that stuns (Shuriken)
         raider       = "corape",       -- main air raider (Wasp)
         savior       = "cormabm",      -- mobile anti-nuke
