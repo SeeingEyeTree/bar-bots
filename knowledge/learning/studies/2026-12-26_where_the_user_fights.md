@@ -35,3 +35,22 @@ Rounds after the enemy's ground army first falls under a third of ours (from 5:0
 
 **What the prediction lacked:** what there is to win (the wrecks), what we fall back on, and whether the enemy answers at all.  A fight that is bad on paper can be right while the enemy does not punish it.
 **How a raid's place is picked:** open (seen, no units, no static) + near units we have there + far from their labs and main army.  How it leaves: away from the answer, further along the edge.
+
+## Whose fight was it?  (correction, from the user on v Blitz `2026-12-25_22-26-37`)
+
+"It looks like I was not doing anything"; "it looks like the bot was controlling the units you were talking about"; "not sure how much there is to learn from that blitz game".
+The flag `ordered` in `fights.py` counted any order that ended near a place: at 9:54 the user had ordered 0 of the 6 ground units there.  `whose.py` asks instead whether one order went to half or more of
+our ground units there.  Still a guess: it says "mine" at 12:56, where the user says it was the bot.  The AUC table above does not use the flag; the "you / bot" rows of `look.py` and `predict.py` do: ignore them.
+
+| Game | user's orders to ground units | rounds that were the user's |
+|---|---|---|
+| Blitz 12-25_21-53 | 19 | 2 of 23 |
+| Blitz 12-25_22-26 | 107 | 21 of 94 |
+| Blitz 12-25_23-07 | 233, mostly 2:00-6:00 | 13 of 50 |
+| v5 mirror 12-25_23-40 | 535 | 42 of 89 |
+| UPG 12-26_04-12 | 383 | 26 of 52 |
+| DEFENCE_BOT 12-26_04-57 | 585 | 2 of 5 (the "game is won" cut comes too early here) |
+| CORE_T1G_NEEDS 12-26_05-51 | 455 | 10 of 17 (same) |
+
+**Use for the user's choices:** the mirror, UPG, DEFENCE_BOT and NEEDS games, and the opening of 23-07.  The other two Blitz games are mostly the bot's.
+v Blitz 11:02: the Shurikens "were going in and dying since we did not have air superiority so I was trying to pull them back and save them".  It lost because Blitz never went to T2 or T2 air.
