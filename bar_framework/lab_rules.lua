@@ -1677,7 +1677,7 @@ RegisterWants = function()
             local pick0 = spec.pick
             spec.pick = function(lab, frame, slot)
                 local defID, why = pick0(lab, frame, slot)
-                if defID and gatedDef[defID] and AirGated(frame) then return nil end
+                if defID and gatedDef[defID] and AirGated(frame) and not (GATE.AIR2_FREE and C.mb and C.mb.air2On and (UnitDefs[defID] or {}).name == "corape") then return nil end
                 return defID, why
             end
         end

@@ -911,7 +911,7 @@ function M.Air2(frame, A, mb)
         a.on = true
         Spring.Echo(string.format("[AIR2] %s mass T2 air from now on: %d Banishers, %d T2 air lab(s)", Clock(frame), nb, stand))
     end
-    mb.waspHold = not a.on
+    mb.waspHold, mb.air2On = not a.on, a.on
     -- (SPINE.LEAD_N Banishers: the first spine lab goes up already, its nanos and the spot take 1-2 min)
     if A.SPINE and not a.on and nb >= (A.SPINE.LEAD_N or 5) then mb.airLabsSpine = math.max(1, mb.airLabsSpine or 0) end
     if not a.on then return end
