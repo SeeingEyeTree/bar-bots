@@ -63,6 +63,8 @@ M.CFG = {
     ESC_PER   = 0.25,    -- fighters per Shuriken at least ...
     ESC_VS    = 1.25,    -- ... and this many per enemy fighter seen in the last ESC_SEEN_S (at most one per Shuriken)
     ESC_SEEN_S = 90,
+    ESC_TAKE  = false,   -- n (#281, 2026-12-26): the packs' own escort is n x the Shurikens and no more, the rest fly in the one ball (fighter_ball.lua).  Without it nearly every
+                         -- fighter was an escort (ESC_VS x those of theirs known): 74 of 96 lost ones.  How many to BUILD stays ESC_PER / ESC_VS
     ESC_R     = 2200,    -- the escort goes at an enemy fighter this close to its Shurikens
     ESC_R_OUT = 900,     -- ... but only this close (over our AA) while the enemy fighters there outnumber the escort (48-62 of them lost a game going out)
     FIG_FIRST = 24,      -- with this many Shurikens (arena: enough for a raid of 3.5k) and too few fighters, only fighters are asked for
@@ -279,7 +281,8 @@ function M.New(o)
         if not C.ESC_STAND then return false end
         local _, n = Danger(x, z, r, true)
         local have = 0
-        if all then
+        if all and C.ESC_TAKE then have = SW.Figs()                    -- (the ball too)
+        elseif all then
             for uid, at in pairs(esc) do if uid ~= scout and not at then have = have + 1 end end
         else                                 -- any fighter of ours, not only the pack's (fu2: 68 of 73 runs had 1.5 x theirs within 2200, few of them within 1200)
             for defID, uids in pairs(OwnByDef()) do
@@ -543,6 +546,7 @@ function M.New(o)
         table.sort(ourAA, function(a, b) return a.uid < b.uid end)
         table.sort(pool)
         local want = SW.FigWant(nS)
+        if C.ESC_TAKE then want = min(want, ceil(C.ESC_TAKE * nS)) end
         for i = 1, min(#pool, want - have) do esc[pool[i]] = false; have = have + 1 end
         if have > want + 2 then                                        -- (spare ones go back to the screen)
             local l = {}

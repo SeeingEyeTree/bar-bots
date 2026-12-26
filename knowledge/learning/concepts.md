@@ -220,3 +220,13 @@ The user reviews new concepts: "Sometimes a bad abstraction might be created but
 - **Where it might break.**  Arena only; a target that spreads or retreats changes the need.  AA takes a near fixed toll whatever the number.
 - **Status.**  `candidate`.
 - **Sources.**  `studies/2026-12-22_shuriken_stun.md`.
+
+## Mobility is the choice of the fight
+
+- **Definition.**  A force much faster than what can answer it does not have to win where it is: it can leave, and fight where the answer is weak.  Its strength is its value times the number of places it can reach before the defence does.
+- **Why it matters.**  The slow side must be strong everywhere, the fast side in one place.  Showing the force in one place moves the defence there, which opens another.
+- **How it shows.**  User's mirror game: fighters shown at the top until the AA was there, then in at the bottom; "you can bring 11k metal to a fight if you don't like it you can just leave and attack a softer target."
+- **How to measure.**  Defence (AA) value near the target when the fast force arrives, against the enemy's average and against the place it was last shown.
+- **Where it might break.**  Against a force as fast (fighters v fighters: leaving means showing the back); when the thing to protect cannot move.
+- **Status.**  `candidate`.
+- **Sources.**  `studies/2026-12-26_user_explains_fighters.md`.

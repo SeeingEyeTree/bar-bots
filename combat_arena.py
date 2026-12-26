@@ -264,7 +264,7 @@ def scenarios(kind, budgets, levels, seed=1, sample=None, units=None):
         # in stun.lua's place: --budgets = Wasp counts, --vs = AA groups, --ctl-a = 'fight;focus;focus:shots=3', --mix = Shurikens with them, 'corbw:10' (a count)
         for foe, (name, cfg), n, mix, rep in itertools.product(CTL_VS, CTL_VARIANTS, budgets, CTL_MIX, range(CTL_REPEAT)):
             comp = {u: int(k) for u, k in (p.split(":") for p in foe.split("+"))}
-            us = {"corape": int(n)} if n else {}
+            us = {("corvamp" if (cfg or {}).get("t2") else "corveng") if name == "figs" else "corape": int(n)} if n else {}      # (figs: fighters against Shurikens over a raid, #281)
             if mix:
                 us[mix[0]] = int(mix[1])
             out.append({"kind": "stun", "level": 1, "west": rep % 2 == 0, "a": {"units": us}, "b": {"units": comp}, "foe": foe, "fight_s": 60,

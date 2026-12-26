@@ -2118,10 +2118,20 @@ recorder. Three games, different opponents: strong hints, not proof.
 - **The user's own game (mirror, 23:40):** mex at 4:00 26 v 18, at 6:00 76 v 48; army made by 6:00 about equal (5,637 v 5,797), eco made 15,960 v 11,885. The first bot con died only at 7:16, so its early gap was NOT cons killed:
   it was the bot putting 33% of its metal into army against 26%, after the lost early trades. The threat of the raid slowed the expansion before a single con died.
 - **Used:** split_off `CONS = 5`, fighter_ball `CONS = 6` (x price as a target; under the measured 14 because the con also has to be caught).
-### #281 Fighters must not run from fighters (user 2026-12-25) -- `queued`
+### #281 Fighters must not run from fighters; what they are for (user 2026-12-25 / 26) -- `being studied`
 - **User:** "you can't run away with figs ... Figs can only shoot forward and have the same move speed so if you run away they just get shot for free. Need to make sure they are facing the right direction." (lost a lot around 9:50)
 - **Whose fighters die (sw1 / sw2, SCT rows): 74 of 96 lost fighters were the Shurikens' escort (`STUN_ESC`, stun_wing.lua), 17 the ball's.**  Escorts die beside the enemy base (8384,6250; 8585,5808): they get FIGHT orders, one here and one there.
   So `fighter_ball` FACE (turn on fighters within 1300, no deeper than 0.4) worked on the wrong fighters; kills per loss 1.2 before, 0.74 with it, 0.95 with the depth limit: not shown to help.  Next: the escort, after the user has explained their own moves.
+- **RAID rule tried (2026-12-25), to 11:48 a game, figs lost / their figs / our Shurikens / theirs:** before 23/31/16/30 (5 games); RAID + ESC_TAKE 0.2 36/44/33/38 (4); RAID alone 25/32/18/34 (4).  Fewer escorts hurt (ESC_TAKE off); the rest shows no difference.
+### #290 Same fighters, one side wins (user 2026-12-25) -- `answered`: `studies/2026-12-25_fighters_v_fighters.md`.  Tight box = everybody shoots the same few; 200 apart on FIGHT wins 24 of 24 against it.  To do: the bot's ball flies loose against fighters.
 ### #282 Fighters hunt air constructors to slow the expansion (user 2026-12-25) -- `queued`
 - **User:** "I also used the figs to try and kill air cons to slow down the expansion as well."
 
+(#283-#289: from the user's explanation of the mirror game, `studies/2026-12-26_user_explains_fighters.md`; one at a time)
+### #283 Fighters come round the AA, unseen, to the side the raid is on (user 2026-12-26, 9:08) -- `queued`
+### #284 No own fighters and enemy Shurikens seen: Gators do not go forward (user 2026-12-26, 6:03) -- `queued`
+### #285 A raid holds back one tempo so its fighters arrive first (user 2026-12-26, 9:22) -- `queued` (seconds only, never a gather step)
+### #286 Swap sides: go where their ground AA is not, after showing force on the other side (user 2026-12-26, 11:30 / 15:55) -- `queued` (fighters, Wasps, raids)
+### #287 Fight for the early reclaim: 1k metal at 7:10 is a quarter of an army (user 2026-12-26) -- `queued`
+### #288 Shurikens do not stun what nobody comes to kill; scouts least of all (user 2026-12-26, 8:19) -- `queued` (FOLLOW_UP covers strikes; the raid answers?)
+### #289 Wasps trim the back of the base where the AA is weak, never known flak or the labs that print AA (user 2026-12-26, 13:20 / 14:30) -- `queued`; more air scouts with the fighters

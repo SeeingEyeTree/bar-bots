@@ -246,3 +246,9 @@ Scope so far: Full Metal Plate, 1v1, Cortex, T1 into early T2.
   what moves, from units the enemy is not near, they lost fewer (12 of 88) but still killed little (8 buildings).  The way there and the moment decide, not the guard at the target.
 - **A raid lives under its own air** (user 2026-12-25): "If you send 8 units but can't protect them from air they should always die for free."  First win the air over the place, then send the few units.  (8 games of teams without that check: 15 buildings
   for 103 units, #279.)
+- **Fighters are for what shoots the ground** (user 2026-12-26): "if they kill the shuriken and die it does not matter".  Enemy fighters over nothing of ours are let be; ours go where our Shurikens and raiders are.
+- **Aircraft need room to shoot** (alt move, arena 2026-12-26): a group sent to one point bunches up; in rows of 8, 64 apart, 16 fighters won 75% of the even fights instead of 38% and lost half as many.  Same idea as combat width on the ground.
+- **Units that pick their own target waste shots when they stand together** (fighters, 2026-12-25): side by side they all choose the same few.  Fighters v fighters: 200 apart on FIGHT beat a box 64 apart 24 of 24, same numbers.
+- **What they bought says what they cannot have** (user 2026-12-26): eight Shurikens at 5:44 is lab time and metal that did not become fighters, so ours can go in.
+- **Do not advance under an air you cannot answer** (user 2026-12-26).  If the units die anyway, let it be near our side, where the wrecks are ours.
+- **Show on one side, go in on the other** (user 2026-12-26): AA follows what it has seen, and aircraft cross the map faster than trucks.
