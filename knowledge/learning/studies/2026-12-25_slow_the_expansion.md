@@ -18,7 +18,7 @@ The user (CORE_v5_HUMAN, v5's own macro) against `CORE_v5_BANDS_UPG`, 14:46, rep
 
 ## Later
 - 12:00-14:00 the user held 3.3-5.5 separate places on the far side at once (v5 1.0-1.6), and killed 63 buildings and 33 constructors in 12:00-14:00.
-- v5's body stood under Shurikens with no answer 70 s in ba1 (8:05-10:16): 21 -> 17, 15 -> 7, 29 -> 24, 24 -> 17 units (#284).
+- v5's body stood under Shurikens with no answer 33 s in ba1 (34 -> 23, 22 -> 20 units) and 69 s in ba2 against Blitz (8:05-10:16: 21 -> 17, 15 -> 7, 29 -> 24, 24 -> 17); v5 lost both games (#284).
 
 One game each: the kills are facts, the income gap has other causes too.
 
