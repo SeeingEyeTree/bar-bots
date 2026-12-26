@@ -66,6 +66,13 @@ function M.New(X, own)
         end
     end
 
+    -- every raider known, where it should be now (raid_watch.lua)
+    function P.Known()
+        local out = {}
+        for uid, t in pairs(tracks) do if t.ex then out[#out + 1] = { uid = uid, x = t.ex, z = t.ez, age = t.age, base = MM.BaseDist(t.ex, t.ez) } end end
+        return out
+    end
+
     -- the raids that go round the main group, the soonest first
     local function Groups(hx, hz, fx, fz, bx, bz, held)
         local L = math.max(1, Dist(hx, hz, fx, fz))

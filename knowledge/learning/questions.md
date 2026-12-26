@@ -2077,7 +2077,8 @@ recorder. Three games, different opponents: strong hints, not proof.
 - **Fix:** `MICRO.EPS = 30` (or 0.15 x the way to the target) for fight orders.
 - **After** (sf2 v BLITZ, sf3 v T1G, both won on phi, 12 min): stunned enemies have 27% / 25% of the near ground units in range (before / after 9:00; was 18% / 29% in fg2, 18% / 8% in sf1). Standing still out of range 9:00-11:59: 4% -> 0% of the looks. Orders +30-45%. Trades up to 10:00 about the same as in sf1 (2.1 against 2.8 killed per metal lost): no proof yet that it wins fights.
 
-### #277 A scout that looks where the next raid may come from (user 2026-12-25: "This is very good") -- `queued`
+### #277 A scout that looks where the next raid may come from (user 2026-12-25: "This is very good") -- `built (raid_watch.lua), effect not shown`
+- One Finch from about 7:00; it went after raiders out of sight 2-34 times a game. Eco lost by 8:00 no lower than before (12 games 329-2,686 v 367-2,680).
 ### #278 After a beaten raid: everybody across the map at once, a little less army for a while, then one big attack (user 2026-12-25) -- `queued`
 
 ### #279 The bot kills almost no buildings while the user does (user's mirror game, 2026-12-25) -- `queued, next`
@@ -2085,4 +2086,42 @@ recorder. Three games, different opponents: strong hints, not proof.
 - **Measured** (`2026-12-25_23-40-26-364`, the user with CORE_v5 v CORE_v5_BANDS_VECH, both without #276): ground units lost to 8:59 3,802 (user) against 5,184 (bot). Buildings killed by Gators / Brutes / scouts / Banishers / Wasps 8:00-12:59: 108 by the user, 6 by the bot.
 - **How:** 9:09-10:22, 8 Gators at the edge farthest from the bot's army (9,790,4,766 then 10,787,5,929) took 20 buildings; 11:32-12:58 Brutes went into the middle of the base and took 69 with nobody there. The first group is what `FREE` / `SPLIT` should do.
 - **Metal income, user v bot:** 322 / 194 at 8:00, 479 / 270 at 10:00, 731 / 389 at 12:00. At 8:00 the bot had lost only two buildings to ground units, so most of the early gap is not from raids: find out why the same macro is 1.7 x behind by then.
+- **User on the early gap (2026-12-25):** the bot "was forced to make units since it lost the early trades and t1 eco snowballs so fast ... All it takes is a 20% lead and to know how to use it." 376% against 27% value efficacy at 4:45 (BAR's own stat).
+
+- **Small teams tried again (split_off, 8 games of 12:00, v T1G_BLITZ and T1G), switched off again:**
+
+  | version | games | buildings | units lost of sent |
+  |---|---|---|---|
+  | teams of up to 8, moves under 250 no longer dropped | 2 | 4 | 38 of 90 |
+  | + way 900 clear of what moves, units from home too | 2 | 8 | 12 of 88 |
+  | + time limit by distance (it called teams home while they drove) | 2 | 1 | 29 of 64 |
+  | + 6 units at least, eco only, stay and shoot once there | 2 | 2 | 24 of 27 |
+
+  What stopped them: first the enemy army beside the front group they were taken from; then a clock; then they arrived at the edge of the base, turned back at 17 v 20 and were shot running; then, told to stay, they were met on the way.
+  Still not known: why the user's 8 Gators got in.  Differences to look at: the bot's army was far off on the other side at that moment (the user CHOSE the moment); the user's side had cleared the middle; the user steered round each unit seen.
+  **User's answer (2026-12-25):** "It is not really about small groups, and they can only work because I was able to get air superority. If you send 8 units but can't protect them from air they should always die for free."
+  So the missing condition is the AIR, not the way or the moment: none of the four versions looked at who holds the air over the hole.  Next: fighters first (#281), then a group that goes only under our air.
+  Before that answer the plan was: go only while their army is seen busy far from the hole.  Options kept in split_off (`WIDE`, `MIN_N`, `ECO_ONLY`, `STAY_R`, `CONS`), `TEAMS = 0` in VECH.
+
+### #280 What an early raid really costs: the expansion it stops (user 2026-12-25) -- `being studied`
+- **User:** "it is only half about what you kill but if you kill a con that means it takes ~25 seconds or so to make a new con and it get to the same spot and start building again. So you sort of kill everything that con would have made before it is replaced ... You want to give them as little space as possible to build new eco, nanos, labs."
+- **Measured (eco_sim, 3 seeds each, metal produced less than the same game without the loss; a dead unit is only taken away, no fight or army answer in it):**
+
+  | killed | metal of it | at 4:00: by 6:00 | by 8:00 | by 10:00 | at 6:00: by 8:00 | by 10:00 |
+  |---|---|---|---|---|---|---|
+  | 1 con | 175 | 1,049 | 2,448 | 5,410 | 442 | 3,078 |
+  | 2 cons | 350 | 1,403 | 3,629 | 9,315 | 988 | 4,418 |
+  | 4 mex / wind | 182 | 697 | 1,389 | 3,824 | 165 | -4 |
+  | 2 nanos | ~ | 1,174 | 1,046 | (noise) | 493 | 92 |
+
+- **Read:** a con killed at 4:00 costs about 14 x its price four minutes later, 1.8 x as much as the same metal in mexes and wind; the same con at 6:00 costs less than half of that. Noisy (3 seeds; the 10:00 column most of all).
+- **The user's own game (mirror, 23:40):** mex at 4:00 26 v 18, at 6:00 76 v 48; army made by 6:00 about equal (5,637 v 5,797), eco made 15,960 v 11,885. The first bot con died only at 7:16, so its early gap was NOT cons killed:
+  it was the bot putting 33% of its metal into army against 26%, after the lost early trades. The threat of the raid slowed the expansion before a single con died.
+- **Used:** split_off `CONS = 5`, fighter_ball `CONS = 6` (x price as a target; under the measured 14 because the con also has to be caught).
+### #281 Fighters must not run from fighters (user 2026-12-25) -- `queued`
+- **User:** "you can't run away with figs ... Figs can only shoot forward and have the same move speed so if you run away they just get shot for free. Need to make sure they are facing the right direction." (lost a lot around 9:50)
+- **Whose fighters die (sw1 / sw2, SCT rows): 74 of 96 lost fighters were the Shurikens' escort (`STUN_ESC`, stun_wing.lua), 17 the ball's.**  Escorts die beside the enemy base (8384,6250; 8585,5808): they get FIGHT orders, one here and one there.
+  So `fighter_ball` FACE (turn on fighters within 1300, no deeper than 0.4) worked on the wrong fighters; kills per loss 1.2 before, 0.74 with it, 0.95 with the depth limit: not shown to help.  Next: the escort, after the user has explained their own moves.
+### #282 Fighters hunt air constructors to slow the expansion (user 2026-12-25) -- `queued`
+- **User:** "I also used the figs to try and kill air cons to slow down the expansion as well."
 

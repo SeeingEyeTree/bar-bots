@@ -28,7 +28,7 @@ function M.New(X)                                                    -- { EI, Ne
         end end
     end
     -- the field from (x, z) for a group worth `ours`
-    function O.Field(frame, x, z, ours, com)                         -- com: the commander is no obstacle (gator_group DIVE)
+    function O.Field(frame, x, z, ours, com, wide)                   -- com: the commander is no obstacle (gator_group DIVE); wide: how far outside their range to stay of what moves (split_off WIDE)
         Size()
         local danger = {}
         local function Add(px, pz, r, v)
@@ -44,7 +44,7 @@ function M.New(X)                                                    -- { EI, Ne
             local c = rec.c
             if c.commander then if not com then Add(rec.x, rec.z, C.COM, 1e6) end
             elseif c.hitsGnd and not c.aaOnly and not c.scout and not (UnitDefs[rec.defID] or {}).canFly and (not c.mobile or frame - rec.frame <= C.FRESH) then
-                Add(rec.x, rec.z, math.max(300, (c.range or 0) + C.MARGIN), X.Need(rec.defID))
+                Add(rec.x, rec.z, math.max(300, (c.range or 0) + (c.mobile and wide or C.MARGIN)), X.Need(rec.defID))
             end
         end
         local s = Cell(x, z)

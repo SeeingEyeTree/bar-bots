@@ -27,6 +27,12 @@ M.CFG = {
     PAST = 500,                        -- move orders end this far behind the target: through it, not to it
     STEP = 250,                        -- a new order only when the goal moved this much
     LOG_EVERY = 900,
+    -- user 2026-12-25 (#281): "you can't run away with figs ... Figs can only shoot forward and have the same move speed so if you run away they just get shot for free."
+    FACE = 1300,                       -- a fighter of theirs this near the ball, or a joiner: at it and through it, whatever the odds; false = off
+    FACE_DEEP = 0.4,                   -- ... as far as this share of the way to the enemy base (the Wasps' escort: anywhere).  Kills per loss 1.2 before FACE (6 games), 0.74 with it (9), 0.95 with
+                                       -- this limit (3): NOT shown to help.  Most die on the enemy's side while the ball's place is at home, before FACE too: whose they are is open (#281)
+    -- user 2026-12-25 (#282): "I also used the figs to try and kill air cons to slow down the expansion": air constructors are targets worth CONS x their price
+    CONS = 6, CONS_DEEP = 0.6, CONS_AA = 0.1,      -- as far as CONS_DEEP of the way, under CONS_AA x the ball in ground AA; CONS = false: off
 }
 local C = M.CFG
 local floor, sqrt, max, min = math.floor, math.sqrt, math.max, math.min
@@ -97,6 +103,14 @@ function M.Step(frame, o, on)
             aa[#aa + 1] = { x = rec.x, z = rec.z, r = (c.range or 800) + 150, w = (c.value or 0) * (c.aaOnly and 1 or 0.25) }
         end
     end
+    if C.CONS then
+        for _, rec in ipairs(o.EI.EcoRecords()) do
+            local c = rec.c
+            if c.air and c.builder and c.mobile and frame - rec.frame <= C.FRESH and #air < 24 then
+                air[#air + 1] = { x = rec.x, z = rec.z, f = 0, g = (UnitDefs[rec.defID] or {}).metalCost and UnitDefs[rec.defID].metalCost * C.CONS or 0, n = 1, con = true }
+            end
+        end
+    end
     local function AA(x, z)
         local w = 0
         for _, a in ipairs(aa) do if (a.x - x) ^ 2 + (a.z - z) ^ 2 <= a.r ^ 2 then w = w + a.w end end
@@ -123,7 +137,7 @@ function M.Step(frame, o, on)
         local f = 0
         for _, q in ipairs(air) do if (q.x - t.x) ^ 2 + (q.z - t.z) ^ 2 <= 1800 ^ 2 then f = f + q.f end end
         local ours = o.MM.BaseDist and o.MM.BaseDist(t.x, t.z) <= 1500 or bx and (t.x - bx) ^ 2 + (t.z - bz) ^ 2 <= 1800 ^ 2
-        if near <= (wing and C.WING_LEASH or ours and 1e9 or C.REACH) and (wing or Axis(t.x, t.z) <= (small and C.SMALL.REACH or C.DEEP)) and val >= C.RATIO * f and AA(t.x, t.z) <= C.AA_MAX * val then
+        if near <= (wing and C.WING_LEASH or ours and 1e9 or C.REACH) and (wing or Axis(t.x, t.z) <= (t.con and C.CONS_DEEP or small and C.SMALL.REACH or C.DEEP)) and val >= C.RATIO * f and AA(t.x, t.z) <= (t.con and C.CONS_AA or C.AA_MAX) * val then
             local s = (t.f + t.g * (ours and C.AG_W or 1)) / (1500 + near)
             if S.tx and (t.x - S.tx) ^ 2 + (t.z - S.tz) ^ 2 <= C.CLUSTER_R ^ 2 then s = s * C.KEEP end
             if not bs or s > bs then best, bs = t, s end
@@ -156,6 +170,21 @@ function M.Step(frame, o, on)
         if AA(gx, gz) > C.AA_MAX * val then gx, gz = best.x, best.z end
     elseif wing then what, gx, gz = "wasps", wx, wz end
 
+    -- their fighters are on us: never the tail to them
+    local function Near(x, z)
+        local q, qd
+        for _, t in ipairs(air) do
+            if t.f > 0 and (wing or Axis(t.x, t.z) <= C.FACE_DEEP) then local d = sqrt((t.x - x) ^ 2 + (t.z - z) ^ 2); if d <= C.FACE and (not qd or d < qd) then q, qd = t, d end end
+        end
+        return q
+    end
+    local function Through(x, z, t)
+        local d = max(1, sqrt((t.x - x) ^ 2 + (t.z - z) ^ 2))
+        return t.x + (t.x - x) / d * C.PAST, t.z + (t.z - z) / d * C.PAST
+    end
+    local face = C.FACE and Near(ball.x, ball.z)
+    if face and (what ~= "kill" or best ~= face) then what, gx, gz = "face", Through(ball.x, ball.z, face) end
+
     -- joiners: the ones out of the ball; far from it they collect at the station first
     local atS = 0
     for _, u in ipairs(list) do if u.d > C.JOIN_R and (u.x - sx) ^ 2 + (u.z - sz) ^ 2 <= C.JOIN_R ^ 2 then atS = atS + 1 end end
@@ -166,6 +195,8 @@ function M.Step(frame, o, on)
             out = out + 1
             x, z = ball.x, ball.z
             if u.d > C.FAR_R and atS < C.JOIN_N then x, z = sx, sz end
+            local t = C.FACE and Near(u.x, u.z)
+            if t then x, z = Through(u.x, u.z, t) end
         end
         x, z = max(64, min(Game.mapSizeX - 64, x)), max(64, min(Game.mapSizeZ - 64, z))
         local g = S.goal[u.uid]
@@ -176,7 +207,7 @@ function M.Step(frame, o, on)
         on[u.uid] = S.goal[u.uid]
     end
     for uid in pairs(S.goal) do if not set[uid] then S.goal[uid] = nil end end
-    W.Post("fighterball", { owner = "fighter_ball", domain = "air", phase = best and "fight" or wing and "go" or "hold", x = ball.x, z = ball.z, tx = gx, tz = gz, value = val, units = set }, frame)
+    W.Post("fighterball", { owner = "fighter_ball", domain = "air", phase = (best or face) and "fight" or wing and "go" or "hold", x = ball.x, z = ball.z, tx = gx, tz = gz, value = val, units = set }, frame)
     if frame - S.logF >= C.LOG_EVERY or what ~= S.what and frame - S.logF >= 150 then
         S.logF, S.what = frame, what
         Spring.Echo(string.format("[FB] %d:%02d %s: %d of %d fighters together at (%d, %d), %d joining, going to (%d, %d)%s; %d enemy air group(s) seen", floor(frame / 1800), floor(frame / 30) % 60,

@@ -575,7 +575,9 @@ local function Move(frame, uid, x, z, straight)            -- straight: no way r
     if Dodging(frame, uid, x, z) then return end
     if ux and not out and not straight and not (PG and PG.dive and PG.inBody[uid]) then x, z = Detour(ux, uz, x, z, uid) end      -- (DIVE: straight in)
     x, z = MM.Clamp(x, z, 80)
-    ARMY.Claim(ARMY.PRIO.RAID, uid, { role = "EARLY_PAIR", cmd = CMD_MOVE, x = x, z = z, urgent = true, route = false }, frame)
+    -- (the broker drops a goal within 250 of the last one: inside a base that was the next building over, and the raiders stayed where they were)
+    local eps = C.MICRO and C.MICRO.EPS and ux and math.max(60, math.min(250, 0.15 * Dist(ux, uz, x, z))) or nil
+    ARMY.Claim(ARMY.PRIO.RAID, uid, { role = "EARLY_PAIR", cmd = CMD_MOVE, x = x, z = z, urgent = true, route = false, eps = eps }, frame)
 end
 local function SetTarget(uid, tid)
     if setT[uid] == tid then return end
@@ -1694,6 +1696,7 @@ function M.Units()
     for uid in pairs(guards.units or {}) do out[uid] = Spring.GetUnitDefID(uid) end
     return out
 end
+function M.Tracks() return FG and FG.Known() or {} end      -- the raiders we know of (raid_watch.lua)
 function M.Body() if PG then return PG.Body() end end
 function M.Main() if PG and PG.Main then return PG.Main() end end      -- (contest.Main's shape: what the Banishers stand behind)
 

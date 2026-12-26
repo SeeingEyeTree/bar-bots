@@ -240,3 +240,9 @@ Scope so far: Full Metal Plate, 1v1, Cortex, T1 into early T2.
 - **Wrecks count twice** (user 2026-12-24): 3k metal left lying where the enemy can fetch it is a 6k swing.  A few rez bots before T2 pay for themselves with one won fight.
 - **A lead that is not used shrinks** (user 2026-12-24: "a 1000% av lead does not instantly win game smh").  Army is only worth what it does next: with several times their army, the target is no longer the safest building but
   the one that ends the game soonest (labs, nanos, commander), and stragglers are shot on the way, not stopped for.  *measured*: ow1n and bw1 stood 5 minutes with 4 to 50 times the army.
+- **An early raid is worth the expansion it stops, not what it kills** (user 2026-12-25).  *measured in eco_sim* (#280): one constructor (175 metal) killed at 4:00 costs ~2,450 metal by 8:00, 14 x its price; at 6:00 ~440 two
+  minutes later.  So early: constructors first, then the ground they would build on.  The threat alone works too: the bot fell behind the user before losing any constructor, by turning metal into army.
+- **A small group reaches a hole only if it never meets the army** (#279).  *measured*: teams of up to 8 taken from the front group met the enemy's army within seconds (4 buildings for 21+ units lost in two games); sent wide round
+  what moves, from units the enemy is not near, they lost fewer (12 of 88) but still killed little (8 buildings).  The way there and the moment decide, not the guard at the target.
+- **A raid lives under its own air** (user 2026-12-25): "If you send 8 units but can't protect them from air they should always die for free."  First win the air over the place, then send the few units.  (8 games of teams without that check: 15 buildings
+  for 103 units, #279.)

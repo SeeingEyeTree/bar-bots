@@ -1518,3 +1518,9 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Before -> after:** in range before 9:00 18% -> 27%; standing still out of range 9:00-11:59 4% -> 0% (one game each).
 - **Same trap elsewhere:** any `ARMY.Claim` for close fighting without `eps` (heavy units, Banishers: not checked).
 
+
+## #143 (2026-12-26) A Lua file that does not parse passed every check (two games played with the raiders' module crashed)
+- **Root cause:** a comment inserted in the middle of a line cut off its `end`; `check_lua_unbound.py` reads files as text and never compiled them.
+- **Fix / measure:** `check_lua_unbound.py` now compiles every framework and candidate file (lupa) and reports "does not parse".
+- **Before -> after:** the broken split_off.lua: "0 unbound" -> "does not parse: 299: 'end' expected".
+- **Also new:** `[SCT]` rows for our fighters (METALBOT_LOG=SCT): which system owned a fighter when it died. 74 of 96 were Shuriken escorts, after two wrong guesses without it.

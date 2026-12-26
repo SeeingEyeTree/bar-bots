@@ -25,7 +25,7 @@
 
 local M = {}
 
-M.OPTIONS = { ARMY_ALL = true, WAR = true, SIEGE = true, WASP_WING = true, FORWARD_GUARD = true, MAP_CONTROL = true, FINISH = true, NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE = true, SCOUT_WAVE = true, ENEMY_MODEL = true, CONTEST = true, RETREAT_LOG = true, RAID_PHASE = true, SCOUT_CAP = true, SHADOW = true, EARLY_PAIR = true, EDGE_GUARD = true, HOLDERS = true, BOMB_PAIR = true, WASP_STRIKE = true, ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, RAID_SCOUTS = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
+M.OPTIONS = { RAID_WATCH = true, ARMY_ALL = true, WAR = true, SIEGE = true, WASP_WING = true, FORWARD_GUARD = true, MAP_CONTROL = true, FINISH = true, NO_FIGHT_UNITS = true, NUKE_COM = true, SKIRMISH = true, BOMB_WAVE = true, SCOUT_WAVE = true, ENEMY_MODEL = true, CONTEST = true, RETREAT_LOG = true, RAID_PHASE = true, SCOUT_CAP = true, SHADOW = true, EARLY_PAIR = true, EDGE_GUARD = true, HOLDERS = true, BOMB_PAIR = true, WASP_STRIKE = true, ANCHORS = true, OFFSHOOT_ESCORT = true, FAST_REPLAN = true, FAST_RAIDERS = true, ENEMY_INTEL = true, PICKET = true, CLICK_ARMY = true, HOLD_HOME = true, RAID_RESPONSE = true, SPINE_GARRISON = true, HOME_DEFENCE = true, MECH = true, BOMB_RUN = true, ENDGAME = true, STUN_KILL = true, AIR_WING = true, REZ_BROKER = true, SCOUT_NET = true, SUPPORT = true, AA_LAUNCH_WAIT_S = true, SCOUT_WING = true, SUPPORT_FIRST = true, AIR_LIFT = true, SUPPORT_OFF_GRACE_S = true, AREA_DEFENCE = true, CAP_CULL = true, SAFE_ROUTE = true, RETREAT_DEEP = true, RETREAT_AWAY = true, GOALS = true, KIDNAP = true, RAID_SCOUTS = true, SPY_BOMB = true, HOLD_COVER = true, HEAVY_PUSH = true, FIGHTER_SCREEN = true, AIR_RUSH_FIGHTERS = true }
 -- WAR (user 2026-12-25; nil = off, true or a table of bar_framework/war_state.lua's M.CFG keys): the shared state.  Every unit and gun of ours by place
 -- whoever owns it, what each fighting system is doing, one shared objective.  click_army, heavy_push, area_defence, bomb_run, defence_interrupts and the
 -- stun kills post to it and decide with it: allies beside a group count, a target only winnable together is attacked together, the ground goes in with
@@ -2164,6 +2164,10 @@ function widget:Initialize()
     -- SCOUT_WAVE (2026-12-24): lines of air scouts across the enemy base; ENEMY_MODEL: where the enemy's metal is (scout_wave.lua / enemy_model.lua)
     NET.wv = K.SCOUT_WAVE and EI and MM and Load("scout_wave") or nil
     if NET.wv then NET.wv.Init{ MM = MM, ARMY = ARMY, EI = EI, WG = WG, allyID = myAllyID, teamID = myTeamID, cfg = K.SCOUT_WAVE } end
+    -- RAID_WATCH (2026-12-25, #277): an air scout that looks for raiders beside the army (raid_watch.lua)
+    NET.rw = K.RAID_WATCH and EI and MM and Load("raid_watch") or nil
+    if NET.rw then NET.rw.Init{ MM = MM, ARMY = ARMY, EI = EI, WG = WG, allyID = myAllyID, teamID = myTeamID, cfg = K.RAID_WATCH,
+                                tracks = function() return NET.ep and NET.ep.Tracks and NET.ep.Tracks() or {} end } end
     NET.em = K.ENEMY_MODEL and EI and Load("enemy_model") or nil
     if NET.em then NET.em.Init{ EI = EI, WG = WG, cfg = K.ENEMY_MODEL } end
     if NET.sw then NET.sw.Init{ MM = MM, ARMY = ARMY, EI = EI, WG = WG, allyID = myAllyID, teamID = myTeamID, cfg = K.SCOUT_WING } end
@@ -2965,6 +2969,7 @@ function widget:UnitFinished(unitID, unitDefID, teamID)
     end
     if NET.fwg and NET.fwg.Take(unitID, unitDefID) then return end     -- FORWARD_GUARD
     if NET.ww and NET.ww.Take(unitID, unitDefID) then return end     -- WASP_WING: Wasps, their Furies, one Finch
+    if NET.rw and NET.rw.Take(unitID) then return end     -- RAID_WATCH
     if NET.wv and NET.wv.Take(unitID) then return end     -- SCOUT_WAVE: the scouts it ordered
     if NET.bp and NET.bp.TakeScout(unitID, unitDefID) then return end     -- BOMB_PAIR: the air scout that flies ahead of the bombers
     if NET.sw and NET.sw.Take(unitID, unitDefID) then return end     -- SCOUT_WING: a scout lab's unit is the wing's, before PICKET / scout_net
@@ -3100,7 +3105,7 @@ end
 -- scout / early-pair unit that dies (its job, where, what killed it, the enemy seen near it) and, for the first 10 min, a snapshot of every
 -- scout's job every 15 s.  Off by default (METALBOT_LOG=SCT).
 NET.LOG_SCT = NET.LOG.On("SCT")
-NET.SCT_UNITS = { corfav = true, armfav = true, armflea = true, corfink = true, armpeep = true }
+NET.SCT_UNITS = { corveng = true, corvamp = true, corfav = true, armfav = true, armflea = true, corfink = true, armpeep = true }
 local function SctJob(uid)
     if NET.shd and NET.shd.Owns and NET.shd.Owns(uid) then return "SHADOW" end
     if NET.ep and NET.ep.Owns and NET.ep.Owns(uid) then return "EARLY_PAIR" end
@@ -3219,6 +3224,7 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDef
     if NET.mc then NET.Safe("map_control", NET.mc.Dead, unitDefID, teamID == myTeamID, attackerTeam ~= nil and attackerTeam ~= myTeamID, Spring.GetGameFrame()) end
     if NET.sw and teamID == myTeamID then NET.sw.Lost(unitID) end     -- SCOUT_WING
     if NET.wv and teamID == myTeamID then NET.wv.Lost(unitID) end
+    if NET.rw and teamID == myTeamID then NET.rw.Lost(unitID) end
     if NET.bp and teamID == myTeamID then NET.Safe("bomb_pair", NET.bp.Lost, unitID) end
     if NET.bw and teamID == myTeamID then NET.Safe("bomb_wave", NET.bw.Lost, unitID) end
     if NET.ep and teamID == myTeamID then NET.Safe("early_pair", NET.ep.Lost, unitID) end   -- EARLY_PAIR
@@ -3423,7 +3429,7 @@ end
 --   * the person's groups stand on the shared war state ("person:N"), with where they are going, so the bot's groups fight beside them.
 NET.htParked = {}        -- [unitID] = { defID, muster, home, anti, from, sq }   (on NET: the file is at Lua's 200-locals limit)
 NET.htFinished = widget.UnitFinished
-NET.HT_OWNERS = { "fwg", "wv", "bp", "sw", "hold", "siege", "ww", "skr", "eg", "ws", "bw", "shd" }        -- NET.<key>.Lost(uid, true)
+NET.HT_OWNERS = { "fwg", "wv", "rw", "bp", "sw", "hold", "siege", "ww", "skr", "eg", "ws", "bw", "shd" }        -- NET.<key>.Lost(uid, true)
 function NET.HtLet(uid, defID, p)
     local from = {}
     if NET.ep and NET.ep.Let then p.sq = NET.ep.Let(uid); if p.sq then from[#from + 1] = "raiders" end end
@@ -3615,6 +3621,7 @@ function widget:GameFrame(frame)
     if NET.caAway and CA and CA.CFG then CA.CFG.RETREAT_AWAY = NET.AwayPoint; NET.caAway = nil end
     if frame % 30 == 0 then S("geometry", EchoGeometry) end
     if NET.wv then S("scout_wave", NET.wv.Step, frame) end
+    if NET.rw then S("raid_watch", NET.rw.Step, frame) end
     if NET.em then S("enemy_model", NET.em.Update, frame) end
     if NET.bp then S("bomb_pair", NET.bp.Step, frame) end
     if NET.bw then S("bomb_wave", NET.bw.Step, frame); if WG and WG.MetalBot then WG.MetalBot.bombWave = NET.bw end end

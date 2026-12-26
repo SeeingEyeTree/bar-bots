@@ -96,6 +96,18 @@ def main():
         for n, line in early_calls(strip_lua(open(f, encoding="utf-8", errors="replace").read())):
             print(f"{f}: calls '{n}' (about line {line}) above its local definition: a nil global")
             bad += 1
+    # does every file parse at all?  (2026-12-25: a comment put in the middle of a line cut off its `end`; two real games ran with the raiders' module crashed)
+    try:
+        from lupa import lua51
+    except ImportError:
+        print("no lupa: syntax not checked")
+    else:
+        load = lua51.LuaRuntime(unpack_returned_tuples=True).eval("function(s, n) local f, e = loadstring(s, n) return f ~= nil, e end")
+        for f in sorted(set(deep)):
+            ok, err = load(open(f, encoding="utf-8", errors="replace").read(), "=" + os.path.basename(f))
+            if not ok:
+                print(f"{f}: does not parse: {err}")
+                bad += 1
     print(f"{len(files)} modules, {bad} unbound")
     return 1 if bad else 0
 

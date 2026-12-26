@@ -14,7 +14,13 @@
 -- [SPLIT] rows: every team out and home, and a minute's sum (teams out, buildings and metal killed, units and metal lost).
 local M = {}
 M.DEFAULTS = { CELL = 500, DEF_R = 700, COME_R = 1600, COME = 0.25, BUSY_R = 1300, AGAIN_S = 3, NANO = 10, K = 1.8, RICH = 300, MAX_N = 4, GROW = 10, TEAMS = 8, SHARE = 0.35, HOLD_SHARE = 0.7, BODY_FAR = 900, FAR = 7000, ANGLE = 60, HOP = 1800,
-               START = 1.2, AVOID_S = 40, EVERY = 30, IDLE_S = 45, REACH = 600, COM_R = 900, COM_S = 60, APART = 700, TOWER = 90, TRIES = 3, ROUND_R = 1500, BEHIND = 600 }
+               START = 1.2, AVOID_S = 40, EVERY = 30, IDLE_S = 45, REACH = 600, COM_R = 900, COM_S = 60, APART = 700, TOWER = 90, TRIES = 3, ROUND_R = 1500, BEHIND = 600,
+               WIDE = false,    -- N: the way stays N outside the range of what moves, and only units no army of theirs is within N + 300 of go, from home too (2026-12-25, #279: teams
+                                -- taken from the front group met the enemy's army within seconds: 7 teams, 3 buildings; the user's 8 Gators went round by the edge farthest from the army)
+               MIN_N = 1, ECO_ONLY = false,   -- no team smaller than MIN_N; ECO_ONLY: no teams at a tower alone
+               STAY_R = false,  -- N: within N of its building a team shoots it whatever comes, up to STAY_K x its worth (#279: teams that got there turned back at 17 v 20 and were shot running: same speed)
+               STAY_K = 4,
+               CONS = false }   -- N: ground constructors seen in the last 10 s are targets, worth N x their price (#280: killed at 4:00 one costs the enemy ~14 x its price by 8:00)
 
 -- X: early_pair's helpers (gator_group's X);  H: { FallBack, G };  returns { Step, Has, Count }
 function M.New(X, H, cfg)
@@ -58,23 +64,24 @@ function M.New(X, H, cfg)
     -- { x, z, v, n, guard, jobs = { rec... } } of every place a team could go to
     local function Places(frame, com, body)
         local armed, cells, out = Armed(frame, body), {}, {}
-        local nanos = {}
+        local nanos, now = {}, frame
         for _, r in ipairs(EI.EcoRecords()) do
-            if not r.c.mobile then
+            local con = F.CONS and r.c.mobile and r.c.builder and not r.c.air and now - r.frame <= 300
+            if not r.c.mobile or con then
                 local w = X.TargetWeight(r.c, true)
-                if r.c.builder and not r.c.factory then nanos[#nanos + 1] = r end
+                if r.c.builder and not r.c.factory and not con then nanos[#nanos + 1] = r end
                 if w > 0 then
                     local key = math.floor(r.x / F.CELL) * 1000 + math.floor(r.z / F.CELL)
                     local q = cells[key]
                     if not q then q = { x = 0, z = 0, v = 0, jobs = {} }; cells[key] = q; out[#out + 1] = q end
-                    q.x, q.z, q.v = q.x + r.x, q.z + r.z, q.v + (r.c.value or 0) * math.min(2, w)
+                    q.x, q.z, q.v = q.x + r.x, q.z + r.z, q.v + (con and Cost(r.defID) * F.CONS or (r.c.value or 0) * math.min(2, w))
                     q.jobs[#q.jobs + 1] = { uid = r.uid, x = r.x, z = r.z, def = r.defID }
                 end
             end
         end
         for _, q in ipairs(out) do q.x, q.z = q.x / #q.jobs, q.z / #q.jobs end
         for _, a in ipairs(armed) do
-            if not a.mobile then out[#out + 1] = { x = a.x, z = a.z, v = F.TOWER + Cost(a.rec.defID), tower = true, jobs = { { uid = a.uid, x = a.x, z = a.z, def = a.rec.defID } } } end
+            if not a.mobile and not F.ECO_ONLY then out[#out + 1] = { x = a.x, z = a.z, v = F.TOWER + Cost(a.rec.defID), tower = true, jobs = { { uid = a.uid, x = a.x, z = a.z, def = a.rec.defID } } } end
         end
         local ok = {}
         for _, q in ipairs(out) do
@@ -114,7 +121,10 @@ function M.New(X, H, cfg)
         local best, bd
         for i = #t.at.jobs, 1, -1 do
             local j = t.at.jobs[i]
-            if not EI.Records()[j.uid] then
+            local rec = EI.Records()[j.uid]
+            if rec and rec.c.mobile then j.x, j.z = rec.x, rec.z end    -- (a constructor drives on)
+            if rec and rec.c.mobile and Spring.GetGameFrame() - rec.frame > 300 then table.remove(t.at.jobs, i)
+            elseif not rec then
                 if Dist(x, z, j.x, j.z) <= F.REACH then t.kills, t.killV, tot.n, tot.v = t.kills + 1, t.killV + Cost(j.def), tot.n + 1, tot.v + Cost(j.def) end
                 table.remove(t.at.jobs, i)
             else
@@ -127,7 +137,7 @@ function M.New(X, H, cfg)
     local function Size(q, unitN, maxN)                                 -- how many units of unitN worth a place needs, nil: too many
         local n = math.max(1, math.ceil(q.guard / unitN))
         if n > maxN then return nil end
-        return math.min(maxN, math.max(n, math.ceil(q.v / F.RICH)))
+        return math.min(maxN, math.max(n, F.MIN_N, math.ceil(q.v / F.RICH)))
     end
 
     -- all: the clusters (the picked units are taken out of them), body one of them; mode: what the big group did last; near / ours: what it met and its worth
@@ -157,8 +167,10 @@ function M.New(X, H, cfg)
                 for _, e in ipairs(foes) do if e.mobile then T = T or e else W = W or e end end
                 local E = T and T.d <= T.r + 450 and T or W and W.d <= W.r + 120 and W or nil
                 local job, jd = Job(t, x, z)
+                if jd and (t.farF ~= t.at or jd > t.far) then t.far, t.farF = jd, t.at end      -- (how far the drive to this place is)
                 local mate = body and Dist(x, z, body.x, body.z) <= 1000 and (H.worth or 0) or 0      -- (beside the big group it is not alone)
-                if E and need * F.START > ours + mate then -- more than it can take: off, past the nearest of ours
+                local stay = F.STAY_R and job and jd <= F.STAY_R and need <= F.STAY_K * ours
+                if E and not stay and need * F.START > ours + mate then -- more than it can take: off, past the nearest of ours
                     local new = frame - (t.runF or -1e9) > 90
                     if new then t.tries = (t.tries or 0) + 1 end
                     local round = Dist(E.x, E.z, t.at.x, t.at.z) > F.ROUND_R and t.tries <= F.TRIES
@@ -169,9 +181,9 @@ function M.New(X, H, cfg)
                     t.fx, t.fz = E.x, E.z
                     t.way = nil
                     if not round then t.at.jobs = {} end
-                elseif t.runF and frame - t.runF < 60 then
+                elseif t.runF and not stay and frame - t.runF < 60 then
                     H.FallBack(frame, t, all, t.fx or bx, t.fz or bz, H.hx, H.hz)
-                elseif T and T.d <= 700 and need <= ours + mate and mate == 0 then
+                elseif T and T.d <= 700 and need <= ours + mate and mate == 0 and not stay then
                     t.target, t.mode, t.seenF = T.uid, "fight", frame
                     X.FightStep(frame, t, list)
                     fights[#fights + 1] = t
@@ -183,7 +195,7 @@ function M.New(X, H, cfg)
                     local wx, wz = job.x, job.z
                     if not straight and X.Way() then
                         if not t.way or t.wayJ ~= job.uid or frame - t.wayF >= F.AGAIN_S * 30 then
-                            local way = X.Way().Field(frame, x, z, ours).Way(job.x, job.z)
+                            local way = X.Way().Field(frame, x, z, ours, nil, F.WIDE or nil).Way(job.x, job.z)
                             t.way, t.wayJ, t.wayF = way or t.way, job.uid, frame
                         end
                         if t.way then local ax, az, last = OW.Ahead(t.way, x, z, 700); if not last then wx, wz = ax, az end end
@@ -205,7 +217,7 @@ function M.New(X, H, cfg)
                     if best then t.at = best; t.hops = t.hops + 1
                     else Drop(frame, t, "nothing left near") end
                 end
-                if teamOf[list[1].uid] and frame - t.seenF > F.IDLE_S * 30 then Drop(frame, t, "never got there") end
+                if teamOf[list[1].uid] and frame - t.seenF > F.IDLE_S * 30 + (F.WIDE and (t.far or 0) / math.max(30, (UnitDefs[t.def] or {}).speed or 60) * 50 or 0) then Drop(frame, t, "never got there") end
             end
         end
         -- new ones
@@ -214,12 +226,20 @@ function M.New(X, H, cfg)
             local pool, total = {}, S.Count()
             for _, c in ipairs(all) do
                 total = total + #c.list
+                local shut = false
+                if F.WIDE and #c.list > 0 then
+                    local v = 0
+                    for _, r in ipairs(EI.ArmedRecords()) do
+                        if r.c.mobile and r.c.hitsGnd and not r.c.air and not r.c.scout and frame - r.frame <= 600 and Dist(r.x, r.z, c.x, c.z) <= F.WIDE + 300 then v = v + Need(r.defID) end
+                    end
+                    shut = v > 2 * Need(c.list[1].d)
+                end
                 for _, u in ipairs(c.list) do
-                    if HpFrac(u.uid) >= 0.4 and not (c == body and (mode == "fight" or mode == "back")) then pool[#pool + 1] = { u = u, c = c } end
+                    if HpFrac(u.uid) >= 0.4 and not shut and not (c == body and (mode == "fight" or mode == "back")) then pool[#pool + 1] = { u = u, c = c } end
                 end
             end
             local room = math.floor(total * ((mode == "hold off" or mode == "regroup") and F.HOLD_SHARE or F.SHARE)) - S.Count()
-            if room >= 1 and #pool >= 1 then
+            if room >= F.MIN_N and #pool >= 1 then
                 local maxN = math.min(room, 8, F.MAX_N + math.max(0, math.floor((total - 20) / F.GROW)))
                 places = places or Places(frame, com, body)
                 local cand = {}
@@ -228,7 +248,7 @@ function M.New(X, H, cfg)
                         local near, nd                                  -- (the nearest unit says how far it is and what comes)
                         for _, p in ipairs(pool) do local d = Dist(p.u.x, p.u.z, q.x, q.z) + (p.c == body and F.BODY_FAR or 0); if not nd or d < nd then near, nd = p, d end end
                         local from = body and Dist(body.x, body.z, q.x, q.z) + F.BEHIND or F.FAR
-                        local n = (near.c == body or nd <= from) and nd <= F.FAR and Size(q, Need(near.u.d), maxN)
+                        local n = (F.WIDE or near.c == body or nd <= from) and nd <= F.FAR and Size(q, Need(near.u.d), maxN)
                         if n then
                             local s = q.v / (nd + 1500) / math.sqrt(n) * Angle(q, bx, bz, body)
                             cand[#cand + 1] = { q = q, s = s, n = n, near = near.u }
@@ -239,7 +259,7 @@ function M.New(X, H, cfg)
                 local best, bn, bd, bway
                 for i = 1, math.min(3, #cand) do                        -- (the best three: one with a way round what is known)
                     local k = cand[i]
-                    local fld = X.Way() and X.Way().Field(frame, k.near.x, k.near.z, k.n * Need(k.near.d))
+                    local fld = X.Way() and X.Way().Field(frame, k.near.x, k.near.z, k.n * Need(k.near.d), nil, F.WIDE or nil)
                     if not fld or fld.Cost(k.q.x, k.q.z) then best, bn, bd, bway = k.q, k.n, k.near.d, fld and fld.Way(k.q.x, k.q.z); break end
                 end
                 if #cand == 0 then
@@ -259,7 +279,7 @@ function M.New(X, H, cfg)
                             t.uids[#t.uids + 1] = p.u.uid; teamOf[p.u.uid] = t
                         end
                     end
-                    if #t.uids * Need(bd) < best.guard or #t.uids == 0 then
+                    if #t.uids * Need(bd) < best.guard or #t.uids == 0 or #t.uids < F.MIN_N then
                         for _, uid in ipairs(t.uids) do teamOf[uid] = nil end    -- (too few near: they are in no cluster this one step, back in the next)
                     else
                         t.n0 = #t.uids; nextId = nextId + 1; teams[#teams + 1] = t
