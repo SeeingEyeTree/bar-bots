@@ -142,7 +142,9 @@ M.CFG = {
     -- JOIN_STRIKE (user 2026-12-24: "If the shuiken are going in to stun the ground units need to be going in to kill them ... The ground units can't be kiting back when the air ones are going in"):
     -- WG.StunStrike (defence/stun_wing.lua) names who is being stunned.  From ETA s before the Shurikens are there such an enemy counts W of itself, its KEEP_OFF circle is its range without the PAD; a group
     -- within R of the strike goes at those enemies (stunned first, a target per PER units) while it is worth K x what is awake, before anything else it does.
-    -- { R = 1000, ETA = 3, W = 0.4, K = 0.85, PER = 5 }
+    -- IN (#276, user 2026-12-25: "it tries to keep its units right on the edge of range instead of moving them closer in"; fg2: 8 of 28 ground units near a stunned enemy had it in
+    -- range): at a target that is stunned or about to be they drive in to IN x their range, not 0.85; the line too while most of theirs are down.  nil = off
+    -- { R = 1000, ETA = 3, W = 0.4, K = 0.85, PER = 5, IN = 0.5 }
     JOIN_STRIKE  = false,
 }
 local C = M.CFG
@@ -687,6 +689,15 @@ local function LinePlan(frame, sq, lead, tx, tz)
     for i = #foes, O.FOES + 1, -1 do foes[i] = nil end
     local us = {}
     for _, u in ipairs(lead) do us[#us + 1] = { uid = u.uid, x = u.x, z = u.z, r = rangeOf[u.d] or 230 } end
+    local close = C.JOIN_STRIKE and C.JOIN_STRIKE.IN
+    if close then                                                    -- (most of them stunned: right up to them, so the rows behind reach as well)
+        local n = 0
+        for _, e in ipairs(foes) do if Stunned(e.uid) or Struck(e.uid) then n = n + 1 end end
+        if n * 2 > #foes then
+            if not BL.near then BL.near = {}; for k, v in pairs(O) do BL.near[k] = v end; BL.near.EDGE, BL.near.NEAREST = close + 0.1, math.min(O.NEAREST, close - 0.1) end
+            O = BL.near
+        end
+    end
     local at, cols, rows = BL.Plan(us, foes, O, S)
     -- LINE.NANO = guns per nano (2026-12-24, #233): a nano turret RECLAIMS what stands within 400 of it whatever its hp (a Brute in 19 s, ten nanos in 2) and has 560 hp:
     -- whoever has one in range shoots it before the tanks
@@ -707,6 +718,8 @@ local function LinePlan(frame, sq, lead, tx, tz)
     return at
 end
 -- one round of fight orders on sq.target
+-- MICRO.EPS (#276, 2026-12-25): the army broker sends a MOVE again only when its goal is 250 from the last one it sent (ORDER_MOVE_EPS), more than a Gator's range: in fights units drove to
+-- an old spot and stood there (sf1, 6:56-7:05: four Gators 370-440 from seven stunned Blitzes for 9 s, one order).  EPS = that distance in a fight (or 0.15 x the way to the target); nil = 250
 local function FightStep(frame, sq, list)
     local g, tid = C.MICRO, sq.target
     local tx, _, tz = Spring.GetUnitPosition(tid)
@@ -726,7 +739,8 @@ local function FightStep(frame, sq, list)
         x, z = KeepOff(frame, u.x, u.z, x, z, u.uid)
         x, z = MM.Clamp(x, z, 80)
         if Dist(u.x, u.z, tx, tz) > 450 and Dodging(frame, u.uid, x, z) then return end
-        ARMY.Claim(ARMY.PRIO.RAID, u.uid, { role = "EARLY_PAIR", cmd = CMD_MOVE, x = x, z = z, urgent = true, route = false, interval = g.EVERY or 6 }, frame)
+        ARMY.Claim(ARMY.PRIO.RAID, u.uid, { role = "EARLY_PAIR", cmd = CMD_MOVE, x = x, z = z, urgent = true, route = false, interval = #list > 16 and 2 * (g.EVERY or 6) or g.EVERY or 6,
+            eps = g.EPS and math.max(g.EPS, 0.15 * Dist(u.x, u.z, tx, tz)) or nil }, frame)
         SetTarget(u.uid, own or tid)
     end
     local td = Spring.GetUnitDefID(tid)
@@ -745,11 +759,12 @@ local function FightStep(frame, sq, list)
         for i, u in ipairs(lead) do u.a = mid + (i - (#lead + 1) / 2) * gap end
     end
     local line = g.LINE and LinePlan(frame, sq, lead, tx, tz)
+    local close = C.JOIN_STRIKE and C.JOIN_STRIKE.IN and (Stunned(tid) or Struck(tid)) and C.JOIN_STRIKE.IN
     if line then
         touch = true
         for _, u in ipairs(lead) do local p = line[u.uid]; if p then Go(u, p.x, p.z, p.tid) end end
     else for _, u in ipairs(lead) do
-        local a, r = wide and u.a or math.atan2(u.z - tz, u.x - tx), (rangeOf[u.d] or 230) * (wide and Outranges(u.d) and 0.96 or 0.85)
+        local a, r = wide and u.a or math.atan2(u.z - tz, u.x - tx), (rangeOf[u.d] or 230) * (close or wide and Outranges(u.d) and 0.96 or 0.85)
         if Dist(u.x, u.z, tx, tz) <= math.max(er, r / 0.85) + 10 then touch = true end
         Go(u, tx + math.cos(a) * r, tz + math.sin(a) * r)
     end end
@@ -1513,7 +1528,7 @@ local function GuardStep(frame)
     if frame > g.UNTIL_S * 30 then FG = nil; return end
     if g.FLANK then
         if not FG then
-            FG = VFS.Include("LuaUI/Widgets/bar_framework/defence/flank_guard.lua").New({ C = C, EI = EI, MM = MM, Dist = Dist, Need = Need, HpFrac = HpFrac, FightStep = FightStep, Move = Move,
+            FG = VFS.Include("LuaUI/Widgets/bar_framework/defence/flank_guard.lua").New({ C = C, EI = EI, MM = MM, Dist = Dist, Need = Need, HpFrac = HpFrac, FightStep = FightStep, Move = Move, Awake = Awake,
                 SetTarget = SetTarget, Log = Log, squads = squads, LEADS = LEADS, WAR = function() return VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(WG) end }, g.FLANK)
         end
         FG.Step(frame, PG)

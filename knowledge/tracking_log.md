@@ -1510,3 +1510,11 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Fix:** early_pair `GUARD.FLANK` (`defence/flank_guard.lua`): every raid is remembered and gets its own pack of 2 x its worth, on its way.
 - **Measure:** `[EP] guard sent N times so far, k of them never in range`; `ground_flow_log.lua` on a replay (raiders near home against ours beside them).
 - **Before -> after:** first version 46 of 85 never in range (fg1) -> 37 of 201 (fg2), 30 of 98 (fg3). Eco lost by 8:00 367 / 585, inside the spread of earlier games (113-2,376): not proven.
+
+## #142 (2026-12-25) Units in a fight drive to an old spot and stand there (question #276)
+- **Root cause:** `army_broker` `ORDER_MOVE_EPS` 250: a fight order less than 250 from the last one is dropped, and Gators reach 230. FightStep never set its own `eps`.
+- **Fix:** early_pair `MICRO.EPS = 30`; `JOIN_STRIKE.IN = 0.5` (right up to stunned enemies); stun_wing `SEND = 1.35`.
+- **Measure:** `stun_follow_log.lua` (ground units with a stunned enemy in range, of those within 900); standing still out of range from `ground_flow_log.lua`.
+- **Before -> after:** in range before 9:00 18% -> 27%; standing still out of range 9:00-11:59 4% -> 0% (one game each).
+- **Same trap elsewhere:** any `ARMY.Claim` for close fighting without `eps` (heavy units, Banishers: not checked).
+

@@ -2063,3 +2063,26 @@ recorder. Three games, different opponents: strong hints, not proof.
 - **How the user does it** (game C, `2026-12-25_23-07-49-371`: "keeping track of all the groups of enemies I saw and then using what I can to deal with them"): every group seen gets units, a Finch looks where the next one may be, all the Shurikens (8, later 35) fly to the group and the ground follows to the same spot. 8:10: 19 raiders at (3500, 8200), 30 of ours there, 41 twenty seconds later, 12 of 55 forward. Almost nothing was lost to the enemy all game (to 14:55); the buildings that go from 10:00 on are our own upgrades (killed by our nanos and constructors).
 - **First version** (fg1 v BLITZ, won on phi, 14 min): 1,518 of eco lost by 8:00 (fb3-fb5 without it: 1,914-2,376; fb1, fb2: 113-130, so one game shows nothing). Packs of 1.5 x swapped every few seconds, 46 of 85 sent never in range, raiders did not come on the straight line. Now 2 x, a pack keeps its raiders, the way follows their heading first.
 - **Second version** (12 min each, both won on phi): never in range 37 of 201 (fg2 v BLITZ) and 30 of 98 (fg3 v T1G), first version 46 of 85. Eco lost by 8:00: 367 and 585; by 10:00: 2,399 and 1,084. Games before it ranged 113-2,376 at 8:00, so the eco number is not proof yet. Open: packs still change often (135 in fg2), and the main group gives almost nobody because it is too far forward to be in time.
+- **User on the numbers (2026-12-25):** over-reacting a little is fine "as long as as soon as the raid is dealt with you head to the other side of the map"; the raiders were a bad trade for the enemy, so army can be cut for a bit and eco catch up, then a big attack. Defend with the reinforcements, do not pull the main army back. The Finch that looks where raiders may come from is "very good" (the bot does not do that yet). All the Shurikens at one group was only one control group: 1.35 x what stuns it is enough.
+
+### #276 Ground units stay at the edge of their range from stunned enemies (user 2026-12-25) -- `cause found, fix in VECH, being tested`
+- **User:** "the bot still does not use the ground units to kill units that are stunned by shuriken very well. It seems like it tries to keep its units right on the edge of range instead of moving them closer in."
+- **Measured** (`stun_follow_log.lua`, fg2, our side): of the ground units within 900 of a stunned enemy 2.5 of 13.7 had it in range before 9:00, 8.3 of 28.5 after.
+- **Why:** FightStep puts everyone at 0.85 of its range from the target and the line at 0.92 from the nearest enemy, stunned or not. Right against something that shoots back; against a stunned group the rows behind and the units on the far side never reach.
+- **More optimal:** a stunned unit is free: close in until everybody shoots.
+- **Expected:** the share in range up by half or more, stunned enemies die sooner. `JOIN_STRIKE.IN = 0.5`, stunned ones first in the flank packs, `SEND = 1.35`.
+
+- **Closer in alone did nothing** (sf1): 4.5 of 25 in range before 9:00, the same 18% as before (fg2).
+- **The larger cause:** the army broker sends a MOVE again only when its goal is 250 or more from the last one sent (`ORDER_MOVE_EPS`), and a Gator's range is 230. In a fight most corrections were never sent. sf1, 6:56-7:05: four Gators stood 370-440 from seven stunned Blitzes for 9 s on one old order. It is also the likely cause of units "starting and stopping" (user, Blitz games).
+- **Fix:** `MICRO.EPS = 30` (or 0.15 x the way to the target) for fight orders.
+- **After** (sf2 v BLITZ, sf3 v T1G, both won on phi, 12 min): stunned enemies have 27% / 25% of the near ground units in range (before / after 9:00; was 18% / 29% in fg2, 18% / 8% in sf1). Standing still out of range 9:00-11:59: 4% -> 0% of the looks. Orders +30-45%. Trades up to 10:00 about the same as in sf1 (2.1 against 2.8 killed per metal lost): no proof yet that it wins fights.
+
+### #277 A scout that looks where the next raid may come from (user 2026-12-25: "This is very good") -- `queued`
+### #278 After a beaten raid: everybody across the map at once, a little less army for a while, then one big attack (user 2026-12-25) -- `queued`
+
+### #279 The bot kills almost no buildings while the user does (user's mirror game, 2026-12-25) -- `queued, next`
+- **User:** "I was able to do slightly better micro in the early trades so my side was able to greed better, and I also know how to find holes in the defence and slow down the expand." Own mistakes: units left standing, and diving with the first Wasps too early.
+- **Measured** (`2026-12-25_23-40-26-364`, the user with CORE_v5 v CORE_v5_BANDS_VECH, both without #276): ground units lost to 8:59 3,802 (user) against 5,184 (bot). Buildings killed by Gators / Brutes / scouts / Banishers / Wasps 8:00-12:59: 108 by the user, 6 by the bot.
+- **How:** 9:09-10:22, 8 Gators at the edge farthest from the bot's army (9,790,4,766 then 10,787,5,929) took 20 buildings; 11:32-12:58 Brutes went into the middle of the base and took 69 with nobody there. The first group is what `FREE` / `SPLIT` should do.
+- **Metal income, user v bot:** 322 / 194 at 8:00, 479 / 270 at 10:00, 731 / 389 at 12:00. At 8:00 the bot had lost only two buildings to ground units, so most of the early gap is not from raids: find out why the same macro is 1.7 x behind by then.
+

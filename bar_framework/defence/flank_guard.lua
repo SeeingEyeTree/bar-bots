@@ -6,6 +6,7 @@
 --   MATCH   each group gets its own pack, RATIO x its worth and no more (the user, game C 8:10: 30 units on 19 raiders, no eco lost): units that can be on its way before it passes; loose ones first, then the main group's (BODY_MAX of it).
 --           The pack goes straight to that point (no waiting at home) and fights when it is START x as strong there, or when the raid is at our buildings.
 --           A raider a pack is on stays its raider while we know of it, whichever way it turns; one at our buildings stays there: whoever is there within STAY_S comes.
+--           It fights as soon as it is worth what is AWAKE there, the stunned ones first (JOIN_STRIKE).
 -- The units not needed go on forward.  O(raiders + groups x units x path steps) at 2 Hz.  "[EP] flank" rows; WAR op "flank:<n>".
 local M = {}
 M.CFG = { MEM_S = 30, JOIN_R = 900, RATIO = 2, START = 0.9, KEEP = 0.6, EDGE = 500, FRONT_R = 1300, REACH = 0.8, ETA_S = 75, BODY_MAX = 0.5, STEP = 250, LATE_S = 4, STAY_S = 25, TURN = 1500, SEEN_S = 2.5, MIN = 5 }
@@ -92,7 +93,8 @@ function M.New(X, own)
             for _, o in ipairs(out) do if Dist(t.ex, t.ez, o.x, o.z) <= F.JOIN_R then g = o; break end end
             if not g then g = { x = t.ex, z = t.ez, base = t.base, sp = 0, need = 0, vx = 0, vz = 0, list = {} }; out[#out + 1] = g end
             g.list[#g.list + 1] = t
-            g.need = g.need + Need(t.def) * (t.age < F.SEEN_S and X.HpFrac(t.uid) or 1)
+            local v = Need(t.def) * (t.age < F.SEEN_S and X.HpFrac(t.uid) or 1)
+            g.need, g.awake = g.need + v, (g.awake or 0) + v * (X.C.JOIN_STRIKE and X.Awake and t.age < F.SEEN_S and X.Awake(t.uid) or 1)      -- (what the Shurikens hold does not shoot)
             if t.sp > 10 then g.vx, g.vz = g.vx + t.vx / t.sp, g.vz + t.vz / t.sp end
             g.sp = math.max(g.sp, t.sp, 0.7 * t.top)
         end
@@ -194,9 +196,10 @@ function M.New(X, own)
                         local T, bd
                         for _, t in ipairs(g.list) do
                             pack.foes[t.uid], P.claimed[t.uid] = true, true
-                            if Spring.GetUnitPosition(t.uid) and (not bd or t.base < bd) then T, bd = t.uid, t.base end
+                            local k = t.base + (X.C.JOIN_STRIKE and Spring.GetUnitPosition(t.uid) and Spring.GetUnitIsStunned(t.uid) and -1e5 or 0)      -- (the stunned ones first)
+                            if Spring.GetUnitPosition(t.uid) and (not bd or k < bd) then T, bd = t.uid, k end
                         end
-                        local fight = T and here > 0 and (here >= g.need * (pack.was == "fight" and F.KEEP or F.START) or g.base <= F.EDGE)
+                        local fight = T and here > 0 and (here >= g.awake * (pack.was == "fight" and F.KEEP or F.START) or g.base <= F.EDGE)
                         pack.mode, pack.target = fight and "fight" or "meet", fight and T or nil
                         P.packs[#P.packs + 1] = pack
                         local w = g.way[at] or g.way[#g.way]

@@ -69,6 +69,7 @@ M.CFG = {
     FLEE_NEAR = 1100,    -- the Shurikens run from a fighter this close ...
     FLEE_R    = 1800,    -- ... or this close and coming at them: closing at CLOSING /s or more (a Valiant does 298; at 60 and 2200 they ran from
     CLOSING   = 150,     --     patrols that never came, game 20261222_184344)
+    SEND      = false,   -- x the shots that stun the whole raid: so many fly at it if they are there (user 2026-12-25: "1.35x the amount of shuriken needed to stun"); false = TAKE x its need
     RAID_CAP  = false,   -- n (air1, 9:05: "2 units need 30", all 15 waited at home and no strike went out 7:35-10:50): this many + those for its AA answer any raid, counted as for a strike
     ESC_STAND = false,   -- n (#267, 2026-12-25: 13 Shurikens with 3-16 fighters ran from ONE enemy fighter, most of the runs of 5 games): with n of our
                          -- fighters within STAND_R per enemy fighter there they do not run, and they go to a raid with fighters over it
@@ -433,6 +434,15 @@ function M.New(o)
 
     local function Launch(frame, t, need, home, strike)
         local n = min(#home, max(strike and ST.MIN or C.MIN_PACK, ceil(C.TAKE * need)))
+        if C.SEND and not strike then                                  -- (RAID_CAP says how few may go, this how many do)
+            local shots, _, aaW = 0, SW.Need(t, ST.NO_AA or {})
+            local recs = EI and EI.Records and EI.Records() or {}
+            for _, eid in ipairs(t.ids or {}) do
+                local d = Spring.GetUnitDefID(eid) or (recs[eid] and recs[eid].defID)
+                shots = shots + (d and ceil(Kind(d).mhp / C.EMP) or 2)
+            end
+            n = min(#home, max(n, ceil(C.SEND * shots) + aaW))
+        end
         table.sort(home, function(a, b)
             local da, db = (a.x - t.x) ^ 2 + (a.z - t.z) ^ 2, (b.x - t.x) ^ 2 + (b.z - t.z) ^ 2
             if da ~= db then return da < db end
