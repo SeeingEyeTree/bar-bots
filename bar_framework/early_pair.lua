@@ -1083,6 +1083,17 @@ local function Ring(frame, zones)
     end
     return ring
 end
+local POSTS
+-- TOUR.POST (scout_post.lua, #294): true = the scouts of this group stay where the enemy builds next.  Asked before MICRO's fight: a group of three spread over the map drove at one Grunt together
+-- (pa1 3:16-4:00: the one at their edge came 2,300 back for it, nothing killed)
+local function PostStep(frame, sq, list, zones, blasts)
+    if not C.TOUR.POST or not sq.tour or sq.lead or sq.play or sq.flood or not MM.Foe() then return false end
+    POSTS = POSTS or VFS.Include("LuaUI/Widgets/bar_framework/scout_post.lua").New({ C = C, EI = EI, Dist = Dist, SafeRing = SafeRing, Move = Move, SetTarget = SetTarget, Log = Log, allyID = allyID,
+        RangeOf = function(d) return rangeOf[d] or S.range end }, C.TOUR.POST)
+    if not POSTS.Step(frame, list, zones, blasts, Ring(frame, zones)) then return false end
+    sq.mode, sq.target, sq.aim = "post", nil, POSTS.At(list, frame)            -- (aim: where the Gators lean to, SCOUT_K)
+    return true
+end
 local function TourStep(frame, sq, list, cx, cz, zones, blasts, picks, foe)
     local R = C.TOUR
     local rg = Ring(frame, zones)
@@ -1283,6 +1294,7 @@ local function StepSquad(frame, sq, zones, blasts, fresh, picks)
     end
 
     if sq.play == "follow" and PF and PF.Drive(frame, sq, list, cx, cz, zones, blasts) then return end
+    if C.TOUR and PostStep(frame, sq, list, zones, blasts) then return end
     local seenV, nearest = InSight(cx, cz)
     local limit = (sq.mode == "fight") and C.KEEP_RATIO or C.FIGHT_RATIO
     if C.MICRO and nearest then
