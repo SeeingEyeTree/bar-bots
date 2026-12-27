@@ -29,6 +29,8 @@ M.CFG = {
     GND_BASE = 4, GND_PER_INC = 150, GND_MAX = 10,      -- ground scouts (posts) wanted, the same way
     RING_E_N = 3,              -- air scouts orbiting the enemy footprint (filled first)
     RING_H_N = 2,              -- air scouts orbiting ours (filled second); the rest rove
+    HUNT_N = 0,                -- (2026-12-26, #328, user: "use scouts to hunt for any enemy units that sneak past and radar for vision all the time") air scouts, on top of AIR_*, that fly over the ground we control
+                               -- (WG.OurGround, gator_group MAPS) where no radar reaches, the stalest first, and to an enemy group lost on it; filled before the other jobs
     RING_POINTS = 8,           -- waypoints per ring (one per sector)
     RING_E_MARGIN = 1300,      -- the enemy ring: this far outside the farthest enemy building in each sector ...
     RING_E_MIN = 1800,         -- ... and never closer than this to the enemy centre
@@ -190,7 +192,7 @@ local function Want()
         local _, _, _, inc = Spring.GetTeamResources(D.teamID, "metal")
         income = inc or 0
     end
-    local air = math.min(C.AIR_MAX, C.AIR_BASE + math.floor(income / C.AIR_PER_INC))
+    local air = math.min(C.AIR_MAX, C.AIR_BASE + math.floor(income / C.AIR_PER_INC)) + C.HUNT_N
     local gnd = math.min(C.GND_MAX, C.GND_BASE + math.floor(income / C.GND_PER_INC))
     return air, gnd
 end
@@ -345,7 +347,15 @@ local function ZoneW(c)
     return C.W_MAP
 end
 
-local function PickCell(frame, ux, uz, taken)
+-- HUNT_N: 0 for ground that is not ours
+local function HuntW(c)
+    local O = D.WG and D.WG.OurGround
+    if not (O and O.Ours(c.x, c.z)) then return 0 end
+    if Spring.IsPosInRadar and Spring.IsPosInRadar(c.x, Spring.GetGroundHeight(c.x, c.z) or 0, c.z, D.allyID) then return 0.15 end
+    return 1
+end
+
+local function PickCell(frame, ux, uz, taken, ZoneW)
     local best, bestS
     for idx, c in ipairs(cells) do
         if not taken[idx] then
@@ -353,7 +363,7 @@ local function PickCell(frame, ux, uz, taken)
             if age > 0.05 then
                 local s = ZoneW(c) * age * (1 + C.ENEMY_BONUS * c.enemy + (c.struct and C.STRUCT_BONUS or 0)) / (1 + c.danger)
                 s = s / (1 + Dist(ux, uz, c.x, c.z) / C.DIST_SCALE)
-                if not bestS or s > bestS then best, bestS = idx, s end
+                if s > 0 and (not bestS or s > bestS) then best, bestS = idx, s end
             end
         end
     end
@@ -459,7 +469,7 @@ local function Orbit(uid, u, pts, frame, x, z)
 end
 
 local function AssignAir(frame)
-    local list, n = {}, { ringE = 0, ringH = 0, rover = 0 }
+    local list, n = {}, { ringE = 0, ringH = 0, rover = 0, hunt = 0 }
     for uid, u in pairs(units) do
         if u.kind == "air" then
             if not spGetUnitDefID(uid) then units[uid] = nil
@@ -479,6 +489,7 @@ local function AssignAir(frame)
             end
         end
     end
+    Fill("hunt", C.HUNT_N, { rover = true, ringH = true, ringE = true })
     Fill("ringE", C.RING_E_N, { rover = true })
     Fill("ringE", C.RING_E_N, { ringH = true })
     Fill("ringH", C.RING_H_N, { rover = true })
@@ -488,7 +499,7 @@ local function AssignAir(frame)
     end
     -- orders
     local taken = {}
-    for _, uid in ipairs(list) do local u = units[uid]; if u.job == "rover" and u.cell then taken[u.cell] = true end end
+    for _, uid in ipairs(list) do local u = units[uid]; if (u.job == "rover" or u.job == "hunt") and u.cell then taken[u.cell] = true end end
     for _, uid in ipairs(list) do
         local u = units[uid]
         local x, _, z = spGetUnitPosition(uid)
@@ -528,7 +539,7 @@ local function AssignAir(frame)
                 local c = u.cell and cells[u.cell]
                 if not c or Dist(x, z, c.x, c.z) <= C.ARRIVE or frame - (u.cellF or 0) >= C.REPICK or frame - c.seen < 150 then
                     if u.cell then taken[u.cell] = nil end
-                    u.cell, u.cellF = PickCell(frame, x, z, taken), frame
+                    u.cell, u.cellF = PickCell(frame, x, z, taken, u.job == "hunt" and HuntW or ZoneW), frame
                     if u.cell then taken[u.cell] = true end
                     c = u.cell and cells[u.cell]
                 end
@@ -605,7 +616,7 @@ function M.Step(frame)
         state.gndOn = state.gndOn or (frame >= C.GND_FRAME and income >= C.GND_INCOME)
         local req = LO.FirstLabsReady or function() return true end
         if state.airOn then
-            LO.Request("wing:air", { picks = { ROLES.Get("scout_air") }, n = math.max(0, airWant - airHave - airB), tier = C.ORDER_TIER, budget = false,
+            LO.Request("wing:air", { picks = { ROLES.Get("scout_air") }, n = math.max(0, airWant - airHave - airB), tier = C.HUNT_N > 0 and "urgent" or C.ORDER_TIER, budget = false, held_ok = C.HUNT_N > 0 or nil,   -- (held_ok: the line's air lab makes them; without it none came in 10 min)
                                      require = req, free_labs = true })
             local st = LO.Status("wing:air")
             if st then airB = airB + st.queued + st.building end
@@ -630,9 +641,9 @@ function M.Step(frame)
         if D.EI and D.EI.Records then
             for _, rec in pairs(D.EI.Records()) do if rec.c and rec.c.mobile and frame - rec.frame <= 120 then vis = vis + 1 end end
         end
-        Spring.Echo(string.format("[SW] %s air %d/%d (+%d building; ringE %d ringH %d rover %d) ground %d/%d (+%d) posts %d/%d"
+        Spring.Echo(string.format("[SW] %s air %d/%d (+%d building; ringE %d ringH %d rover %d hunt %d) ground %d/%d (+%d) posts %d/%d"
             .. " | flees %d | cov60 %.0f%% enemy mobile in view %d | made %d/%d lost %d/%d | enemy ring %.0f outside %d buildings (r %.0f, push %.0f)",
-            Clock(frame), airHave, airWant, airB, jobs.ringE, jobs.ringH, jobs.rover, gndHave, gndWant, gndB, manned, #posts,
+            Clock(frame), airHave, airWant, airB, jobs.ringE, jobs.ringH, jobs.rover, jobs.hunt, gndHave, gndWant, gndB, manned, #posts,
             state.flees or 0, 100 * fresh / math.max(1, total), vis, state.made.air, state.made.ground, state.lost.air, state.lost.ground,
             C.RING_E_MARGIN, state.enemyBuildings or 0, state.enemyR or 0, state.push))
     end

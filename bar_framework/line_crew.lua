@@ -337,6 +337,10 @@ LC.BANDS_DEFAULTS = {
     -- spot of its strip in reach, as an interrupt (LC.BandRadar).  nil = off.  RADAR_FROM: not before this frame
     RADAR_GAP = nil,
     RADAR_FROM = 0,
+    -- RADAR_SEE (2026-12-26, #319, user: "you never want to let anything ~1300 elmos near your base for free"; 18 games: a third to half of the eco lost to raids went to groups first seen as they crossed
+    -- that line: a radar every RADAR_GAP says the CON is covered, so the second tower came at 7:12, at the back): a tower also where some place OUT beyond the builder, any way that is on the map,
+    -- has no radar within COVER, and none stands within GAP.  nil = off   { OUT = 1500, COVER = 1900, GAP = 700 }
+    RADAR_SEE = nil,
     -- AA (user 2026-12-22: "a little bit of aa in the base so it can't be flown over for free, just do Thistles for t1 ... don't want to spend too much"):
     -- the same way, a Thistle where no own ground AA building stands within GAP, from frame FROM, at most MAX standing.  nil = off
     AA = nil,            -- e.g. { FROM = 5 * 60 * 30, GAP = 1100, MAX = 6 }
@@ -1119,7 +1123,16 @@ function LC.BandRadar(crew, c, x, z, reach)
     if not gap or c.cmdr or not crew.defs.radar or crew.frame < (BC("RADAR_FROM") or 0) then return false end   -- (not the commander: its band is the start)
     if crew.frame - (c.radarCheckF or -1e9) < 90 then return false end
     c.radarCheckF = crew.frame
-    if RadarNear(crew, x, z, gap) then return false end
+    if RadarNear(crew, x, z, gap) then
+        local S, blind = BC("RADAR_SEE"), false
+        if not S or RadarNear(crew, x, z, S.GAP) then return false end
+        for k = 0, 7 do
+            local px, pz = x + S.OUT * math.cos(k * math.pi / 4), z + S.OUT * math.sin(k * math.pi / 4)
+            if px > 0 and pz > 0 and px < Game.mapSizeX and pz < Game.mapSizeZ and not RadarNear(crew, px, pz, S.COVER) then blind = true; break end
+        end
+        if not blind then return false end
+        gap = S.GAP
+    end
     local sp = LC.NearestSpot(c.lane.nanoSpots or {}, x, z, reach) or LC.NearestSpot(crew.L.nanos, x, z, reach)
     if not sp then return false end
     if IssueBuild(crew, c, sp, "radar") then

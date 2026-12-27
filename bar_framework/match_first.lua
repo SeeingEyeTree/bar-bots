@@ -20,6 +20,8 @@
 --   * GREED { S = 40, REST_S = 20, CONS = 2, CON = "corcv", UNTIL = 14:00, CREDIT = 0.4, SHARE = 0.1 } (user 2026-12-24: "a little bit more greed with the map control"): while map_control.lua says
 --     mb.mapControl.greed (nothing of theirs near us, our army on their side, units not paying now): S seconds without army orders and with CONS more cons, REST_S of army, and so on; ends at once
 --     with the control.  CREDIT of the metal of those seconds counts for SPENT (the T2 lab does not come later for it).  mb.greedNow: macro_runtime's army share is SHARE at most meanwhile.
+--   * SEE { UNIT = "corfav", N = 10, K = 1.2, FROM = 0, UNTIL = 12:00 } in MIX (nil = off; #333, user 2026-12-26: "lets just scout everything and only make gators at least early if we see we need them"): until the T2
+--     lab, no tanks while our ground army is worth K x theirs known or more; UNIT kept at N alive all that time.
 -- [MF] rows.
 local M = {}
 M.DEFAULTS = { UNIT = "corgator", BIG = "corraid", BIG_INC = 180, LABS = { "corvp", "coravp" }, MIN = 400, ON = 1.1, OFF = 1.2, PAUSE_S = nil, SPENT = 5000, FROM = 4 * 60 * 30, UNTIL = 10 * 60 * 30,
@@ -81,6 +83,19 @@ local function MixTick(C, frame, D, LO)
     local mbx = D.WG.MetalBot
     mbx.mixThen = S.t2 and true or nil
     local list = S.t2 and { { X.THEN or "corraid", 1 } } or X.UNITS
+    -- SEE: eyes first, tanks when we know of theirs
+    local E = X.SEE
+    if E and not S.t2 and frame <= (E.UNTIL or 12 * 60 * 30) then
+        local sd = UnitDefNames[E.UNIT or "corfav"]
+        local short = sd and (E.N or 10) - #(Spring.GetTeamUnitsByDefs(D.teamID, sd.id) or {}) or 0
+        if short > 0 then LO.Request("see", { picks = { sd.name }, n = math.min(short, 2), tier = "urgent", held_ok = true, over_cons = true, budget = false, require = false }) else LO.Drop("see") end
+        local enough = S.oursNow >= (E.K or 1.2) * S.foeNow
+        if enough ~= S.seeHold then
+            S.seeHold = enough
+            Log(frame, "tanks %s: ours %.0f, theirs %.0f known", enough and "HELD (none needed)" or "ordered", S.oursNow, S.foeNow)
+        end
+        if enough then for _, k in ipairs({ "match", "mixvs", "mix2", "mix3", "mix4" }) do LO.Drop(k) end S.push = false; return false end
+    elseif E then LO.Drop("see") end
     local lead = UnitDefNames[list[1][1]]
     -- SHARE_HOLD (nil = off; user 2026-12-24: "have the cap keep army spending at 25% till full t1"; game lu7m: 40-46% all the same): these orders are outside the labs' budget, so once the T2 lab
     -- stands they stop while the ground army has had more than its part of the metal.  Outmatched they go on for SHARE_HOLD seconds in all, as an eco cut may
@@ -213,6 +228,7 @@ function M.Tick(CFG, frame, D)
     end
     local em = mb.enemyModel
     local foe = em and em.cls and em.cls.army or 0
+    S.oursNow, S.foeNow = ours, foe
     local pause
     if C.SLOW and LO then foe, pause = SlowTick(C, frame, em, mb, foe, ours, LO) end
     if C.GREED and LO and not pause then pause = GreedTick(C, frame, mb, LO, D.income or 0) end

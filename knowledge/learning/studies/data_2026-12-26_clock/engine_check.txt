@@ -1,0 +1,2 @@
+side 0: placed unseen, engine 541, offline 541, both 541 | apart: median 1, over 200: 18 | step 1.17 ms mean, 3.13 worst 15 s | Doors 2.45 ms mean, 11.00 worst | tracked up to 303
+side 1: placed unseen, engine 357, offline 357, both 357 | apart: median 1, over 200: 15 | step 0.59 ms mean, 1.20 worst 15 s | Doors 2.00 ms mean, 10.00 worst | tracked up to 205

@@ -1,0 +1,21 @@
+raids of 2+ tanks: 117
+  AUC for "keeps half its units" (26): stay at the spot (seconds) 0.52 | share of runs that are free 0.51 | least it must meet 0.49 | eco on the best free run / its price 0.44
+  AUC for "killed something standing" (77): stay at the spot (seconds) 0.74 | share of runs that are free 0.73 | least it must meet 0.65 | eco on the best free run / its price 0.60
+  AUC for "killed a third of its price" (41): stay at the spot (seconds) 0.64 | share of runs that are free 0.64 | least it must meet 0.64 | eco on the best free run / its price 0.66
+  free runs   0-  0%: n  19 | lost  74% | killed something  36%, 0.10 metal per metal sent
+  free runs   0- 25%: n  23 | lost  75% | killed something  43%, 0.10 metal per metal sent
+  free runs  25- 60%: n  52 | lost  81% | killed something  76%, 0.32 metal per metal sent
+  free runs  60-100%: n  23 | lost  71% | killed something  86%, 0.16 metal per metal sent
+  spot says under 15 s, half of the runs free    n   2 | lost  99% | killed something  50%, 0.08 per metal
+  spot says under 15 s, few free                 n  43 | lost  81% | killed something  41%, 0.16 per metal
+  spot says 15 s+, half free                     n  34 | lost  71% | killed something  88%, 0.20 per metal
+  spot says 15 s+, few free                      n  38 | lost  76% | killed something  73%, 0.17 per metal
+THE NEXT 30 s, by how much the units moved (share of their top speed)
+  half of the runs free  kept moving (60%+)         n  31 | lost in 30 s  31% | standing eco killed in 30 s, per 1,000 metal sent   37
+  half of the runs free  in between                 n   2 | lost in 30 s 100% | standing eco killed in 30 s, per 1,000 metal sent  394
+  half of the runs free  mostly stood (under 30%)   n   3 | lost in 30 s  66% | standing eco killed in 30 s, per 1,000 metal sent    0
+  fewer free             kept moving (60%+)         n  59 | lost in 30 s  52% | standing eco killed in 30 s, per 1,000 metal sent  100
+  fewer free             in between                 n  17 | lost in 30 s  67% | standing eco killed in 30 s, per 1,000 metal sent  169
+  fewer free             mostly stood (under 30%)   n   5 | lost in 30 s  89% | standing eco killed in 30 s, per 1,000 metal sent   62
+  the user side: moved at 81% of top speed (median, n 31); all others 83%
+  those that kept moving: AUC for "lost under a fifth in 30 s": free runs 0.64, seconds at the spot 0.68, n 90 (36)

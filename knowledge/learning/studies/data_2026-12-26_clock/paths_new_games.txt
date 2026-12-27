@@ -1,0 +1,12 @@
+ {'KEEP': 1.5, 'REACT': 0.0, 'NANO': 7.0, 'AIR': 0.0, 'PIN': 0.3}
+  user/v5 side 0  trips  32 | way open  53%, straight  55%, same distance anywhere  61% (left an army, n 7) | did well 28% | AUC stay 0.78 straight 0.76 value 0.61 near 0.70
+  the other side  trips  46 | way open  48%, straight  59%, same distance anywhere  60% (left an army, n 14) | did well 28% | AUC stay 0.40 straight 0.42 value 0.51 near 0.31
+  all             trips  78 | way open  50%, straight  58%, same distance anywhere  60% (left an army, n 21) | did well 28% | AUC stay 0.56 straight 0.56 value 0.55 near 0.45
+  side 0: who could meet them on the way / their strength: went 1.45, straight 1.62, quiet 0.78 (means of 7 trips); went under straight in 57%
+  side 0: killed more than it lost, or drew 2 x its metal: 37% of 32 | AUC of that: stay 0.72 straight 0.70 near 0.55
+  side 1: who could meet them on the way / their strength: went 2.18, straight 1.61, quiet 1.35 (means of 13 trips); went under straight in 30%
+  side 1: killed more than it lost, or drew 2 x its metal: 56% of 46 | AUC of that: stay 0.50 straight 0.49 near 0.38
+curve: chance = 1/(1+(theirs/ours)^1.26), from 422 fights
+user (side 0 of u_/n_)   splits 20 | forecast there 62% -> 53% without them | falls under 10 points: 80% of splits, 79% of 43 ordinary moments with the same share gone | what stays is even or better (45%+): 55% of splits, 70% ordinary | the group is 23% of what is there | theirs near the army 45 s later: x1.03 after a split, x1.00 otherwise (medians)
+v5 alone (side 0 of v_)  splits 0: too few
+the bots on side 1       splits 23 | forecast there 67% -> 63% without them | falls under 10 points: 91% of splits, 94% of 40 ordinary moments with the same share gone | what stays is even or better (45%+): 69% of splits, 56% ordinary | the group is 14% of what is there | theirs near the army 45 s later: x1.00 after a split, x1.22 otherwise (medians)

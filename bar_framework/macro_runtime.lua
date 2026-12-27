@@ -835,12 +835,18 @@ local function OpeningPack(frame)
         end
         TS.pack = pk
     end
+    -- LAB_FROM (nil = off; #333, a short pack is over at 2:50 and the next lab stood half paid): the lab after the pack not before this frame
+    if pk.done and pk.labHold and frame >= P.LAB_FROM then
+        pk.labHold = nil
+        if trans then trans.packHold, trans.vpGo = nil, true end
+    end
     if pk.done or frame % 30 ~= 0 then return end
     local lab = TS.botLabID
     local lost = TS.botLabSeen and not (lab and spGetUnitDefID(lab))
     if pk.built >= #pk.order or lost or frame > (P.WAIT_UNTIL or 1e12) then
         pk.done = frame
-        if trans then trans.packHold, trans.vpGo = nil, true end
+        pk.labHold = P.LAB_FROM and frame < P.LAB_FROM and not lost or nil
+        if trans and not pk.labHold then trans.packHold, trans.vpGo = nil, true end
         Spring.Echo(string.format("[LN] %s opening pack over: %d of %d built%s; the air lab is next", Clock(frame), pk.built, #pk.order, lost and " (the lab is lost)" or ""))
         return
     end

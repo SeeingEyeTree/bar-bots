@@ -7,8 +7,12 @@ Per raid: when, units, metal; labs of theirs within 1500 and their tanks (metal)
 import sys,json,math,collections as C
 ST=json.load(open('knowledge/combat/unit_stats.json')); COST={}
 AIR={'corbw','corveng','corvamp','corape','corsent_','corshad','corhurc','corfink','corawac','corca','coraca','corvalk'}
-BLD={'corcv','corck','cornecro','coracv','corack','corca','coraca','cormlv'}; NO=AIR|BLD|{'corcom','corvrad','corseer','armcom'}
-LAB={'corlab','corvp','corap','coralab','coravp','coraap','corgant'}
+BLD={'corcv','corck','cornecro','coracv','corack','corca','coraca','cormlv'}; ARM_AIR={'armfig','armkam','armthund','armpeep','armhawk','armawac','armbrawl','armpnix','armlance','armblade','armatlas','armdfly','armsehak','armca','armaca'}      # (Armada and holiday toys: 2026-12-26, a game against a person)
+ARM_BLD={'armck','armcv','armack','armacv','armca','armaca','armrectr','armmlv','armfark','armconsul'}; TOY={'xmasball%d_%d'%(a,b) for a in range(1,4) for b in range(1,7)}
+AIR|=ARM_AIR; BLD|=ARM_BLD; NO=AIR|BLD|TOY|{'corcom','corvrad','corseer','armcom','armseer','armjam','armflea'}
+LAB={'armlab','armvp','armap','armalab','armavp','armaap','armshltx','corlab','corvp','corap','coralab','coravp','coraap','corgant'}
+import os
+LIFE=int(os.environ.get('RAID_LIFE','450'))    # a building counts as killed once it stood 15 s: under fire the bots place the same frame again and again (2026-12-26, clock step 2; 0 = the old count)
 def cost(n): return ST.get(n,{}).get('mass') or ST.get(n,{}).get('cost') or 100
 def load(p):
     U=C.defaultdict(lambda:({},{})); B={}
@@ -72,7 +76,7 @@ def run(p,s,m0,m1):
             for r in act:
                 P=[us[u][1:] for u in r['live']]; hit=lambda x,z:any(math.hypot(x-a,z-b)<=600 for a,b in P)
                 for b in B.values():
-                    if b[2]==e and f<b[1]<=nx and hit(b[4],b[5]) and not b[3].startswith('cordrag') : r['kb']+=1; r['kv']+=b[6]
+                    if b[2]==e and f<b[1]<=nx and b[1]-b[0]>=LIFE and hit(b[4],b[5]) and not b[3].startswith('cordrag') : r['kb']+=1; r['kv']+=b[6]
                 for u,v in U[f][e].items():
                     if v[0] in BLD and u not in U[nx][e] and hit(v[1],v[2]): r['kc']+=1; r['kv']+=cost(v[0])
         for r in act:

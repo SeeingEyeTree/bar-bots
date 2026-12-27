@@ -230,3 +230,67 @@ The user reviews new concepts: "Sometimes a bad abstraction might be created but
 - **Where it might break.**  Against a force as fast (fighters v fighters: leaving means showing the back); when the thing to protect cannot move.
 - **Status.**  `candidate`.
 - **Sources.**  `studies/2026-12-26_user_explains_fighters.md`.
+
+## Time budget (whose turn it is)
+
+- **Definition.**  At any place a side has a budget of seconds: from when its force arrives until the other side can bring more there, each unit at its own speed.  It is our turn where that budget is long enough for the job.  The faster
+  arm adds to many places at once, so it is counted as a pool, not as a group with a place.
+- **Why it matters.**  Fights, raids, the way in and what to do after a win become one question: where is our budget longest for what it buys?  It joins *reinforcement horizon* (who arrives before it is decided) and *mobility* (the fast side chooses).
+- **How it shows.**  12 games: tanks there now guess the winner of a round at 0.67, with 20 s of arrivals 0.70, with the Shurikens left over after their AA 0.81.  Raids were answered about as fast as the defenders could physically get there.
+- **How to measure.**  Ours / theirs at a place now and in N seconds, against who lost less; estimated against real seconds until outgunned.
+- **Where it might break.**  A long budget alone does not make a raid pay (0.60): what stands there counts too.  Measured with full view; unseen units make it a guess.  Something valuable enough may be worth it with the budget at zero (a raid that dies but stops the expansion).
+- **Status.**  `candidate`.  Could also be a revision of *reinforcement horizon*; the user's call.
+- **Sources.**  `studies/2026-12-26_whose_turn_is_it.md`; user 2026-12-26 on air at 3x the speed.
+
+## Free tests (the price of a loss in time)
+
+- **Definition.**  A force is free to risk when what it costs is a few seconds of what the side produces.  Sent where the enemy's army is not, it forces an answer; every answer but the exact one gives something away (an opening, free hits,
+  information, metal in towers).  Its worth is what it kills plus what the answer costs them.
+- **Why it matters.**  Winning odds decide where the army goes; they are the wrong question for a cheap party.  The same three units are precious early and free later.
+- **How it shows.**  User v UPG 9:48: 3 Gators (3 s of army) killed ~16 things and drew ~1,600 metal, forgotten by both.  12 games: 70% killed a standing building or con with under their own metal near, 16% beside the army.
+- **How to measure.**  Price = metal / army metal made per second; metal pulled toward it, as a share of their army; what it killed; what was hit elsewhere meanwhile (not measured yet).
+- **Where it might break.**  Early, with nothing new coming; under an air we cannot answer (the party dies unseen); parties that stand still; many "free" ones at once are an army.
+- **Status.**  `candidate`.
+- **Sources.**  User 2026-12-26; `studies/2026-12-26_free_tests.md`.
+
+## Caught or cut off (relative speed)
+
+- **Definition.**  A group on the move is only stopped by what is faster than it, or by what can get in front of it.  What is behind and no faster never arrives, however strong and however near.  So the question is not "how much is near" but
+  "how much can meet me on some way out", and a raid is safe while such a way stays open and it keeps moving.
+- **Why it matters.**  It makes places usable that look shut: the edge of a base with the whole army behind you.  It says what stops a raid: air, towers on the way, or units sent to where it is going, not to where it is.  The faster side picks its fights (Blitz 101 v Incisor 85, Brute 72).
+- **How it shows.**  Mirror 11:33-12:45: 24 Brutes ran along the back of the enemy base with 6-8k strength 300-580 behind and next to nothing ahead; 20 of 29 tanks left, 51 standing buildings gone.  12 games, raids that kept moving: 31% lost in 30 s where half the runs were free, 52% where fewer were.
+- **How to measure.**  Of the ways a group could run for 30 s, the share on which nothing worth half of it can meet it (`data_2026-12-26_clock/free_run.py`).
+- **Where it might break.**  As a forecast it is no better than the seconds at the spot (0.64 v 0.68, n 90).  Straight ways only; buildings in the way are not counted, for them or for us.  Needs air control.  Groups that stop get no use of it.
+- **Status.**  `candidate`.  Kin of *mobility* and *time budget*; the user's call whether it is its own.
+- **Sources.**  User 2026-12-26 on mirror 11:22-11:39; `studies/2026-12-26_whose_turn_is_it.md`.
+
+## Holdable ground (candidate, 2026-12-26, for the user to review)
+- **What:** the ground where, if both sides commit, we still have army value at the end: what we can bring there in time and keep sending, less what they can.  Not "where it is safe" and not "where we trade better".
+- **How far ahead:** about 20 s, counted from when we get there (user: 60 s is a different game; measured: 20 s from *now* says nothing about a place nobody has reached yet).
+- **Holds across** factions, tiers and unit types, with two limits per kind: how fast it gets there, and whether it may be there at all (Banishers at the edge, assault units inside).
+- **Its counterpart** is reachable ground: where a group can go, do damage and be gone before they are there in strength.  Raids use the second, armies the first.
+- **From:** user on the maps of allowed ground (#312, #313); `studies/2026-12-26_paths_to_value.md` sections 7-10.
+
+## One budget, many places (candidate, 2026-12-26, for the user to review)
+- **What it is.**  Each side has one amount of force: what stands now and what it makes in the time looked at.  Spent in one place it is gone from the others, so no place may be judged as if everything could come there.
+- **What follows.**  Taking the same amount out of both sides helps the side that is ahead.  Splitting off is good when ahead and bad when behind, unless the answer costs them more than what was sent (slow units, a long way, a wrong guess).
+- **Limit: distance.**  It only pulls from the middle if what answers cannot be back in time.  Beside their army one force does both jobs (games 8 and 9, `studies/2026-12-26_map_control.md` 15-16).
+- **Where from.**  The user, 2026-12-26: "They can send things to stop a raid but that pulls from their budget, so that makes the middle a little bit better."
+- **Evidence.**  `studies/2026-12-26_user_mirror2.md` 5: tells which raids come back; no better at calling the fight in the middle within 40 s.
+- **Holds across.**  Factions, tiers, air as well as ground (fighters over a raid are not over the middle).  Air is not measured.
+- **Status.**  `candidate`.
+
+## Knowing what you do not know (candidate, 2026-12-26, for the user to review)
+- **What it is.**  A map of where they are comes with a map of where they could be.  "Nothing seen there" and "nothing there" are different.
+- **What makes a place doubtful.**  Not how long ago we looked, but whether something we lost, or something they built, could have got there since.
+- **What follows.**  Doubt grows fast: after about 30 s without sight only a new look helps.  Look where doubt is high and it would hurt.
+- **Holds across.**  Factions and tiers; faster units spread doubt faster.  Measured on ground units only.
+- **Where from.**  The user, 2026-12-26: "the confidence we should have in our map based on how much we have seen in the past and what vision we have."  `studies/2026-12-26_air_and_trust_maps.md`
+- **Status.**  `candidate`.
+
+## Control first, then spend it (candidate, 2026-12-27, for the user to review)
+- **What it is.**  One kind of unit wins the place (fighters), another is what the place is for (air-to-ground).  The second is worth nothing without the first.
+- **What follows.**  Ask how much production can leave the first kind and still hold.  That is the budget for the second; past it both are lost.
+- **Holds across.**  Factions and tiers in the air.  On the ground perhaps: the front holds, raids spend what it can spare (`Space`, #339).  Not measured as one idea.
+- **Where from.**  The user, 2026-12-27, on the Air map.  `studies/2026-12-26_air_and_trust_maps.md`
+- **Status.**  `candidate`.

@@ -8,7 +8,7 @@
 -- ordered (at most every RADAR_RING_RETRY frames).  Plain build orders (no placer session): a con with an empty queue is given the open site
 -- nearest it.  Log rows: [LT] ... radar ring.
 -- Part of line_transition (bar_framework/line_transition.lua installs it).  Options read (LT.CFG): RADAR_RING RADAR_RING_FRAME RADAR_RING_CONS
--- RADAR_RING_N RADAR_RING_OUT RADAR_RING_COVER RADAR_RING_RETRY RADAR_RING_OFFSHOOTS
+-- RADAR_RING_N RADAR_RING_OUT RADAR_RING_COVER RADAR_RING_RETRY RADAR_RING_OFFSHOOTS RADAR_RING_LINE
 
 local M = {}
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
@@ -67,6 +67,43 @@ function M.Install(X)
             out[#out + 1] = { x = x, z = z }
         end
         return out
+    end
+
+    -- RADAR_RING_LINE { R = a tower's reach, IN = this far inside our ground, MIN = the least new ground worth a tower (cells of 384), BACK = the weight of ground behind our base, STEP = no further than this from a tower that stands (nil = anywhere:
+    -- game 10 2026-12-26: a con sent 3,300 to the far edge turned back from raiders three times, its first tower stood at 9:39; short steps leave something behind) }: up to n places, each the one that
+    -- uncovers most of our ground that no tower of ours reaches and no con of ours is on its way to cover
+    local function LineSites(T, radars, busy, x0, z0, L, n)
+        local O = T.WG and T.WG.OurGround
+        if not O then return {} end
+        local mb, r2, open, out = T.WG.MetalBot, (L.R or 1900) ^ 2, {}, {}
+        local ax, az = mb and mb.axisX or 0, mb and mb.axisZ or 0
+        local function Covered(x, z, l) for _, r in ipairs(l) do if (r.x - x) ^ 2 + (r.z - z) ^ 2 <= r2 then return true end end return false end
+        for _, c in ipairs(O.list) do
+            if not Covered(c.x, c.z, radars) and not Covered(c.x, c.z, busy) then
+                open[#open + 1] = { x = c.x, z = c.z, w = ((c.x - x0) * ax + (c.z - z0) * az < -600) and (L.BACK or 0.3) or 1 }
+            end
+        end
+        local into, cand = L.IN or 700, {}
+        for i, c in ipairs(O.list) do
+            local gi, gj = math.floor(c.x / O.cell), math.floor(c.z / O.cell)
+            if gi % 2 == 0 and gj % 2 == 0 and O.Ours(c.x + into, c.z) and O.Ours(c.x - into, c.z) and O.Ours(c.x, c.z + into) and O.Ours(c.x, c.z - into) then
+                local near = not L.STEP
+                for _, r in ipairs(near and {} or radars) do if (r.x - c.x) ^ 2 + (r.z - c.z) ^ 2 <= L.STEP ^ 2 then near = true; break end end
+                if near then cand[#cand + 1] = c end
+            end
+        end
+        for _ = 1, n do
+            local best, bv
+            for _, c in ipairs(cand) do
+                local v = 0
+                for _, o in ipairs(open) do if (o.x - c.x) ^ 2 + (o.z - c.z) ^ 2 <= r2 then v = v + o.w end end
+                if v >= (L.MIN or 20) and (not bv or v > bv) then best, bv = c, v end
+            end
+            if not best then break end
+            out[#out + 1] = { x = best.x, z = best.z, gain = bv }
+            for i = #open, 1, -1 do if (open[i].x - best.x) ^ 2 + (open[i].z - best.z) ^ 2 <= r2 then table.remove(open, i) end end
+        end
+        return out, #open
     end
 
     -- a legal spot near (x, z) for the tower
@@ -184,6 +221,13 @@ function M.Install(X)
                 end
             end
         end
+        local LN = C.RADAR_RING_LINE
+        if LN then
+            local cx, cz, busy = 0, 0, {}
+            for _, p in ipairs(pts) do cx, cz = cx + p.x / #pts, cz + p.z / #pts end
+            for uid, g in pairs(S.goal or {}) do if Spring.GetUnitDefID(uid) then busy[#busy + 1] = g end end
+            sites, FW = LineSites(T, radars, busy, cx, cz, LN, 3), {}
+        end
         -- open sites: no tower of ours within RADAR_RING_COVER
         local open = {}
         for _, s in ipairs(sites) do
@@ -241,7 +285,8 @@ function M.Install(X)
                     if not taken[i] and not (FW and Risk(T, s.x, s.z)) then
                         -- (FORWARD: the enemy's side first -- the front of the ring, the forward ones, its flanks, last its back)
                         local d = Dist(x, z, s.x, s.z)
-                        if FW then d = d + 3000 * ((s == S.sites[1] and 0) or (s.fwd and s.fwd) or ((s == S.sites[2] or s == S.sites[3]) and 1) or 4) end
+                        if LN then d = (d + 1500) / s.gain
+                        elseif FW then d = d + 3000 * ((s == S.sites[1] and 0) or (s.fwd and s.fwd) or ((s == S.sites[2] or s == S.sites[3]) and 1) or 4) end
                         if not bd or d < bd then best, bd = i, d end
                     end
                 end
@@ -254,7 +299,7 @@ function M.Install(X)
                         S.built = S.built + 1
                         S.goal[uid] = { x = sx, z = sz, f = frame }
                         Spring.Echo(string.format("[LT] %s radar ring: con %d builds %s at (%d, %d)%s%s (%d of %d sites open)", Clock(frame), uid,
-                            radarDef.name, sx, sz, s.off and (" for offshoot " .. s.off) or "", s.fwd and (" forward " .. s.fwd) or "", #open, #sites))
+                            radarDef.name, sx, sz, s.off and (" for offshoot " .. s.off) or "", s.fwd and (" forward " .. s.fwd) or s.gain and string.format(" uncovers %.0f cells", s.gain) or "", #open, #sites))
                     end
                 end
             end

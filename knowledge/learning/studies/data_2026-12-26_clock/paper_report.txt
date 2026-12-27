@@ -1,0 +1,62 @@
+FIGHTS: 218 rounds x 2 sides = 436 calls in 12 games
+  fog        AUC there now 0.694 | + 20 s 0.719 | + Shurikens beyond the AA 0.798
+  full view  AUC there now 0.729 | + 20 s 0.746 | + Shurikens beyond the AA 0.809
+  one number, the arena swing, no fitting: fog 0.794, full view 0.812; the same without the air: fog 0.745
+  behind on the ground (under 0.7), by the arena rule ahead with the air: won 0 of 0; behind and not lifted: won 11 of 78
+  fog, with the air: 90% range over which games are in it 0.73-0.87
+   says 0.0-0.2: won   8% of 83
+   says 0.2-0.4: won  27% of 86
+   says 0.4-0.6: won  53% of 148
+   says 0.6-0.8: won  75% of 53
+   says 0.8-1.0: won  81% of 66
+   user side  AUC 0.83, n 164; lost rounds: 55, of them called under 0.5: 43, under 0.35: 32
+   v5 alone   AUC 0.71, n 54; lost rounds: 18, of them called under 0.5: 11, under 0.35: 6
+   their side AUC 0.74, n 218; lost rounds: 159, of them called under 0.5: 129, under 0.35: 90
+  their ground in 20 s, true / believed: median 1.16, quartiles 1.00-1.36
+RAIDS of the user's side, 400+ metal, 5:30-12:00: 21
+  score  target first  9, in the first 3 11 of 21
+  nogun  target first  6, in the first 3  9 of 21
+  near   target first  9, in the first 3 11 of 21
+  rich   target first  2, in the first 3  6 of 21
+  picking 3 at random would give 7.2
+  buildings (15 s old or more) they killed: 222, of them known to the clock 20 s before: 46
+  only the 13 raids that killed one: in the first 3: 10; where the clock knew one of them: 6 of 7
+   u_mirror  7:27 sent  3329 killed  1325 at  3935, 5920 -> 10092, 5296 (11 buildings, 0 known, nearest place known 554 away) | places  9 | target is no 1 | first 3 (x, z, eco, way s, open s, score) [[9248, 5344, 9172, 146, 60, 17.8], [9136, 6651, 9001, 144, 56, 17.2]] | Shurikens 5
+   u_mirror  8:06 sent 11085 killed  1783 at  4222, 6080 -> 10042, 5762 (18 buildings, 2 known, nearest place known 444 away) | places 13 | target is no 2 | first 3 (x, z, eco, way s, open s, score) [[8752, 6272, 11660, 95, 60, 27.2], [9248, 5344, 9172, 107, 60, 25.4], [6416, 5952, 1140, 43, 60, 16.7]] | Shurikens 10
+   u_mirror 10:00 sent 18135 killed  1370 at  5528, 6221 ->  7477, 6104 (7 buildings, 2 known, nearest place known 943 away) | places 18 | target is no None | first 3 (x, z, eco, way s, open s, score) [[8680, 5864, 18619, 65, 60, 81.3], [9213, 6741, 13904, 77, 60, 74.6], [9742, 5747, 27707, 88, 60, 69.2]] | Shurikens 24
+   u_UPG     8:21 sent   685 killed     0 at  9630, 4006 -> 10170, 4929 (0 buildings, 0 known, nearest place known 1083 away) | places 10 | target is no None | first 3 (x, z, eco, way s, open s, score) [[9549, 5816, 11748, 21, 60, 11.3], [8440, 5912, 5060, 27, 60, 10.6], [9140, 7181, 237, 40, 60, 3.7]] | Shurikens 26
+   u_UPG     9:27 sent  3880 killed   130 at  6788, 5974 ->  6875, 6136 (0 buildings, 0 known, nearest place known 1388 away) | places 15 | target is no None | first 3 (x, z, eco, way s, open s, score) [[8252, 5963, 6550, 27, 60, 60.1], [9281, 6191, 19134, 50, 60, 48.6], [10116, 5849, 11040, 68, 60, 42.1]] | Shurikens 35
+   u_UPG     9:33 sent   463 killed   436 at  7148, 7447 ->  9151, 7659 (5 buildings, 1 known, nearest place known 156 away) | places 15 | target is no 2 | first 3 (x, z, eco, way s, open s, score) [[8392, 6188, 6550, 21, 60, 6.8], [9136, 7504, 1008, 24, 60, 6.6], [9336, 6616, 12718, 28, 60, 6.3]] | Shurikens 35
+   u_UPG    11:39 sent  1824 killed   290 at  7147, 8882 ->  9159, 8589 (6 buildings, 3 known, nearest place known 75 away) | places 27 | target is no 1 | first 3 (x, z, eco, way s, open s, score) [[9137, 8660, 836, 28, 38, 14.8], [9194, 7210, 3265, 38, 19, 13.0], [10192, 5827, 17348, 65, 25, 11.3]] | Shurikens 5
+   u_NEEDS   5:30 sent   463 killed     0 at  9553, 5287 ->  9392, 4678 (0 buildings, 0 known, nearest place known 798 away) | places  8 | target is no 1 | first 3 (x, z, eco, way s, open s, score) [[9158, 5441, 4075, 2, 60, 8.5], [9504, 6288, 8553, 10, 60, 7.7]] | Shurikens 0
+   u_NEEDS   9:42 sent  1079 killed     0 at 12048,10144 -> 11601, 9201 (0 buildings, 0 known, nearest place known 3051 away) | places 16 | target is no None | first 3 (x, z, eco, way s, open s, score) [[9357, 7134, 8215, 60, 60, 12.4], [9648, 5751, 17531, 76, 60, 11.1], [9160, 4866, 8359, 92, 60, 10.0]] | Shurikens 9
+   u_NEEDS   9:54 sent  2098 killed   390 at  6501, 8621 ->  8800, 8072 (2 buildings, 0 known, nearest place known 1091 away) | places 16 | target is no None | first 3 (x, z, eco, way s, open s, score) [[9357, 7134, 8215, 47, 60, 26.8], [8906, 5281, 13464, 62, 60, 23.9], [9569, 6174, 20705, 59, 26, 14.3]] | Shurikens 12
+   u_NEEDS  10:09 sent 26895 killed  3776 at  5942, 5653 ->  8393, 5806 (29 buildings, 7 known, nearest place known 166 away) | places 18 | target is no 1 | first 3 (x, z, eco, way s, open s, score) [[9212, 5766, 25200, 67, 60, 191.8], [8981, 6739, 16074, 66, 60, 145.3], [9160, 4866, 10514, 68, 60, 104.6]] | Shurikens 14
+   u_NEEDS  10:18 sent  2364 killed   922 at  7315, 3701 ->  9165, 4656 (11 buildings, 0 known, nearest place known 209 away) | places 18 | target is no 1 | first 3 (x, z, eco, way s, open s, score) [[8959, 4866, 9544, 28, 60, 35.7], [9648, 5751, 18034, 46, 60, 30.3], [9247, 6733, 17341, 53, 60, 28.4]] | Shurikens 15
+   u_DEF     5:30 sent  1337 killed  3062 at 10220, 8896 -> 10758,11160 (43 buildings, 0 known, nearest place known 1222 away) | places  4 | target is no None | first 3 (x, z, eco, way s, open s, score) [[9662, 10620, 5527, 21, 11, 1.8]] | Shurikens 0
+   u_DEF     9:06 sent  2989 killed  5776 at  9511, 6800 -> 10876,11018 (44 buildings, 15 known, nearest place known 238 away) | places 26 | target is no 1 | first 3 (x, z, eco, way s, open s, score) [[10752, 10144, 5344, 53, 34, 25.9], [10726, 11204, 3376, 69, 39, 24.4], [9808, 11008, 9726, 63, 25, 18.8]] | Shurikens 2
+   u_DEF    10:39 sent 10925 killed     0 at  7230, 4925 ->  8465, 5853 (0 buildings, 0 known, nearest place known 2717 away) | places 39 | target is no None | first 3 (x, z, eco, way s, open s, score) [[9755, 10332, 25582, 164, 60, 69.6], [9315, 11236, 19821, 184, 60, 64.2], [10676, 11155, 20662, 197, 60, 61.0]] | Shurikens 7
+   u_BLZ3    6:27 sent   763 killed     0 at  7259, 4643 ->  9224, 4632 (1 buildings, 0 known, nearest place known 671 away) | places 11 | target is no 1 | first 3 (x, z, eco, way s, open s, score) [[8976, 5456, 5390, 22, 60, 8.9], [9539, 6353, 15100, 35, 60, 7.8]] | Shurikens 8
+   u_BLZ3    9:48 sent  8703 killed     0 at  7006, 7522 ->  7727, 6881 (0 buildings, 0 known, nearest place known 865 away) | places 21 | target is no None | first 3 (x, z, eco, way s, open s, score) [[8701, 6607, 19276, 37, 60, 121.2], [8304, 5780, 12761, 43, 60, 114.4], [9225, 5812, 25482, 56, 60, 102.7]] | Shurikens 35
+   u_BLZ3   10:45 sent 17176 killed   230 at  6729, 6388 ->  7544, 6620 (0 buildings, 0 known, nearest place known 851 away) | places 25 | target is no None | first 3 (x, z, eco, way s, open s, score) [[8733, 6255, 22904, 39, 60, 197.4], [8813, 5331, 19119, 46, 60, 174.6], [9537, 6764, 19795, 57, 60, 161.7]] | Shurikens 62
+   u_BLZ2    6:42 sent  9307 killed  1674 at  3633, 6740 ->  8923, 5452 (37 buildings, 16 known, nearest place known 107 away) | places 11 | target is no 1 | first 3 (x, z, eco, way s, open s, score) [[9536, 5968, 11920, 91, 17, 1.7]] | Shurikens 6
+   u_BLZ2    7:27 sent  1868 killed     0 at  5735, 6264 ->  7307, 6581 (0 buildings, 0 known, nearest place known 1054 away) | places 13 | target is no None | first 3 (x, z, eco, way s, open s, score) [[8980, 6736, 16676, 48, 60, 22.4], [8951, 5327, 8014, 50, 60, 22.1]] | Shurikens 11
+   u_BLZ1    9:12 sent 26976 killed  2219 at  6686, 6102 ->  8049, 5787 (8 buildings, 0 known, nearest place known 378 away) | places 21 | target is no 1 | first 3 (x, z, eco, way s, open s, score) [[8733, 6255, 22959, 52, 60, 160.1], [8891, 5251, 15796, 61, 60, 132.4], [9539, 7111, 7900, 80, 60, 69.2]] | Shurikens 36
+VALUE by the true positions (eco killed per second of the group, per 1,000 metal of it); 133 raids of both sides
+  all                                    n 133 | went 4.0 (really open 12 s+: 72%, 388 eco, 20 s away) | clock 5.5 (really open 12 s+: 63%, 11602 eco, 39 s away) | nearest 3.4 (really open 12 s+: 36%, 4547 eco, 25 s away) | richest 4.2 (really open 12 s+: 46%, 23718 eco, 46 s away) | best there was 8.1
+  the user side                          n  39 | went 3.7 (really open 12 s+: 66%, 582 eco, 23 s away) | clock 6.0 (really open 12 s+: 61%, 12438 eco, 40 s away) | nearest 4.0 (really open 12 s+: 43%, 6036 eco, 28 s away) | richest 5.2 (really open 12 s+: 51%, 23623 eco, 59 s away) | best there was 8.1
+  raids that killed a standing building  n  71 | went 5.6 (really open 12 s+: 84%, 2750 eco, 30 s away) | clock 6.3 (really open 12 s+: 71%, 10753 eco, 42 s away) | nearest 4.1 (really open 12 s+: 47%, 4353 eco, 25 s away) | richest 4.6 (really open 12 s+: 47%, 23732 eco, 45 s away) | best there was 8.5
+  to 800 metal                           n  56 | went 4.3 (really open 12 s+: 53%, 330 eco, 17 s away) | clock 4.5 (really open 12 s+: 44%, 9350 eco, 28 s away) | nearest 2.7 (really open 12 s+: 19%, 5190 eco, 19 s away) | richest 2.9 (really open 12 s+: 17%, 22104 eco, 33 s away) | best there was 7.7
+  over 800                               n  77 | went 3.8 (really open 12 s+: 85%, 470 eco, 26 s away) | clock 6.3 (really open 12 s+: 77%, 13240 eco, 50 s away) | nearest 3.9 (really open 12 s+: 48%, 3938 eco, 29 s away) | richest 5.2 (really open 12 s+: 67%, 26129 eco, 53 s away) | best there was 8.4
+  clock against nearest: better 59%, worse 9%, same 30% | clock against where they went: better 58%, worse 30%
+SMALL PARTIES: 56; killed something 35%, paid 5%
+  AUC for "kills something": the clock's seconds until outgunned there 0.75, the true one 0.75 | "pays": 0.61, 0.57
+   clock says  0- 3 s: killed something  16% of 18
+   clock says  3-12 s: killed something  33% of 15
+   clock says 12-30 s: killed something  46% of 15
+   clock says 30-61 s: killed something  62% of 8
+  where the clock would have sent them: open by its count 23 s, truly 17 s (median), eco there 3707, way 31 s; where they went: truly 9 s
+   truly open 12 s or more: the clock's place 64%, theirs 43%
+  open for the rest of the army (eco, change; median, mean), all, n 56: 15 s before 283, 1617 | 15 s after 1325, 3548 | 30 s after 3542, 5640
+  open for the rest of the army (eco, change; median, mean), they sent 800+ more, n 31: 15 s before 230, 1374 | 15 s after 194, 1913 | 30 s after 2104, 4770
+  open for the rest of the army (eco, change; median, mean), under 800, n 25: 15 s before 331, 1919 | 15 s after 3019, 5574 | 30 s after 4960, 6718

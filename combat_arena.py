@@ -257,7 +257,11 @@ def scenarios(kind, budgets, levels, seed=1, sample=None, units=None):
         # --budgets = Shuriken counts, --vs = raids 'armflash:30' / 'armflash:20+armsam:3', --ctl-a = 'fight;bot;wave:aa_over=2'
         for foe, (name, cfg), n, rep in itertools.product(CTL_VS, CTL_VARIANTS, budgets, range(CTL_REPEAT)):
             comp = {u: int(k) for u, k in (p.split(":") for p in foe.split("+"))}
-            add({"kind": "stun", "a": {"units": {"corbw": int(n)}}, "b": {"units": comp}, "foe": foe, "foe_ctl": CTL_B, "hold_s": 25, "fight_s": 90,
+            us = units[0] if units and ":" in units[0] else ""      # (--units 'corgator:8+corraid:4': our ground fights theirs with them, stun.lua SWING)
+            side = {u: int(k) for u, k in (p.split(":") for p in us.split("+"))} if us else {}
+            if int(n):
+                side["corbw"] = int(n)
+            add({"kind": "stun", "a": {"units": side}, "b": {"units": comp}, "foe": foe, "us": us, "foe_ctl": CTL_B, "hold_s": 25, "fight_s": 90,
                  "ctl": {"a": {"name": name, "cfg": cfg} if cfg else name}, "variant": name + (json.dumps(cfg, sort_keys=True) if cfg else ""), "rep": rep}, 1)
     if kind == "wasp":
         # (2026-12-25, user: "testing how many wasps and shuriken it takes to kill aa ... just a bunch of fights with wasps so we can learn what fights they can win") combat_arena/wasp.lua,

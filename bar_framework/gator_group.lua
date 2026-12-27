@@ -44,9 +44,28 @@
 --                if they do die the recalim is closer to yout side"): N or more air-to-ground of theirs within R of the body, more than its own AA deals with (air_cover.lua) and fewer than GO x half of
 --                all their aircraft there in fighters of ours within FIG_R: "bare".  ACT: the body steps back toward home while it is, MAX_S seconds at most, then not again for REST_S; past MID of
 --                the way home it stays.  Without ACT only the "bare" rows (seconds bare, units it had and has)
+--   MAPS { ground_maps.lua's options }   (nil = off; user 2026-12-26, #315 #316, Blitz game 9:36: "the raid map sees a good path that I missed ... the bot just sends them at the labs and the window closes" /
+--                "the best raid targets are always just the edges of where the enemy eco is"): the body's place and way come from the raid map: the edge of their eco that is still open when it GETS there
+--                (every unit of theirs at its own speed, what their labs add), left when it shuts, never beside their labs.  DIVE's own choice counts only for their commander and FINISH.  Nothing open: no
+--                target on ground the control map gives to them; with none left, to the ground of ours that is furthest forward.
 -- [EP] "body" rows.
+--   MAPS.LINE   (false = off; #319, user 2026-12-26, a guard that called 56 tanks back from the front: "units need to be on the edge of where they are allowed to be, and respond if the enemy is trying to go
+--                around but never chase"): for each group of theirs on its way to our base, the place where it would come onto our ground; no more of the front than it is worth goes there along the edge, only
+--                units that are there before it, SHARE of the front at most.  They stand across its way, fight what comes within HOLD_R of the place, give ground if it is stronger, and run after nothing.
+--   MAPS.SPARE  (false = off; #319, user 2026-12-26: "you can't have army value doing nothing, not covering a raid, creating pressure, raiding"; "standing in an area you control changes nothing, but fighting at the
+--                edge can expand your map control and have more chances to raid"; game 4 10:27-11:15: the raid map sent the WHOLE main group at five buildings, through 40 of theirs, and the edge was left): the body
+--                stays on the edge and never dives by the raid map (their commander and FINISH stay DiveAt's).  A party of the units it does NOT need there raids: what is over HOLD x their strength within R of
+--                the body, SHARE of the body and MAX units at most, MIN strength to go; the raid map is made for the party, the rest pins.  No place open any more = they are the body's again.
 local M = {}
-M.DEFAULTS = { AIR = false, LINK = 450, COM_R = 750, EDGE_IN = 450, SCOUT_K = 3, START = 1.2, KEEP = 0.85, GO = 1.5, FOE_R = 1500, FOE_S = 20, BACK = 900, MID = 0.55, LEND_R = 900,
+--                KEEP_S: a place that shuts on the way is not given up for this long, unless more than KEEP_W x the party is within 900 of it (game 6: 5 of 8 parties were called off within 9 s)
+--                SPARE = { ... } over these numbers.  SPACE (false = off; #339, user 2026-12-26: "you are trading the space in the middle for space near the enemy base"): not HOLD x what stands at the front, but what we could
+--                do without at our own ring if they all pushed now (ground_math Space); the front may be outnumbered while they are out.  N = parties out at once, GAP_S apart, each at another spot (APART): a raid is never
+--                reinforced, the next one is cut from the front.  DEEP: this far from the body and cut off, a raid goes on killing instead of driving home through them.
+M.SPARE = { SPACE = false, N = 1, GAP_S = 0, APART = 2000, DEEP = 2500, HOLD = 1.2, R = 2500, SHARE = 0.4, MAX = 14, MIN = 1500, LEFT = 3, KEEP_S = 12, KEEP_W = 1.5 }
+-- SMALL (game 6, 8:00-14:00: 174 of the 190 s the whole main group stood in a fight began with less than a fifth of its strength in sight, up to 2,900 behind the edge): less than 1/SMALL of ours in sight = the nearest
+-- units worth SMALL_K x it deal with it, the others go on to the edge
+M.LINE = { SMALL = 5, SMALL_K = 2, NEAR = 900, SHARE = 0.5, LATE_S = 1, K = 1.1, HOLD_R = 900, STAY_S = 4 }
+M.DEFAULTS = { MAPS = false, AIR = false, LINK = 450, COM_R = 750, EDGE_IN = 450, SCOUT_K = 3, START = 1.2, KEEP = 0.85, GO = 1.5, FOE_R = 1500, FOE_S = 20, BACK = 900, MID = 0.55, LEND_R = 900,
                FORM = 4, FORM_R = 2500, DEF_R = 1100, DEF_K = 3, OUT_K = 1, SOLO = 6, SPOT = 2, SPOT_AHEAD = 420, SPOT_SIDE = 260, STICKY = 1.5, PAST = 500, SAY_S = 15, ELSE_S = 6, ELSE_R = 900, ELSE_FOR = 40, ELSE_K = 0.1,
                GROUP_FIGHT = false, SLOW_R = false, KEEP_CLEAR = false, SPOT_ONE = false, TRACE = false, ROW_N = 14, PER = 8, PER_R = 900, DEEP = false, DEEP_K = 2, WAY = false, OPEN = 4, WHOLE_R = false, TRAIL = false, CHASE = false, DIVE = false, FREE = false, SPLIT = false }
 --   WHOLE_R (nil = off; 2026-12-24, #248): where to go is judged with every unit of the body within this of its middle.  Weigh counts those within SIGHT_R (800), right for a fight in sight; a body of 60-90 is a
@@ -108,7 +127,7 @@ function M.New(X, cfg)
     end
     local AC = G.AIR and VFS.Include("LuaUI/Widgets/bar_framework/air_cover.lua")
     local bare = { s = 0, n = 0, lost = 0 }
-    local PHASE = { fight = "fight", strike = "fight", raid = "fight", dive = "go", to = "go", go = "go", ["hold off"] = "hold", regroup = "form", back = "back", join = "form" }
+    local PHASE = { fight = "fight", strike = "fight", raid = "fight", dive = "go", to = "go", go = "go", ["hold off"] = "hold", front = "go", regroup = "form", back = "back", join = "form" }
     local function Tell(frame, c, isBody, i)
         local W = WST.Get(WG)
         if not W.On() or #c.list == 0 then return end
@@ -123,6 +142,17 @@ function M.New(X, cfg)
     end
     local function Lean(x, z) return WST.Get(WG).Pull(x, z, "ground", "gators") end
     local target, com, backing, sayF, mode0, solo = nil, nil, false, -1e9, nil, nil
+    local GMAP = G.MAPS and VFS.Include("LuaUI/Widgets/bar_framework/ground_maps.lua").New{ WG = WG, teamID = Spring.GetMyTeamID(), allyID = Spring.GetMyAllyTeamID(), MM = MM, cfg = type(G.MAPS) == "table" and G.MAPS or nil } or nil
+    if type(G.MAPS) == "table" and G.MAPS.SPARE then
+        P.SP = {}
+        for k, v in pairs(M.SPARE) do P.SP[k] = v end
+        for k, v in pairs(type(G.MAPS.SPARE) == "table" and G.MAPS.SPARE or {}) do if M.SPARE[k] == nil then Spring.Echo("[EP] SPARE option '" .. tostring(k) .. "' is not one (typo?)") end P.SP[k] = v end
+    end
+    local gapS, gapN = 0, 0
+    local smallS = 0                                                 -- (MAPS.LINE: seconds with part of the body on a few)
+    local tally = { f = 0 }                                          -- (MAPS: looks a minute by what the body did)
+    function P.Maps(frame) if GMAP then GMAP.Step(frame) end end
+    function P.FoeDead(uid) if GMAP then GMAP.Dead(uid) end end
 
     local SO = G.SPLIT and VFS.Include("LuaUI/Widgets/bar_framework/split_off.lua") or nil
     local soH = {}
@@ -244,6 +274,7 @@ function M.New(X, cfg)
         for _, sq in ipairs(X.squads) do if sq.aim and not sq.lead and next(sq.units) then aims[#aims + 1] = { x = sq.aim.x, z = sq.aim.z, r = 500 } end end
         for _, rec in ipairs(EI.EcoRecords()) do
             local w = X.TargetWeight(rec.c, G.WAY)
+            if w > 0 and GMAP and GMAP.Known() and GMAP.Tone(rec.x, rec.z) <= 0 then w = 0 end     -- (MAPS: only on ground that is ours if both sides go there; 8:14 of the first game: 27 units sent at a wind behind their base)
             if G.CHASE and rec.c.mobile and (#body.list > G.CHASE or (UnitDefs[rec.defID] or {}).canFly) then w = 0 end
             if w > 0 and (not rec.c.mobile or frame - rec.frame <= 90) and Dist(rec.x, rec.z, rg.x, rg.z) <= 4000 and not (com and Dist(rec.x, rec.z, com.x, com.z) < G.COM_R) then
                 local i = math.floor((math.atan2(rec.z - rg.z, rec.x - rg.x) % (2 * math.pi)) / (2 * math.pi) * C.TOUR.SECT) % C.TOUR.SECT
@@ -380,6 +411,16 @@ function M.New(X, cfg)
             end
         end
         return best
+    end
+    -- MAPS: where the raid map sends the body, in the shape of a dive; old = DiveAt's (their commander and FINISH stay its own)
+    local function MapDive(frame, c, old, was)
+        if not G.MAPS.SPARE then GMAP.Body(c.list) end
+        if old and (old.com or P.leadNote == "FINISH") then return old end
+        if G.MAPS.SPARE then return nil end
+        local q = GMAP.Place(frame, Lean, com and frame - com.f <= 900 and com or nil)
+        if not q then return nil end
+        P.leadNote = string.format("MAP: there in %.0f s, open %.0f s", q.eta, q.open)
+        return { x = q.x, z = q.z, n = q.n, v = q.got, v0 = q.v, def = 0, key = was and was.pts and Dist(was.x, was.z, q.x, q.z) < 700 and was.key or "map" .. frame, pts = q.pts }
     end
     -- in there: every building round the body, PER units each, the nearest first (nanos before the rest: they reclaim us)
     local function DiveHit(frame, c, at)
@@ -657,7 +698,7 @@ function M.New(X, cfg)
         end
         return true
     end
-    function P.Out(uid) return SO ~= nil and SO.Has(uid) end      -- (on a small team of its own: not the home guard's; game so1n: 9 of 23 teams were taken apart by it within seconds)
+    function P.Out(uid) return SO ~= nil and SO.Has(uid) or P.posted ~= nil and P.posted[uid] ~= nil end      -- (on a small team of its own: not the home guard's; game so1n: 9 of 23 teams were taken apart by it within seconds)
     function P.Body() return P.body and P.body.x, P.body and P.body.z, P.body and P.body.n or 0 end
 
     -- sub-step timing ("epg/<part>" tags) while the profiler is on; the functions themselves otherwise
@@ -675,6 +716,176 @@ function M.New(X, cfg)
         X.Weigh = Timed("weigh", X.Weigh)
         if SO then SO.Step = Timed("split", SO.Step) end
     end
+    -- MAPS.LINE: who goes where along the edge; returns the units that are left for the body and the groups behind it
+    local posts, postN = {}, 0
+    function P.Posts() return posts end
+    local function Line(frame, units, hx, hz, zones)
+        local L, W = M.LINE, WST.Get(WG)
+        local old = posts
+        posts, P.posted = {}, {}
+        local b, front = P.body, GMAP.FrontAt()
+        if not b then for _, o in ipairs(old) do if W.On() then W.Drop("gators:post" .. o.id) end end return units end
+        local reach, total = 0.6 * Dist(b.x, b.z, hx, hz), 0
+        for _, u in ipairs(units) do u.w = GMAP.W(u.d) * X.HpFrac(u.uid); if Dist(u.x, u.z, hx, hz) >= reach and not (P.partyOf and P.partyOf[u.uid]) then total = total + u.w; u.fore = true end end
+        local left = L.SHARE * total
+        for _, th in ipairs(GMAP.Threats(frame, hx, hz)) do
+            local prev
+            for _, o in ipairs(old) do if not o.used and (o.id == th.id or Dist(o.gx, o.gz, th.gx, th.gz) < 500) then prev = o; break end end
+            if prev then prev.used = true end
+            if th.t > 0 and Dist(th.x, th.z, b.x, b.z) > L.NEAR and not (front and Dist(th.x, th.z, front.x, front.z) <= L.NEAR) then      -- (else it is the main group's own; one that is through is let go: the base's, or the air's)
+                local can = {}
+                for _, u in ipairs(units) do
+                    if u.fore and not P.posted[u.uid] then
+                        local d = Dist(u.x, u.z, th.x, th.z)
+                        local mine = prev and prev.uids[u.uid]
+                        if math.max(0, d - 200) / math.max(20, (UnitDefs[u.d].speed or 60) * 0.85) <= th.t + (mine and L.STAY_S or L.LATE_S) then can[#can + 1] = { u = u, k = d * (mine and 0.4 or 1) } end
+                    end
+                end
+                table.sort(can, function(p, q) if p.k ~= q.k then return p.k < q.k end return p.u.uid < q.u.uid end)
+                local p = { id = prev and prev.id or th.id, x = th.x, z = th.z, gx = th.gx, gz = th.gz, t = th.t, list = {}, uids = {}, w = 0, need = th.w, n = th.n }
+                for _, e in ipairs(can) do
+                    if p.w >= L.K * th.w or left <= 0 then break end
+                    p.list[#p.list + 1], p.uids[e.u.uid], P.posted[e.u.uid] = e.u, true, p
+                    p.w, left = p.w + e.u.w, left - e.u.w
+                end
+                if #p.list > 0 then
+                    posts[#posts + 1] = p
+                    if not prev then postN = postN + 1; X.Log(frame, "LINE %d: %d of ours (%.0f) along the edge to %.0f,%.0f, there before %d of theirs (%.0f) now at %.0f,%.0f, %.0f s", p.id, #p.list, p.w, p.x, p.z, th.n, th.w, th.gx, th.gz, th.t) end
+                elseif frame % 150 < C.EVERY then X.Log(frame, "LINE: nobody of the front is at %.0f,%.0f before %d of theirs (%.0f), %.0f s", th.x, th.z, th.n, th.w, th.t) end
+            end
+        end
+        local live = {}
+        for _, p in ipairs(posts) do
+            live[p.id] = true
+            local x, z, v = 0, 0, 0
+            for _, u in ipairs(p.list) do x, z, v = x + u.x, z + u.z, v + (UnitDefs[u.d].metalCost or 0) end
+            x, z = x / #p.list, z / #p.list
+            local foes, need, ours = X.Weigh({ allHalf = true }, p.list, x, z, zones)
+            local T
+            for _, e in ipairs(foes) do if not e.covered and Dist(e.x, e.z, p.x, p.z) <= L.HOLD_R then T = e; break end end
+            if T and ours >= need * G.KEEP then
+                local s = { list = p.list, x = x, z = z, lead = p.list[1].d, target = T.uid, mode = "fight" }
+                X.FightStep(frame, s, p.list)
+                P.fights[#P.fights + 1] = s
+                p.now = "fight"
+            else
+                local px, pz = p.x, p.z
+                if T then local d = math.max(1, Dist(T.x, T.z, hx, hz)); px, pz = T.x + (hx - T.x) / d * 650, T.z + (hz - T.z) / d * 650 end      -- (stronger: in front of it, giving ground)
+                Row(frame, p.list, px, pz, p.gx, p.gz)
+                p.now = "hold"
+            end
+            if W.On() then W.Post("gators:post" .. p.id, { owner = "gator_group", phase = p.now, x = x, z = z, tx = p.x, tz = p.z, value = v, units = p.uids }, frame) end
+        end
+        for _, o in ipairs(old) do if not live[o.id] and W.On() then W.Drop("gators:post" .. o.id) end end
+        local rest = {}
+        for _, u in ipairs(units) do if not P.posted[u.uid] then rest[#rest + 1] = u end end
+        return rest
+    end
+    -- MAPS.SPARE: who raids; returns the units that are left for the edge
+    local parties, cand, partyN, sentF, sayS = {}, nil, 0, -1e9, -1e9
+    function P.Party(frame, units)
+        local S, W = P.SP, WST.Get(WG)
+        P.posted = P.posted or {}
+        local by, rest, out = {}, {}, {}
+        for _, u in ipairs(units) do by[u.uid] = u; u.w = u.w or GMAP.W(u.d) * X.HpFrac(u.uid) end
+        local comNow = com and frame - com.f <= 900 and com or nil
+        local function Mid(l) local x, z = 0, 0; for _, u in ipairs(l) do x, z = x + u.x / #l, z + u.z / #l end return x, z end
+        local function Elsewhere(me)                                          -- (a new raid opens another spot, it does not follow the one that is out)
+            return function(x, z)
+                local k = Lean(x, z)
+                for _, p in ipairs(parties) do if p ~= me and Dist(x, z, p.at.x, p.at.z) < S.APART then k = k * 0.3 end end
+                return k
+            end
+        end
+        -- those that are out
+        local still = {}
+        for _, p in ipairs(parties) do
+            local l, why = {}, nil
+            for _, u in ipairs(p.list) do if by[u.uid] then l[#l + 1] = by[u.uid] end end
+            p.list = l
+            if #l < S.LEFT then why = "too few"
+            else
+                local x, z = Mid(l)
+                GMAP.Body(l, p.key)
+                local q = GMAP.Place(frame, Elsewhere(p), comNow, p.key)
+                if q then p.at, p.ok = q, frame
+                else
+                    local pw = 0
+                    for _, u in ipairs(l) do pw = pw + u.w end
+                    if frame - (p.ok or p.f) > S.KEEP_S * 30 then why = "nothing open" elseif GMAP.Near(x, z, 900) > S.KEEP_W * pw then why = "too many near it" end
+                    -- SPENT: deep in there with something left to kill it goes on killing: the way back leads through them, and nobody is sent for it
+                    if why and S.SPACE and P.body and Dist(x, z, P.body.x, P.body.z) > S.DEEP and G.DIVE then
+                        local n, ex, ez = 0, 0, 0
+                        for _, r in ipairs(EI.EcoRecords()) do if not r.c.mobile and Dist(r.x, r.z, x, z) <= G.DIVE.HIT_R then n, ex, ez = n + 1, ex + r.x, ez + r.z end end
+                        if n > 0 then p.at, why = { x = ex / n, z = ez / n, n = n, eta = 0, open = 0 }, nil; if not p.spent then p.spent = true; X.Log(frame, "PARTY %d is cut off, kills on: %d of %d left", p.id, #l, p.n) end end
+                    end
+                end
+            end
+            if why then
+                X.Log(frame, "PARTY %d over after %.0f s (%s): %d of %d left", p.id, (frame - p.f) / 30, why, #l, p.n)
+                GMAP.Body(nil, p.key)
+                if W.On() then W.Drop("gators:" .. p.key) end
+            else still[#still + 1] = p; for _, u in ipairs(l) do out[u.uid] = p end end
+        end
+        parties = still
+        for uid, q in pairs(P.posted) do if q.party and not out[uid] then P.posted[uid] = nil end end
+        -- who could go next; the raid map is asked for them
+        local b, now = P.body, false
+        if b and #parties < S.N and frame - sentF >= S.GAP_S * 30 then
+            local mine, total = {}, 0
+            for _, u in ipairs(units) do if P.inBody[u.uid] and not out[u.uid] then mine[#mine + 1] = u; total = total + u.w end end
+            local foe, spare, sp = GMAP.Near(b.x, b.z, S.R), nil, nil
+            if S.SPACE then sp = GMAP.Space(out); spare = sp and math.min(sp.spare, S.SHARE * total) or 0
+            else spare = math.min(total - S.HOLD * foe, S.SHARE * total) end
+            local q
+            if spare >= S.MIN then
+                local was, have = {}, cand and cand.next
+                for _, u in ipairs(cand and cand.list or {}) do was[u.uid] = true end
+                local function Key(u) return (was[u.uid] and -400 or 0) - 10 * (UnitDefs[u.d].speed or 0) + (have and Dist(u.x, u.z, have.x, have.z) or 0) end
+                table.sort(mine, function(p, r) local a, c = Key(p), Key(r); if a ~= c then return a < c end return p.uid < r.uid end)
+                local l, w = {}, 0
+                for _, u in ipairs(mine) do if #l >= S.MAX or w + u.w > spare then break end; l[#l + 1], w = u, w + u.w end
+                now = true
+                GMAP.Body(l, "party")
+                q = GMAP.Place(frame, Elsewhere(nil), comNow, "party")
+                cand = { list = l, next = q }
+                if q and #l >= S.LEFT and GMAP.RaidN("party") == #l then            -- (else the map was made for others: the next one is theirs)
+                    partyN = partyN + 1
+                    local p = { list = l, w = w, id = partyN, key = "party" .. partyN, f = frame, n = #l, at = q, ok = frame }
+                    parties[#parties + 1], cand, sentF, now = p, nil, frame, false
+                    GMAP.Body(l, p.key); GMAP.Hand("party", p.key)
+                    for _, u in ipairs(l) do out[u.uid] = p end
+                    X.Log(frame, "PARTY %d: %d of ours (%.0f of %.0f, theirs at the front %.0f%s) raid %d buildings at %.0f,%.0f, there in %.0f s, open %.0f s; %d out", p.id, p.n, w, total, foe,
+                        sp and string.format("; at our ring in %.0f s %.0f v %.0f", sp.T, sp.ours, sp.theirs) or "", q.n, q.x, q.z, q.eta, q.open, #parties)
+                end
+            end
+            if S.SPACE and frame - sayS >= 900 then
+                sayS = frame
+                X.Log(frame, "RAID? front %.0f v %.0f; at our ring in %.0f s %.0f v %.0f, may leave %.0f; %s", total, foe, sp and sp.T or -1, sp and sp.ours or -1, sp and sp.theirs or -1, spare, spare < S.MIN and "no space" or q and "a place is open" or "nothing open")
+            end
+        end
+        if not now then GMAP.Body(nil, "party") end
+        P.partyOf = next(out) and {} or nil
+        for _, p in ipairs(parties) do
+            local x, z = Mid(p.list)
+            local v, at, c = 0, p.at, { list = p.list, x = x, z = z, lead = p.list[1].d }
+            for _, u in ipairs(p.list) do v = v + (UnitDefs[u.d].metalCost or 0) end
+            if Dist(x, z, at.x, at.z) > G.DIVE.REACH or not DiveHit(frame, c, at) then
+                local wx, wz = at.x, at.z
+                if at.pts then local ax, az, last = OW.Ahead(at.pts, x, z, 900); if not last then wx, wz = ax, az end end
+                Row(frame, c.list, wx, wz, 2 * wx - x, 2 * wz - z)
+            end
+            local ids = {}
+            for _, u in ipairs(p.list) do
+                ids[u.uid] = true; P.partyOf[u.uid] = true; P.posted[u.uid] = { party = true }
+                local t = P.trace[u.uid] or {}; P.trace[u.uid] = t
+                t[#t + 1] = string.format("%.0f,%.0f party", u.x, u.z); if #t > 10 then table.remove(t, 1) end
+            end
+            if W.On() then W.Post("gators:" .. p.key, { owner = "gator_group", phase = "going", x = x, z = z, tx = at.x, tz = at.z, value = v, units = ids }, frame) end
+        end
+        for _, u in ipairs(units) do if not out[u.uid] then rest[#rest + 1] = u end end
+        return rest
+    end
     function P.Step(frame, zones, blasts)
         P.lent, P.fights = {}, {}
         trailOn = {}
@@ -687,7 +898,10 @@ function M.New(X, cfg)
         if not (hx and fx) then return end
         if com and com.f <= (P.comGone or -1) then com = nil end
         for _, rec in ipairs(EI.ArmedRecords()) do if rec.c.commander and rec.frame > (P.comGone or -1) then com = { x = rec.x, z = rec.z, f = rec.frame, uid = rec.uid } end end
-        local all = Clusters(Units())
+        local units = Units()
+        if GMAP and type(G.MAPS) == "table" and G.MAPS.LINE then units = Line(frame, units, hx, hz, zones) end
+        if GMAP and type(G.MAPS) == "table" and G.MAPS.SPARE and G.DIVE then units = P.Party(frame, units) end
+        local all = Clusters(units)
         if SO then soH.FallBack, soH.hx, soH.hz = FallBack, hx, hz end
         if #all == 0 then
             P.body, P.inBody = nil, {}
@@ -724,7 +938,9 @@ function M.New(X, cfg)
             if isBody then
                 P.worth = ours
                 local was = P.dive
+                if GMAP then P.leadNote = nil end
                 P.dive = G.DIVE and DiveAt(frame, c, arm) or nil
+                if GMAP then P.dive = MapDive(frame, c, P.dive, was) end
                 if P.dive and (not was or was.key ~= P.dive.key and frame - (P.diveF or -1e9) >= 150) then
                     P.diveF = frame
                     X.Log(frame, "body DIVES at %.0f,%.0f: %d buildings%s worth %.0f, %.0f known there or near enough to come, ours %.0f of %.0f (%d units), %.0f away, %s, guns there %.0f", P.dive.x, P.dive.z, P.dive.n, P.dive.com and " (their COMMANDER)" or "", P.dive.v, P.dive.def or 0,
@@ -752,6 +968,27 @@ function M.New(X, cfg)
                         P.fights[#P.fights + 1] = s
                     end
                     c.list, foes, need = rest, {}, 0
+                end
+            end
+            if isBody and GMAP and type(G.MAPS) == "table" and G.MAPS.LINE and not struck and not P.dive and #foes > 0 and #c.list >= 8 and need * M.LINE.SMALL <= ours then
+                local T
+                for _, e in ipairs(foes) do if not e.covered then T = e; break end end
+                if T then
+                    local l, on, rest, v = {}, {}, {}, 0
+                    for _, u in ipairs(c.list) do l[#l + 1] = u end
+                    table.sort(l, function(p, q) local a, b = Dist(p.x, p.z, T.x, T.z), Dist(q.x, q.z, T.x, T.z); if a ~= b then return a < b end return p.uid < q.uid end)
+                    for _, u in ipairs(l) do
+                        if v < M.LINE.SMALL_K * need or #on < 2 then on[#on + 1] = u; v = v + (u.v or 0) else rest[#rest + 1] = u end
+                    end
+                    if #rest > 0 then
+                        local sx, sz = 0, 0
+                        for _, u in ipairs(on) do sx, sz = sx + u.x / #on, sz + u.z / #on end
+                        local s = { list = on, x = sx, z = sz, lead = on[1].d, outrange = c.outrange, target = T.uid, mode = "fight" }
+                        X.FightStep(frame, s, on)
+                        P.fights[#P.fights + 1] = s
+                        smallS = smallS + C.EVERY / 30
+                        c.list, foes, need = rest, {}, 0
+                    end
                 end
             end
             local was = P.was and c.list[1] and P.was[c.list[1].uid]
@@ -782,7 +1019,7 @@ function M.New(X, cfg)
             elseif isBody and P.dive and need * G.DIVE.PASS <= ours then
                 local at = P.dive
                 mode = "dive"
-                local pts = dfld and dfld.Way(at.x, at.z)
+                local pts = at.pts or dfld and dfld.Way(at.x, at.z)
                 local qx, qz = Front(c, pts)
                 if Dist(qx, qz, at.x, at.z) > G.DIVE.REACH or not DiveHit(frame, c, at) then
                     local wx, wz = at.x, at.z
@@ -845,7 +1082,9 @@ function M.New(X, cfg)
                     local rg = X.Ring(frame, zones)                     -- (off the edge of their base on the target's side; before anything is known: on the way there)
                     local d = Dist(gx, gz, hx, hz)
                     local k = math.max(G.MID * L, d - (target and G.BACK or 1400 + (rg.R or 0))) / math.max(1, d)
-                    Row(frame, c.list, hx + (gx - hx) * k, hz + (gz - hz) * k, gx, gz)
+                    local sx, sz = hx + (gx - hx) * k, hz + (gz - hz) * k
+                    if GMAP then local px, pz = GMAP.Front(c.x, c.z, gx, gz); if px then sx, sz, mode = px, pz, "front" end end      -- (as far on as is ours)
+                    Row(frame, c.list, sx, sz, gx, gz)
                 elseif Dist(c.x, c.z, gx, gz) > 900 then
                     mode = "to"
                     local wx, wz = gx, gz
@@ -893,8 +1132,22 @@ function M.New(X, cfg)
             if isBody and (mode == "fight" or mode == "back") and mode ~= mode0 then
                 X.Log(frame, "body %s (%d units worth %.0f, %d groups behind): %d armed in sight worth %.0f at %.0f,%.0f", mode, #c.list, ours, #all - 1, #foes, need, c.x, c.z)
             end
-            if isBody then P.mode, P.needNow = mode, need; mode0 = mode; if mode ~= "hold off" then offF = nil end end
+            if isBody then P.mode, P.needNow = mode, need; mode0 = mode; if mode ~= "hold off" and mode ~= "front" then offF = nil end end
             c.now = mode
+            if GMAP and isBody then
+                local k = mode == "dive" and P.dive and P.dive.pts and "door" or mode
+                local fr = mode == "front" and GMAP.FrontAt()
+                if fr then gapS, gapN = gapS + Dist(c.x, c.z, fr.x, fr.z), gapN + 1 end
+                tally[k] = (tally[k] or 0) + 1
+                if frame - tally.f >= 1800 then
+                    tally.f = nil
+                    local s = {}
+                    for m, n in pairs(tally) do s[#s + 1] = string.format("%s %.0f", m, n * C.EVERY / 30) end
+                    table.sort(s)
+                    X.Log(frame, "MAPS the last minute, seconds: %s%s", table.concat(s, ", "), gapN > 0 and string.format("; %.0f from the edge while in front (now at %.0f,%.0f, the edge %.0f,%.0f); %d shifts so far, %.0f s with part of it on a few", gapS / gapN, c.x, c.z, (GMAP.FrontAt() or c).x, (GMAP.FrontAt() or c).z, postN, smallS) or "")
+                    tally, gapS, gapN = { f = frame }, 0, 0
+                end
+            end
             Tell(frame, c, isBody, _)
             if G.TRACE then
                 for _, u in ipairs(c.list) do

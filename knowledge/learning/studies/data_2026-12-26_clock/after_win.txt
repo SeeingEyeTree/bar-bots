@@ -1,0 +1,33 @@
+u_DEF ours           won   1 | left  2252 | to nearest building  697, 15 s  248, 30 s  530, 60 s  150 | alive  53% | killed something 100%, mean 11.0 bld  691 m | standing 15 s  0% | ratio 20 s 3.0
+u_DEF theirs         won   1 | left  5284 | to nearest building 4229, 15 s 4152, 30 s 3997, 60 s 3870 | alive  88% | killed something   0%, mean  0.0 bld    0 m | standing 15 s 17% | ratio 20 s 9.6
+u_NEEDS ours         won   5 | left  2235 | to nearest building 4103, 15 s 3278, 30 s 3220, 60 s 2617 | alive  89% | killed something   0%, mean  0.0 bld    0 m | standing 15 s  1% | ratio 20 s 5.3
+u_NEEDS theirs       won   4 | left  1173 | to nearest building 4749, 15 s 3769, 30 s 3033, 60 s 2076 | alive  77% | killed something  25%, mean  1.2 bld  246 m | standing 15 s  5% | ratio 20 s 24.1
+u_UPG ours           won  15 | left  3272 | to nearest building 2035, 15 s 1811, 30 s 2017, 60 s 1681 | alive  61% | killed something  20%, mean  1.5 bld  447 m | standing 15 s 22% | ratio 20 s 1.8
+u_UPG theirs         won   4 | left  2550 | to nearest building 1546, 15 s 1346, 30 s  977, 60 s  637 | alive  61% | killed something  50%, mean  2.5 bld  347 m | standing 15 s 13% | ratio 20 s 8.6
+u_mirror ours        won   7 | left  3625 | to nearest building 1289, 15 s 1132, 30 s 1100, 60 s  883 | alive  73% | killed something  71%, mean  8.6 bld  802 m | standing 15 s 14% | ratio 20 s 2.4
+u_mirror theirs      won   8 | left  2287 | to nearest building 2887, 15 s 2467, 30 s 3064, 60 s 3828 | alive  58% | killed something   0%, mean  0.0 bld    0 m | standing 15 s 24% | ratio 20 s 1.3
+v_BLZ1 ours          won   3 | left   822 | to nearest building 1607, 15 s 1593, 30 s 1810, 60 s 2099 | alive  39% | killed something   0%, mean  0.0 bld    0 m | standing 15 s 46% | ratio 20 s 0.4
+v_BLZ1 theirs        none
+v_BLZ2 ours          won   9 | left  2009 | to nearest building 4444, 15 s 3234, 30 s 2534, 60 s 1710 | alive  77% | killed something  11%, mean  0.8 bld  178 m | standing 15 s 11% | ratio 20 s 3.7
+v_BLZ2 theirs        won   1 | left  1544 | to nearest building 4575, 15 s 4262, 30 s 3866, 60 s 2046 | alive 100% | killed something   0%, mean  0.0 bld    0 m | standing 15 s  0% | ratio 20 s 3.8
+v_UPG1 ours          none
+v_UPG1 theirs        none
+v_UPG2 ours          won  15 | left  3674 | to nearest building 2584, 15 s 2490, 30 s 2384, 60 s 2423 | alive  59% | killed something   0%, mean  0.0 bld    0 m | standing 15 s  9% | ratio 20 s 1.1
+v_UPG2 theirs        won   5 | left 12726 | to nearest building 1067, 15 s  824, 30 s  971, 60 s 1278 | alive  23% | killed something  20%, mean  0.4 bld   36 m | standing 15 s  7% | ratio 20 s 1.8
+v_UPG3 ours          won   1 | left   274 | to nearest building  321, 15 s  753, 30 s 1869, 60 s 3529 | alive  50% | killed something 100%, mean  1.0 bld   43 m | standing 15 s  0% | ratio 20 s 0.5
+v_UPG3 theirs        none
+-- 3 - 6 min
+user                 won   1 | left  1096 | to nearest building 3502, 15 s 3069, 30 s 3374, 60 s 2850 | alive  87% | killed something   0%, mean  0.0 bld    0 m | standing 15 s  0% | ratio 20 s 8.3
+v5                   won   2 | left   685 | to nearest building  602, 15 s  765, 30 s 1468, 60 s 2798 | alive  37% | killed something  50%, mean  0.5 bld   21 m | standing 15 s 43% | ratio 20 s 0.8
+user ratio>1.5       won   1 | left  1096 | to nearest building 3502, 15 s 3069, 30 s 3374, 60 s 2850 | alive  87% | killed something   0%, mean  0.0 bld    0 m | standing 15 s  0% | ratio 20 s 8.3
+v5 ratio>1.5         none
+-- 6 - 9 min
+user                 won  14 | left  2098 | to nearest building 2165, 15 s 2066, 30 s 2229, 60 s 1806 | alive  71% | killed something  21%, mean  0.6 bld   60 m | standing 15 s 14% | ratio 20 s 1.7
+v5                   won  16 | left  1537 | to nearest building 3369, 15 s 3059, 30 s 2355, 60 s 2066 | alive  66% | killed something   0%, mean  0.0 bld    0 m | standing 15 s 12% | ratio 20 s 2.6
+user ratio>1.5       won   9 | left  1961 | to nearest building 2843, 15 s 2681, 30 s 2471, 60 s 2187 | alive  83% | killed something  11%, mean  0.3 bld   30 m | standing 15 s  2% | ratio 20 s 3.6
+v5 ratio>1.5         won   9 | left  1567 | to nearest building 4831, 15 s 3754, 30 s 2564, 60 s 1861 | alive  90% | killed something   0%, mean  0.0 bld    0 m | standing 15 s  0% | ratio 20 s 5.0
+-- 9 - 12 min
+user                 won  13 | left  9342 | to nearest building 1289, 15 s 1162, 30 s 1140, 60 s  646 | alive  65% | killed something  46%, mean  6.5 bld  936 m | standing 15 s 19% | ratio 20 s 2.2
+v5                   won  10 | left  4901 | to nearest building 2668, 15 s 2548, 30 s 2625, 60 s 3043 | alive  61% | killed something  10%, mean  0.7 bld  161 m | standing 15 s  9% | ratio 20 s 1.2
+user ratio>1.5       won  10 | left 10557 | to nearest building 1108, 15 s 1020, 30 s 1013, 60 s  633 | alive  74% | killed something  50%, mean  8.0 bld 1150 m | standing 15 s 20% | ratio 20 s 2.4
+v5 ratio>1.5         won   4 | left  3674 | to nearest building 5001, 15 s 4424, 30 s 3713, 60 s 3444 | alive  75% | killed something  25%, mean  1.8 bld  402 m | standing 15 s  3% | ratio 20 s 14.2

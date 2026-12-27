@@ -15,6 +15,10 @@
 --             cfg.stand: > 0 = a Shuriken nearer than this to an awake short-range enemy (range < 220) backs off between shots
 --             cfg.fan: > 0 = fly in as a line abreast, this far apart, until 620 from the raid
 --             cfg.flee: the pack leaves when under this share of it is alive (0 = never)
+--
+-- SWING (2026-12-26, #304, user: "a 2.5k vs 5k ground position can very quickly be turned into a ground win"): side a has ground units too (--units 'corgator:8+corraid:4').  Both
+-- grounds FIGHT at each other's middle, AA trucks 220 behind their tanks; the Shurikens start 800 behind ours and go in when the grounds are cfg.gap (700) apart.
+-- Ends when one ground army is dead.  Row: ga0 / ga1 / gb0 / gb1 = metal of ours / theirs at the start / end, sh1 = Shurikens left.
 local M = {}
 local AA_RANGE = 500                       -- a ground unit that shoots air from further than this is AA
 local PACE = 200
@@ -54,6 +58,17 @@ end
 function M.Spawn(c, sc, ca, cb)
     local dir = sc.west and 1 or -1        -- side b drives toward -dir
     c.ax, c.bx = c.cx - dir * 500, c.cx + dir * 1700
+    local gnd, shu = {}, {}
+    for name, n in pairs(ca) do if name == "corbw" then shu[name] = n else gnd[name] = n end end
+    if next(gnd) then
+        local tk, aa = {}, {}
+        for name, n in pairs(cb) do local s = Info(UnitDefNames[name].id); if s.dps_a > 0 and s.range_a > AA_RANGE then aa[name] = n else tk[name] = n end end
+        c.ax, c.bx = c.cx - dir * 700, c.cx + dir * 700
+        GiveGrid(gnd, 0, c.ax, c.cz, -dir, 90, 8); GiveGrid(tk, 1, c.bx, c.cz, dir, 90, 8)
+        if next(aa) then GiveGrid(aa, 1, c.bx + dir * 380, c.cz, dir, 130, 6) end
+        if next(shu) then GiveGrid(shu, 0, c.ax - dir * 800, c.cz, -dir, 70, 10) end
+        return
+    end
     local ctl = (sc.ctl or {}).a
     local scat = type(ctl) == "table" and ctl.cfg and ctl.cfg.scatter
     if scat then
@@ -99,6 +114,8 @@ function M.Start(c, f)
         end
     end
     for _, r in ipairs(c.units.b) do r.aa = r.s.dps_a > 0 and r.s.range_a > AA_RANGE end
+    for _, r in ipairs(c.units.a) do if UnitDefs[r.def].name ~= "corbw" then S.ground = true end end
+    if S.ground then S.g0 = { a = M.Metal(Alive(c, "a")), b = M.Metal(Alive(c, "b")) } end
     if S.name == "wing" then
         M.broker = M.broker or VFS.Include("LuaUI/Widgets/bar_framework/army_broker.lua")
         local cfg = {}
@@ -117,6 +134,22 @@ function M.Start(c, f)
             allyID = Spring.GetUnitAllyTeam(c.units.a[1].uid), base = function() return c.ax, c.cz end,
             groupOf = function() return { x = S.bx or c.bx, z = S.bz or c.cz } end }
     end
+end
+
+function M.Metal(list) local v = 0; for _, r in ipairs(list) do local d = UnitDefs[r.def]; if not d.canFly then v = v + (d.metalCost or 0) end end return v end
+-- both grounds FIGHT at the middle of the other's tanks, AA trucks stay behind their own; returns the gap between the two middles
+local function Grounds(c, S, f, own, foes)
+    local function Mid(l) local x, z, n = 0, 0, 0; for _, r in ipairs(l) do if not r.aa then local a, _, b = Spring.GetUnitPosition(r.uid); x, z, n = x + a, z + b, n + 1 end end if n > 0 then return x / n, z / n end end
+    local ax, az = Mid(own); local bx, bz = Mid(foes)
+    if (f - S.t0) % 30 == 0 then
+        for _, q in ipairs({ { own, bx, bz }, { foes, ax, az } }) do
+            if q[2] then for _, r in ipairs(q[1]) do
+                if r.aa and bx then Spring.GiveOrderToUnit(r.uid, CMD_MOVE, { bx + S.dir * 220, Gy(bx, bz), bz }, {})
+                elseif not r.aa then Spring.GiveOrderToUnit(r.uid, CMD_FIGHT, { q[2], Gy(q[2], q[3]), q[3] }, {}) end
+            end end
+        end
+    end
+    return ax and bx and sqrt((ax - bx) ^ 2 + (az - bz) ^ 2) or 0
 end
 
 local function DriveB(c, S, f, foes)
@@ -223,6 +256,14 @@ function M.Step(c, f)
     if (f - S.t0) % 3 ~= 0 then return end
     S.now = f
     local mine, foes = Alive(c, "a"), Alive(c, "b")
+    if S.ground then
+        local own, air = {}, {}
+        for _, r in ipairs(mine) do if UnitDefs[r.def].canFly then air[#air + 1] = r else own[#own + 1] = r end end
+        local gap = Grounds(c, S, f, own, foes)
+        if gap <= (S.cfg.gap or 700) then S.go = true end
+        if not S.go then return end
+        mine = air
+    end
     if #mine == 0 or #foes == 0 then return end
     local nSt, vSt, v, bx, bz, aaN, aaSt = 0, 0, 0, 0, 0, 0, 0
     for _, r in ipairs(foes) do
@@ -242,7 +283,7 @@ function M.Step(c, f)
         if t and S.contact then local tx, _, tz = Spring.GetUnitPosition(t)
             if tx then local d = sqrt((tx - x) ^ 2 + (tz - z) ^ 2); if d < 300 then S.dN, S.dSum = S.dN + 1, S.dSum + d end end end
     end
-    if (f - S.t0) % 15 == 0 then DriveB(c, S, f, foes) end
+    if (f - S.t0) % 15 == 0 and not S.ground then DriveB(c, S, f, foes) end
     if S.name == "fight" then
         if (f - S.t0) % 90 == 0 then for _, u in ipairs(mine) do Spring.GiveOrderToUnit(u.uid, CMD_FIGHT, { S.bx, Gy(S.bx, S.bz), S.bz }, {}) end end
     elseif S.name == "wing" then
@@ -287,12 +328,23 @@ end
 
 function M.Done(c, f)
     local S = c.stun
+    if S.ground then
+        local a, b = M.Metal(Alive(c, "a")), 0
+        for _, r in ipairs(Alive(c, "b")) do if not r.aa then b = b + 1 end end
+        return a == 0 and "ground_lost" or b == 0 and "ground_won" or nil
+    end
     if S.contact and f - S.contact >= (c.sc.hold_s or 25) * 30 then return "held_time" end
     if f - S.t0 > 60 * 30 then return "no_contact" end
 end
 
 function M.Row(c, f)
     local S = c.stun
+    if S.ground then
+        local sh, sh0 = 0, 0
+        for _, r in ipairs(Alive(c, "a")) do if UnitDefs[r.def].canFly then sh = sh + 1 end end
+        for _, r in ipairs(c.units.a) do if UnitDefs[r.def].canFly then sh0 = sh0 + 1 end end
+        return { ctl = S.name, cfg = S.cfg, foe = c.sc.foe, us = c.sc.us, n = sh0, sh1 = sh, ga0 = S.g0.a, gb0 = S.g0.b, ga1 = M.Metal(Alive(c, "a")), gb1 = M.Metal(Alive(c, "b")), best = S.best, held = S.n2 and S.s2 / S.n2 or 0, series = S.series }
+    end
     return { ctl = S.name, cfg = S.cfg, foe = c.sc.foe, n = #c.units.a, nb = #c.units.b, foe_ctl = c.sc.foe_ctl or "move", contact = S.contact and (S.contact - S.t0) / 30 or -1,
              best = S.best, t50 = S.t50 or -1, t90 = S.t90 or -1, t100 = S.t100 or -1, tAA = S.tAA or -1, lossAA = S.lossAA or -1, loss90 = S.loss90 or -1,
              loss = #c.units.a - #Alive(c, "a"), held = S.n2 and S.s2 / S.n2 or 0, dist = S.dN > 0 and S.dSum / S.dN or 0,

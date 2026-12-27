@@ -1,0 +1,28 @@
+UNSEEN enemy army units (samples; one unit counts each time it is lost)
+  10 s: n 1364 ( 9% more were dead) | off by, median: clock  351, last seen  561 | mean  395 /  508 | within 600: 78% / 55% | clock nearer 52%, further 20% | called lost  0%
+  20 s: n  792 (15% more were dead) | off by, median: clock  730, last seen  909 | mean  763 /  882 | within 600: 40% / 32% | clock nearer 49%, further 21% | called lost  0%
+  30 s: n  516 (23% more were dead) | off by, median: clock 1045, last seen 1153 | mean 1034 / 1091 | within 600: 33% / 33% | clock nearer 39%, further 16% | called lost  1%
+  60 s: n  188 (61% more were dead) | off by, median: clock 1438, last seen 1475 | mean 1642 / 1660 | within 600: 27% / 28% | clock nearer 11%, further  7% | called lost  1%
+    u_DEF side 0 10s 295/362 (n 314) 30s 522/463 (n 71)
+    u_DEF side 1 10s 306/623 (n 135) 30s 1128/1135 (n 71)
+    u_NEEDS side 0 10s 362/558 (n 173) 30s 1238/1474 (n 67)
+    u_NEEDS side 1 10s 388/573 (n 291) 30s 1292/1340 (n 147)
+    u_BLZ3 side 0 10s 263/473 (n 190) 30s 441/453 (n 51)
+    u_BLZ3 side 1 10s 437/620 (n 261) 30s 1219/1203 (n 109)
+ENOUGH SHURIKENS (4 or more owned; truth = what stands there when they arrive)
+  their buildings            n  3239 | right  82% (always the commoner answer:  62%) | says enough: right  82% of 2286 | says not enough: right  83% of  953 | need believed 10.7, true 13.1
+  the biggest fight          n   152 | right  82% (always the commoner answer:  55%) | says enough: right  90% of   71 | says not enough: right  75% of   81 | need believed 15.2, true 14.8
+  8:00 on, buildings         n  3100 | right  82% (always the commoner answer:  63%) | says enough: right  82% of 2187 | says not enough: right  83% of  913 | need believed 10.8, true 13.2
+  10+ Shurikens, buildings   n  1867 | right  86% (always the commoner answer:  77%) | says enough: right  88% of 1550 | says not enough: right  77% of  317 | need believed 11.7, true 13.6
+THE SAME, charged for what we may not have seen (careful)
+  their buildings            n  3239 | right  80% (always the commoner answer:  62%) | says enough: right  92% of 1681 | says not enough: right  68% of 1558 | need believed 14.9, true 13.1
+  the biggest fight          n   152 | right  81% (always the commoner answer:  55%) | says enough: right  90% of   70 | says not enough: right  74% of   82 | need believed 15.3, true 14.8
+BY THE LAST LOOK, buildings: now: right 83%, "enough" right 88% of 466 | 1-20 s: right 86%, "enough" right 86% of 546 | 20-60 s: right 84%, "enough" right 86% of 547 | 1-3 min: right 81%, "enough" right 80% of 477 | 3 min+: right 72%, "enough" right 54% of 250
+    u_DEF side 0 right 79% of 767 (enough is true 58%)
+    u_DEF side 1 right 80% of 15 (enough is true 53%)
+    u_NEEDS side 0 right 79% of 907 (enough is true 59%)
+    u_NEEDS side 1 right 73% of 432 (enough is true 38%)
+    u_BLZ3 side 0 right 97% of 845 (enough is true 96%)
+    u_BLZ3 side 1 right 72% of 425 (enough is true 31%)
+THEIR GROUND IN 20 s, buildings: believed / true median 0.80 (quartiles 0.40-1.00), rank correlation 0.61
+THEIR GROUND IN 20 s, fights: believed / true median 0.96 (quartiles 0.83-1.03), rank correlation 0.95

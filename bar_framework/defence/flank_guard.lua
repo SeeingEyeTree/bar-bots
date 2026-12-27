@@ -8,8 +8,22 @@
 --           A raider a pack is on stays its raider while we know of it, whichever way it turns; one at our buildings stays there: whoever is there within STAY_S comes.
 --           It fights as soon as it is worth what is AWAKE there, the stunned ones first (JOIN_STRIKE).
 -- The units not needed go on forward.  O(raiders + groups x units x path steps) at 2 Hz.  "[EP] flank" rows; WAR op "flank:<n>".
+--   RING (nil = off; #319, user 2026-12-26: "you never want to let anything ~1300 elmos near your base for free ... you control the area around your base with what labs can make, not units at the front"):
+--           raids are what is this near the base itself (its middle + radius, not the forward buildings), or RING_S from it.  They are met by what is that near too, i.e. what the labs just made, also up to
+--           STAY_S late; nobody further forward is called back.  Radar dots count as the type they most likely are (enemy_intel GuessType).
+--           (First version, one game: 1300 of ANY building and everybody loose: their whole army was one "raid", 56 tanks were called back from the front to meet it, the main group was one unit.)
+--   FRONT (nil = off; with RING; #331, user 2026-12-26: "the front can be called back a little bit, you can take ~3 steps back to crush a raid but you can't over chase and they need to go back forward right after the
+--           raid"; "you can pull units from the front if you will lose control of the 1.3k around the base"): when what can meet a raid from home is worth less than HOME x the raid, units of the front come too, the nearest
+--           first, from at most OUT outside the base, at most SHARE of the front's worth.  They are let go when the raid is dead or out of the ring.  (8 of the user's games: with home tanks under 3x the raid the front came
+--           4 times of 5, 1,400-2,100 back, 16-38% of it, and was forward again after 70-99 s; with 3x or more 4 times of 26.)
+--   INSIDE (nil = off; #332, user 2026-12-26: "you do want to make the defenders stay between the raid and the base"; "making units to defend inside the base when it should be ... 1.3k outside"): { K = 0.8, LEAD_S = 4,
+--           OUT = 1300, NEAR = 150, COL = 12 }: the pack stands on the line from where the raid will be in LEAD_S to our base, at K of the raid's distance from our buildings, at most OUT from them, and moves along the
+--           inside with it (the shorter way: Incisors 85, Blitz 101); who has a raider within its range + NEAR fights, and all do once the raid is at our buildings.  (Game 12, 8:03: 13,000 ran beside 6,400 and
+--           1,200-4,900 of it was in range; the meeting point, the last one's to arrive, was at the edge of our buildings.)
 local M = {}
-M.CFG = { MEM_S = 30, JOIN_R = 900, RATIO = 2, START = 0.9, KEEP = 0.6, EDGE = 500, FRONT_R = 1300, REACH = 0.8, ETA_S = 75, BODY_MAX = 0.5, STEP = 250, LATE_S = 4, STAY_S = 25, TURN = 1500, SEEN_S = 2.5, MIN = 5 }
+--   BIG (nil = off; with RING and a long RING_S; #334): a group of fewer raiders than this counts only from 12 s before the ring, as before.  (Game 16, RING_S 30 for all: 193 answers from 6:00 to 10:59, 36-48 before, two
+--           thirds of them to 1-3 raiders; the front was 22% of our tanks at 9:00-10:59, 46-64% before, and the middle was lost.)
+M.CFG = { BIG = nil, INSIDE = nil, FRONT = nil, RING = nil, RING_S = 12, MEM_S = 30, JOIN_R = 900, RATIO = 2, START = 0.9, KEEP = 0.6, EDGE = 500, FRONT_R = 1300, REACH = 0.8, ETA_S = 75, BODY_MAX = 0.5, STEP = 250, LATE_S = 4, STAY_S = 25, TURN = 1500, SEEN_S = 2.5, MIN = 5 }
 
 -- X: early_pair's helpers { C, EI, MM, Dist, Need, HpFrac, FightStep, Move, SetTarget, Log, squads, LEADS, WAR }
 function M.New(X, own)
@@ -19,6 +33,29 @@ function M.New(X, own)
     local EI, MM, Dist, Need = X.EI, X.MM, X.Dist, X.Need
     local P = { units = {}, claimed = {}, packs = {} }
     local tracks, nextId, posted = {}, 1, {}
+    local IN = type(F.INSIDE) == "table" and { K = F.INSIDE.K or 0.8, LEAD_S = F.INSIDE.LEAD_S or 4, OUT = F.INSIDE.OUT or 1300, NEAR = F.INSIDE.NEAR or 150, COL = F.INSIDE.COL or 12 } or nil
+    local rangeOf = {}
+    local function RangeOf(d)
+        local r = rangeOf[d]
+        if not r then
+            r = 0
+            for _, w in ipairs((UnitDefs[d] or {}).weapons or {}) do local wd = WeaponDefs and WeaponDefs[w.weaponDef]; if wd and (wd.range or 0) > r then r = wd.range end end
+            if r <= 0 then r = 230 end
+            rangeOf[d] = r
+        end
+        return r
+    end
+    -- INSIDE: where the pack stands (its middle) and the way it faces
+    local function Between(g, hx, hz)
+        local n = math.max(1, #g.list)
+        local x, z = MM.Clamp(g.x + g.vx / n * g.sp * IN.LEAD_S, g.z + g.vz / n * g.sp * IN.LEAD_S, 80)
+        local d = math.max(1, Dist(x, z, hx, hz))
+        local dx, dz = (x - hx) / d, (z - hz) / d                       -- (from our base out to it)
+        local want = math.max(120, math.min(IN.OUT, IN.K * MM.BaseDist(x, z)))
+        local s = d
+        while s > 100 and MM.BaseDist(hx + dx * s, hz + dz * s) > want do s = s - 60 end
+        return hx + dx * s, hz + dz * s, dx, dz
+    end
 
     local function Sees(x, z, a)
         local y = Spring.GetGroundHeight(x, z) or 0
@@ -36,6 +73,22 @@ function M.New(X, own)
                     local w = math.min(1, dt / 2)                     -- (over about 2 s: a raider's dodging is not its heading)
                     t.vx, t.vz = t.vx + ((rec.x - t.x) / dt - t.vx) * w, t.vz + ((rec.z - t.z) / dt - t.vz) * w
                     t.x, t.z, t.f, t.def = rec.x, rec.z, rec.frame, rec.defID
+                end
+            end
+        end
+        if F.RING and EI.Blips and EI.GuessType then
+            for uid, b in pairs(EI.Blips()) do
+                if b.moved and not b.air and frame - b.frame <= 60 then
+                    local t = tracks[uid]
+                    if not t then
+                        local q = EI.GuessType(uid)
+                        if q and q.defID then tracks[uid] = { uid = uid, x = b.x, z = b.z, f = b.frame, def = q.defID, vx = 0, vz = 0, dot = true } end
+                    elseif b.frame > t.f then
+                        local dt = (b.frame - t.f) / 30
+                        local w = math.min(1, dt / 2)
+                        t.vx, t.vz = t.vx + ((b.x - t.x) / dt - t.vx) * w, t.vz + ((b.z - t.z) / dt - t.vz) * w
+                        t.x, t.z, t.f = b.x, b.z, b.frame
+                    end
                 end
             end
         end
@@ -78,6 +131,7 @@ function M.New(X, own)
         local L = math.max(1, Dist(hx, hz, fx, fz))
         local ax, az = (fx - hx) / L, (fz - hz) / L
         local bAlong = bx and (bx - hx) * ax + (bz - hz) * az
+        local core = F.RING and MM.BaseRadius() + F.RING
         local list = {}
         for _, t in pairs(tracks) do
             local d = Dist(t.ex, t.ez, hx, hz)
@@ -90,7 +144,10 @@ function M.New(X, own)
                     front = math.sqrt(ex * ex + ez * ez) <= F.FRONT_R
                         or (t.ex - hx) * ax + (t.ez - hz) * az > bAlong and math.abs(ex * -az + ez * ax) <= F.FRONT_R
                 end
-                if held[t.uid] or (closing or t.base <= F.EDGE) and not front and t.base / math.max(20, t.sp) <= F.ETA_S then list[#list + 1] = t end
+                if core then
+                    t.far = d > core + (closing and 12 * math.max(20, t.sp) or 0)
+                    if d <= core + (closing and F.RING_S * math.max(20, t.sp) or 0) and not (front and d > Dist(bx, bz, hx, hz) - 200) then list[#list + 1] = t end
+                elseif held[t.uid] or (closing or t.base <= F.EDGE) and not front and t.base / math.max(20, t.sp) <= F.ETA_S then list[#list + 1] = t end
             end
         end
         table.sort(list, function(p, q) if p.base ~= q.base then return p.base < q.base end return p.uid < q.uid end)
@@ -104,6 +161,12 @@ function M.New(X, own)
             g.need, g.awake = g.need + v, (g.awake or 0) + v * (X.C.JOIN_STRIKE and X.Awake and t.age < F.SEEN_S and X.Awake(t.uid) or 1)      -- (what the Shurikens hold does not shoot)
             if t.sp > 10 then g.vx, g.vz = g.vx + t.vx / t.sp, g.vz + t.vz / t.sp end
             g.sp = math.max(g.sp, t.sp, 0.7 * t.top)
+            g.close = g.close or not t.far
+        end
+        if core and F.BIG then
+            local keep = {}
+            for _, g in ipairs(out) do if g.close or #g.list >= F.BIG then keep[#keep + 1] = g end end
+            return keep
         end
         return out
     end
@@ -141,21 +204,27 @@ function M.New(X, own)
         for _, o in ipairs(old) do for uid in pairs(o.foes) do held[uid] = true end end
         local groups = Groups(hx, hz, fx, fz, b and b.n >= 3 and b.x or nil, b and b.z, held)
         if #groups > 0 then
-            local pool, inBody = {}, 0
+            local pool, inBody, frontV = {}, 0, 0
             for _, sq in ipairs(X.squads) do
                 if not sq.find and not sq.via and not sq.flood and not sq.play then
                     for uid in pairs(sq.units) do
                         local x, _, z = Spring.GetUnitPosition(uid)
                         local d = x and Spring.GetUnitDefID(uid)
                         if d and X.LEADS[d] and not Spring.GetUnitIsBeingBuilt(uid) and not (PG and PG.Out(uid)) then
-                            local body = PG and PG.inBody[uid] or false
-                            if body then inBody = inBody + 1 end
-                            pool[#pool + 1] = { uid = uid, x = x, z = z, d = d, body = body, sp = math.max(20, (UnitDefs[d].speed or 60) * 0.85), v = Need(d) * X.HpFrac(uid) }
+                            local body, fr = PG and PG.inBody[uid] or false, false
+                            if F.RING and (body or Dist(x, z, hx, hz) > MM.BaseRadius() + F.RING + 300) then      -- (the front's: not called back, but for FRONT)
+                                body, fr = false, true
+                                frontV = frontV + Need(d) * X.HpFrac(uid)
+                            end
+                            if not fr or F.FRONT and Dist(x, z, hx, hz) <= MM.BaseRadius() + F.FRONT.OUT then
+                                if body then inBody = inBody + 1 end
+                                pool[#pool + 1] = { uid = uid, x = x, z = z, d = d, body = body, fr = fr, sp = math.max(20, (UnitDefs[d].speed or 60) * 0.85), v = Need(d) * X.HpFrac(uid) }
+                            end
                         end
                     end
                 end
             end
-            local left = math.floor(inBody * F.BODY_MAX)
+            local left, frontLeft = math.floor(inBody * F.BODY_MAX), F.FRONT and frontV * F.FRONT.SHARE or 0
             for _, g in ipairs(groups) do
                 if g.need >= F.MIN then
                     Way(g, hx, hz)
@@ -169,15 +238,19 @@ function M.New(X, own)
                     local can = {}
                     for _, u in ipairs(pool) do
                         if not u.used then
-                            local k
+                            local k, late
                             for i, w in ipairs(g.way) do
                                 if math.max(0, Dist(u.x, u.z, w.x, w.z) - 250) / u.sp <= w.t + (i == #g.way and (g.base <= F.EDGE and F.STAY_S or F.LATE_S) or 0) then k = i; break end
                             end
                             local mine = prev and prev.units[u.uid]
+                            if not k and F.RING and not u.body and not (mine and Dist(u.x, u.z, g.x, g.z) < 900) then      -- (a loose one comes all the same: it kills buildings there, it does not run through)
+                                local w = g.way[#g.way]
+                                if math.max(0, Dist(u.x, u.z, w.x, w.z) - 250) / u.sp <= w.t + F.STAY_S then k, late = #g.way, true end
+                            end
                             if not k and mine and Dist(u.x, u.z, g.x, g.z) < 900 then k = 1 end      -- (right behind it: stay on it)
                             if k then
                                 local w = g.way[k]
-                                can[#can + 1] = { u = u, k = k, c = Dist(u.x, u.z, w.x, w.z) * (mine and 0.3 or 1) + (u.body and not mine and 900 or 0) }
+                                can[#can + 1] = { u = u, k = k, late = late, c = Dist(u.x, u.z, w.x, w.z) * (mine and 0.3 or 1) + (u.body and not mine and 900 or 0) + (late and 5e4 or 0) + (u.fr and 1e5 or 0), mine = mine }
                             end
                         end
                     end
@@ -187,12 +260,13 @@ function M.New(X, own)
                     for _, e in ipairs(can) do
                         if have >= F.RATIO * g.need then break end
                         local u = e.u
-                        if not u.body or left > 0 then
+                        if (not u.body or left > 0) and (not u.fr or frontLeft >= u.v and (e.mine or have < F.FRONT.HOME * g.need or bodyN > 0)) then
+                            if u.fr then frontLeft, bodyN = frontLeft - u.v, bodyN + 1 end
                             if u.body then left, bodyN = left - 1, bodyN + 1 end
                             u.used = true
                             have = have + u.v
                             if Dist(u.x, u.z, g.x, g.z) <= F.JOIN_R then here = here + u.v end
-                            if e.k > at then at = e.k end
+                            if e.k > at and not ((e.late or u.fr) and #pack.list > 0) then at = e.k end       -- (the first ones do not wait for a late one)
                             pack.units[u.uid], P.units[u.uid] = true, true
                             pack.list[#pack.list + 1] = u
                             pack.lead = u.d
@@ -211,11 +285,37 @@ function M.New(X, own)
                         P.packs[#P.packs + 1] = pack
                         local w = g.way[at] or g.way[#g.way]
                         if pack.mode ~= pack.was then
-                            X.Log(frame, "flank %s %d: %d raiders worth %.0f at %.0f,%.0f (%.0f from our buildings, %d of them out of sight), %d of ours worth %.0f (%d from the main group), %.0f of it there, meeting at %.0f,%.0f in %.0f s",
+                            X.Log(frame, "flank %s %d: %d raiders worth %.0f at %.0f,%.0f (%.0f from our buildings, %d of them out of sight), %d of ours worth %.0f (%d from the front), %.0f of it there, meeting at %.0f,%.0f in %.0f s",
                                 pack.mode, pack.id, #g.list, g.need, g.x, g.z, g.base, (function() local n = 0; for _, t in ipairs(g.list) do if t.age > F.SEEN_S then n = n + 1 end end return n end)(),
                                 #pack.list, have, bodyN, here, w.x, w.z, w.t)
                         end
-                        if fight then X.FightStep(frame, pack, pack.list)
+                        if IN and g.base > 150 then
+                            local px, pz, dx, dz = Between(g, hx, hz)
+                            local near, rest = {}, {}
+                            for _, u in ipairs(pack.list) do
+                                local md = 9e9
+                                for _, t in ipairs(g.list) do if t.age <= F.SEEN_S then md = math.min(md, Dist(u.x, u.z, t.ex, t.ez)) end end
+                                if fight and md <= RangeOf(u.d) + IN.NEAR then near[#near + 1] = u else rest[#rest + 1] = u end
+                            end
+                            pack.near = {}
+                            for _, u in ipairs(near) do pack.near[u.uid] = true end
+                            if #near > 0 then X.FightStep(frame, pack, near) end
+                            -- (side by side across its way, COL to a row, in the order they stand: nobody crosses)
+                            table.sort(rest, function(p, q)
+                                local a, b = -p.x * dz + p.z * dx, -q.x * dz + q.z * dx
+                                if a ~= b then return a < b end
+                                return p.uid < q.uid
+                            end)
+                            local rows = math.ceil(#rest / IN.COL)
+                            local cols = math.ceil(#rest / math.max(1, rows))
+                            for i, u in ipairs(rest) do
+                                local c, r = math.floor((i - 1) / rows), (i - 1) % rows
+                                local side, back = (c - (cols - 1) / 2) * 50, r * 55
+                                X.Move(frame, u.uid, px - dz * side - dx * back, pz + dx * side - dz * back)
+                                X.SetTarget(u.uid, nil)
+                            end
+                            w = { x = px, z = pz, t = 0 }
+                        elseif fight then X.FightStep(frame, pack, pack.list)
                         else
                             local d = math.max(1, Dist(g.x, g.z, hx, hz))
                             local dx, dz = (hx - g.x) / d, (hz - g.z) / d
@@ -258,7 +358,7 @@ function M.New(X, own)
                 local list = {}
                 for uid in pairs(p.units) do
                     local x, _, z = Spring.GetUnitPosition(uid)
-                    if x and free(uid) then list[#list + 1] = { uid = uid, x = x, z = z, d = Spring.GetUnitDefID(uid) } end
+                    if x and free(uid) and (not p.near or p.near[uid]) then list[#list + 1] = { uid = uid, x = x, z = z, d = Spring.GetUnitDefID(uid) } end
                 end
                 if #list > 0 then X.FightStep(frame, p, list) end
             end

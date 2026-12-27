@@ -1,0 +1,12 @@
+fights 422 | within 1,800 of the fight in the next 20 s appeared (strength): ours median 0, theirs 0
+  their nearest lab     0- 1000 away: n  94 | the clock gave 45%, won 37% | theirs made in 20 s / theirs there 0.40
+  their nearest lab  1000- 1800 away: n  75 | the clock gave 39%, won 48% | theirs made in 20 s / theirs there 0.33
+  their nearest lab  1800- 3000 away: n  38 | the clock gave 31%, won 26% | theirs made in 20 s / theirs there 0.01
+  their nearest lab  3000-99999 away: n   4 | the clock gave 39%, won 75% | theirs made in 20 s / theirs there 0.00
+AUC rule 0.812 | rule + what the labs really made within 1,800 0.806 | rule + how much nearer their labs are than ours 0.807
+ground army made, metal/s (min - max over games)
+   6:00  side 0  12- 48  side 1  20- 61  | nanos side 1 14-24
+   8:00  side 0  39-149  side 1  44-149  | nanos side 1 27-49
+   10:00  side 0  88-222  side 1   6-342  | nanos side 1 36-102
+   12:00  side 0  86-374  side 1 111-385  | nanos side 1 59-145
+u_UPG side 1: [(6, 31), (7, 87), (8, 123), (9, 131), (10, 182), (11, 234), (12, 213), (13, 226), (14, 144)]

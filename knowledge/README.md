@@ -39,6 +39,7 @@ Design notes for the bots and framework pieces: **`game_phases_t1.md` (the user'
 
 ## `plans/` -- open work
 **`known_problems_and_features.md` -- the running checklist (2026-11-22 on): known problems, features to implement, things to verify, tooling issues.**
+**`unit_control_rebuild.md` -- unit control rebuilt on the maps: what the user has decided so far (started 2026-12-27, nothing built).**
 `engine_speed_2026-11-25.md` (what slows a headless game: memory-bound main thread, draw in headless; engine rebuild / draw patch / data layout / replay-fork ideas), `support_and_windows_2026-11-02.md`, `tasks_2026-10-16.md`, `plan_mediator_obs_stances_scenarios_2026-10-16.md`, `frontier_crew_todo.md`.
 Fixes are logged in `../tracking_log.md` (problem -> root cause -> the measure that now catches it).
 

@@ -349,6 +349,8 @@ LT.CFG = {
     RADAR_RING_FRAME  = 5 * 60 * 30,
     RADAR_RING_CONS   = 2,
     RADAR_RING_FORWARD = false,        -- (2026-12-23) { STEP = 1500, N = 2 }: towers further on toward the enemy too, and the ring runs in every phase (radar_ring.lua)
+    RADAR_RING_LINE   = false,         -- (2026-12-26, #328, user: "you can't really control an area you don't have vision of ... just a few cons that go out and bring the line of radar up") { R, IN, MIN, BACK }: no ring; the
+                                       -- cons put each tower where it uncovers most of the ground we control (WG.OurGround), at least IN inside its edge (radar_ring.lua)
     RADAR_RING_N      = 6,             -- towers on the ring, the first toward the enemy
     RADAR_RING_OUT    = 900,           -- elmos outside our structures (90th-percentile radius round their centre)
     RADAR_RING_COVER  = 700,           -- a site with a tower of ours this close is done
@@ -1788,7 +1790,7 @@ function LT.Update(T, frame, res)
     if T.CFG.LINE_LABS then X.UpdateLineLabs(T, frame, res) end
     X.UpdateContain(T, frame, res)      -- CONTAIN (every phase)
     if T.CFG.FORWARD_CREW then X.UpdateForwardCrew(T, frame) end
-    if T.CFG.RADAR_RING_FORWARD then X.UpdateRadarRing(T, frame, res) end      -- (every phase: a bot on bands never gets to "grids", its ring was never built)
+    if T.CFG.RADAR_RING_FORWARD or T.CFG.RADAR_RING_LINE then X.UpdateRadarRing(T, frame, res) end      -- (every phase: a bot on bands never gets to "grids", its ring was never built)
     if T.CFG.T2_DIRECT then X.UpdateT2Direct(T, frame, res) end
     if T.CFG.STRAT_BP then X.UpdateStratBP(T, frame, res); X.UpdateEcoFerry(T, frame) end
     if T.CFG.BAND_T2 then X.UpdateBandT2(T, frame, res) end

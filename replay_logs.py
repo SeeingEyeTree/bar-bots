@@ -77,7 +77,7 @@ def wrap(content: str, team: int, bot: bool, label: str = "") -> str:
     return head + stub + w[len(head):]                     # right after the shim head, before the widget's code
 
 
-def setup(write_dir: Path, bot_dir: Path, bot_team: int, log_teams, speed: float, every: int, end: int, extra=()):
+def setup(write_dir: Path, bot_dir: Path, bot_team: int, log_teams, speed: float, every: int, end: int, extra=(), fogged=()):
     wd = write_dir / "LuaUI" / "Widgets"
     wd.mkdir(parents=True, exist_ok=True)
     active, skip = [], set()
@@ -109,6 +109,11 @@ def setup(write_dir: Path, bot_dir: Path, bot_team: int, log_teams, speed: float
             wname = f"{bt.extract_widget_name(src, f)} T{bot_team}"
             put(f"bot_t{bot_team}_{f}", wrap(src, bot_team, bot=True, label=f.replace("_controller.lua", "")), wname)
             print(f"  [T{bot_team}] {f} -> {wname}")
+    for f in fogged:                                  # --fogged: an analysis widget through the shim, one copy per logged team (each sees what its side saw)
+        src = (bt.REPO_DIR / f).read_text(encoding="utf-8")
+        for team in log_teams:
+            put(f"fog_t{team}_{Path(f).name}", wrap(src, team, bot=False), f"{sc.info_name(src, f)} T{team}")
+        shutil.copytree(bt.REPO_DIR / "bar_framework", wd / "bar_framework", dirs_exist_ok=True)     # it may use the repo's modules, not the deployed ones
     for f in extra:                                   # --extra: full-view analysis widgets, NOT shimmed (they see both teams), e.g. order_log.lua
         src = (bt.REPO_DIR / f).read_text(encoding="utf-8")
         put(Path(f).name, src, bt.extract_widget_name(src, f))
@@ -120,16 +125,20 @@ def setup(write_dir: Path, bot_dir: Path, bot_team: int, log_teams, speed: float
     return active
 
 
-def run(demo: Path, out: Path, bot_dir: Path, bot_team, log_teams, speed, every, end, timeout, names, extra=()):
+def run(demo: Path, out: Path, bot_dir: Path, bot_team, log_teams, speed, every, end, timeout, names, extra=(), fogged=(), port=0):
     write_dir = Path(tempfile.mkdtemp(prefix="replaylogs_"))
-    active = setup(write_dir, bot_dir, bot_team, log_teams, speed, every, end, extra)
+    active = setup(write_dir, bot_dir, bot_team, log_teams, speed, every, end, extra, fogged)
     exe = rc.find_engine()
+    start = demo
+    if port:                                            # --port: a start script instead of the bare demo; the bare demo always binds 8452, so two playbacks (or the user's own replay) clash
+        start = write_dir / "demo_script.txt"
+        start.write_text(f"[GAME]\n{{\nDemoFile={demo.as_posix()};\nIsHost=1;\nHostIP=127.0.0.1;\nHostPort={port};\nMyPlayerName=playback;\n}}\n", encoding="utf-8")
     print(f"engine {exe}\nwrite dir {write_dir}\nwidgets {len(active)}: {', '.join(active)}")
     env = {**os.environ, "SPRING_DATADIR": str(bt.BAR_DATA_DIR)}
     t0 = time.monotonic()
     info_path = write_dir / "infolog.txt"
     with open(write_dir / "headless.log", "wb") as fh:
-        p = subprocess.Popen([str(exe), "--isolation", "--write-dir", str(write_dir), str(demo)], cwd=str(write_dir),
+        p = subprocess.Popen([str(exe), "--isolation", "--write-dir", str(write_dir), str(start)], cwd=str(write_dir),
                              stdout=fh, stderr=subprocess.STDOUT, env=env,
                              creationflags=bt.engine_flags())          # below normal priority (the user plays BAR on this PC)
         last = 0
@@ -180,6 +189,11 @@ if __name__ == "__main__":
     ap.add_argument("--end", type=int, default=10 ** 7, help="stop at this frame (default: the game's end)")
     ap.add_argument("--timeout", type=int, default=5400)
     ap.add_argument("--extra", action="append", default=[], help="repo path of a full-view analysis widget to load unshimmed (e.g. order_log.lua)")
+    ap.add_argument("--fogged", action="append", default=[], help="repo path of an analysis widget to load through the team shim, one copy per --log-teams side")
+    ap.add_argument("--port", type=int, default=0, help="network port of this playback (default: the engine's 8452; give each parallel playback its own)")
+    ap.add_argument("--no-stats", action="store_true", help="leave out the tracker / ledger / state dump (faster; result.json is then empty)")
     a = ap.parse_args()
+    if a.no_stats:
+        LOG_FILES = ()
     run(a.demo.resolve(), a.out, a.bot_dir, a.bot_team, [int(t) for t in a.log_teams.split(",") if t != ""],
-        a.speed, a.every, a.end, a.timeout, a.names.split(","), a.extra)
+        a.speed, a.every, a.end, a.timeout, a.names.split(","), a.extra, a.fogged, a.port)

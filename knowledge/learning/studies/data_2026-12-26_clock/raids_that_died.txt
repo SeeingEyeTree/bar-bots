@@ -1,0 +1,3 @@
+3-5.5 min: raids 26, all died 15 | of the dead: killed a con 12, killed more metal than sent 7, either 12 | survived 11: con 10, more metal 6
+5.5-8 min: raids 41, all died 26 | of the dead: killed a con 5, killed more metal than sent 3, either 8 | survived 15: con 5, more metal 0
+8-13 min: raids 92, all died 47 | of the dead: killed a con 12, killed more metal than sent 3, either 12 | survived 45: con 20, more metal 1

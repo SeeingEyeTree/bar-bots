@@ -1,0 +1,15 @@
+ALL moves into contact: 115
+   dark: shut before it is there (<20 s)  n  32 | lost 30% of the group in the next 30 s | killed 3.03 of theirs for each metal lost, with eco 4.25 | came out ahead 65%
+   closing (20-40 s)                      n  39 | lost 33% of the group in the next 30 s | killed 1.69 of theirs for each metal lost, with eco 2.10 | came out ahead 64%
+   green (40 s+)                          n  44 | lost 19% of the group in the next 30 s | killed 1.22 of theirs for each metal lost, with eco 1.96 | came out ahead 72%
+   tells "came out ahead" from "did not": map 0.54, who stood there when it left 0.52, the size of the group alone 0.53
+ALONE (others of its side within 1,300 under 30% of it) moves into contact: 44
+   dark: shut before it is there (<20 s)  n   8 | lost 30% of the group in the next 30 s | killed 1.25 of theirs for each metal lost, with eco 1.25 | came out ahead 50%
+   closing (20-40 s)                      n  16 | lost 45% of the group in the next 30 s | killed 0.23 of theirs for each metal lost, with eco 0.80 | came out ahead 50%
+   green (40 s+)                          n  20 | lost 22% of the group in the next 30 s | killed 0.82 of theirs for each metal lost, with eco 1.46 | came out ahead 55%
+   tells "came out ahead" from "did not": map 0.53, who stood there when it left 0.47, the size of the group alone 0.55
+ALONE, without Shurikens over it moves into contact: 40
+   dark: shut before it is there (<20 s)  n   8 | lost 30% of the group in the next 30 s | killed 1.25 of theirs for each metal lost, with eco 1.25 | came out ahead 50%
+   closing (20-40 s)                      n  15 | lost 49% of the group in the next 30 s | killed 0.16 of theirs for each metal lost, with eco 0.73 | came out ahead 46%
+   green (40 s+)                          n  17 | lost 14% of the group in the next 30 s | killed 1.01 of theirs for each metal lost, with eco 2.11 | came out ahead 58%
+   tells "came out ahead" from "did not": map 0.56, who stood there when it left 0.50, the size of the group alone 0.56

@@ -3228,6 +3228,7 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID, attackerID, attackerDef
     if NET.bp and teamID == myTeamID then NET.Safe("bomb_pair", NET.bp.Lost, unitID) end
     if NET.bw and teamID == myTeamID then NET.Safe("bomb_wave", NET.bw.Lost, unitID) end
     if NET.ep and teamID == myTeamID then NET.Safe("early_pair", NET.ep.Lost, unitID) end   -- EARLY_PAIR
+    if NET.ep and teamID ~= myTeamID and NET.ep.FoeDead then NET.Safe("early_pair", NET.ep.FoeDead, unitID) end      -- (GROUP MAPS)
     if NET.hold and teamID == myTeamID then NET.Safe("holders", NET.hold.Lost, unitID) end
     if NET.skr and teamID == myTeamID then NET.Safe("skirmish", NET.skr.Lost, unitID) end
     if NET.fwg and teamID == myTeamID then NET.Safe("fwd guard", NET.fwg.Lost, unitID) end

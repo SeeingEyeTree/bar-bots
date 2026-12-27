@@ -1,0 +1,49 @@
+AUC arena rule 0.794 | army of the whole map alone 0.608 | rule + whole army 0.783 | rule + fighters there 0.795
+  whole army under 0.8x  AUC of the rule 0.80, won 38% of 126 | rule says behind but won: 7 of 53
+  0.8-1.25x              AUC of the rule 0.77, won 47% of 184 | rule says behind but won: 9 of 46
+  over 1.25x             AUC of the rule 0.80, won 54% of 126 | rule says behind but won: 4 of 24
+side 0, said well ahead, lost
+  v_UPG2  s0  9:48 at  4939, 4670 | rule 2.85 | ours in 20 s 30916, theirs believed 10638 true  9415 | Shurikens near 0 v 0 (true 0), AA ours 0, theirs believed 0 true 0 | figs near 4 v 1 | we lost  882 killed  822 metal | whole army 0.98x
+  u_mirror s0 13:09 at  7665, 6329 | rule 2.03 | ours in 20 s 52077, theirs believed 25487 true 30922 | Shurikens near 0 v 3 (true 3), AA ours 14, theirs believed 5 true 4 | figs near 14 v 3 | we lost 1000 killed    0 metal | whole army 2.69x
+  u_mirror s0  9:42 at  6733, 5639 | rule 2.01 | ours in 20 s 27237, theirs believed 13411 true 20230 | Shurikens near 3 v 0 (true 0), AA ours 1, theirs believed 5 true 5 | figs near 1 v 1 | we lost 1550 killed  954 metal | whole army 1.73x
+  u_UPG   s0  8:57 at  6796, 6067 | rule 2.00 | ours in 20 s 16415, theirs believed 10994 true 20002 | Shurikens near 10 v 0 (true 0), AA ours 0, theirs believed 2 true 5 | figs near 5 v 1 | we lost 1293 killed  668 metal | whole army 0.98x
+  u_BLZ2  s0  9:03 at  8051, 5421 | rule 1.84 | ours in 20 s 13688, theirs believed  4921 true  5466 | Shurikens near 0 v 3 (true 3), AA ours 0, theirs believed 0 true 0 | figs near 0 v 5 | we lost 1413 killed 1098 metal | whole army 2.15x
+  u_mirror s0 11:51 at 10948, 6438 | rule 1.74 | ours in 20 s 15941, theirs believed  9022 true  6884 | Shurikens near 0 v 0 (true 1), AA ours 0, theirs believed 1 true 3 | figs near 0 v 2 | we lost 1413 killed  668 metal | whole army 1.98x
+  v_UPG2  s0 12:00 at  4850, 5813 | rule 1.72 | ours in 20 s 70588, theirs believed 40875 true 39964 | Shurikens near 0 v 0 (true 0), AA ours 11, theirs believed 0 true 0 | figs near 2 v 0 | we lost 18495 killed 4176 metal | whole army 1.11x
+  u_mirror s0  7:48 at  6398, 5542 | rule 1.62 | ours in 20 s 10311, theirs believed  4657 true  6279 | Shurikens near 0 v 2 (true 3), AA ours 0, theirs believed 3 true 3 | figs near 1 v 4 | we lost  471 killed  429 metal | whole army 1.84x
+  v_UPG2  s0 12:06 at  4866, 6651 | rule 1.62 | ours in 20 s 69389, theirs believed 42808 true 43407 | Shurikens near 0 v 0 (true 0), AA ours 14, theirs believed 0 true 0 | figs near 2 v 5 | we lost 4138 killed    0 metal | whole army 1.09x
+side 0, said well behind, won
+  u_mirror s0 11:00 at  7295, 5963 | rule 0.88 | ours in 20 s 28897, theirs believed 30900 true 33270 | Shurikens near 0 v 5 (true 0), AA ours 2, theirs believed 11 true 10 | figs near 9 v 6 | we lost 2004 killed 2493 metal | whole army 1.58x
+  v_UPG2  s0  7:48 at  6209, 6066 | rule 0.93 | ours in 20 s 11670, theirs believed 12623 true 12148 | Shurikens near 0 v 0 (true 0), AA ours 0, theirs believed 0 true 0 | figs near 0 v 0 | we lost  822 killed 1139 metal | whole army 0.78x
+  u_BLZ2  s0 12:12 at  6146, 5991 | rule 0.96 | ours in 20 s 22394, theirs believed 22013 true 41441 | Shurikens near 0 v 3 (true 3), AA ours 1, theirs believed 0 true 0 | figs near 6 v 5 | we lost  584 killed 1024 metal | whole army 1.02x
+  v_UPG2  s0  8:30 at  6119, 6640 | rule 0.98 | ours in 20 s 14953, theirs believed 16126 true 18297 | Shurikens near 2 v 1 (true 0), AA ours 0, theirs believed 0 true 0 | figs near 3 v 0 | we lost 1704 killed 3177 metal | whole army 0.65x
+  u_mirror s0 12:27 at  7649, 5974 | rule 0.99 | ours in 20 s 34943, theirs believed 37190 true 34269 | Shurikens near 10 v 0 (true 0), AA ours 6, theirs believed 6 true 6 | figs near 11 v 3 | we lost 1801 killed 3670 metal | whole army 1.95x
+  u_UPG   s0  9:36 at  6375, 6463 | rule 1.00 | ours in 20 s 17906, theirs believed 24371 true 25292 | Shurikens near 11 v 3 (true 3), AA ours 2, theirs believed 2 true 3 | figs near 3 v 1 | we lost 1079 killed 2472 metal | whole army 0.87x
+  v_BLZ2  s0  7:48 at  5610, 7443 | rule 1.13 | ours in 20 s  6083, theirs believed  5340 true  6703 | Shurikens near 0 v 0 (true 0), AA ours 0, theirs believed 0 true 0 | figs near 3 v 2 | we lost  137 killed  854 metal | whole army 1.07x
+  u_mirror s0 13:42 at  7789, 6499 | rule 1.15 | ours in 20 s 53216, theirs believed 46222 true 51625 | Shurikens near 0 v 1 (true 0), AA ours 8, theirs believed 17 true 26 | figs near 3 v 1 | we lost    0 killed 4750 metal | whole army 1.97x
+  v_UPG2  s0 12:09 at  6186, 6409 | rule 1.15 | ours in 20 s 45101, theirs believed 39166 true 50752 | Shurikens near 0 v 0 (true 0), AA ours 1, theirs believed 1 true 2 | figs near 0 v 5 | we lost    0 killed 2152 metal | whole army 1.06x
+RAIDS side 0: pick that was truly shut or poor, against where they went
+  v_BLZ2   5:57   959 metal from [7752, 6160] | clock: x,z,eco,open,way,Shurikens needed,ground shuts after [8983, 5854, 12847, 60, 14, 6, 34]; TRUE open 0 s, eco 12172 | went [8033, 6238]: true open 20 s, eco 230; killed 0, lost 55% | army 1.30x, Shurikens 8
+  u_BLZ2   5:48   137 metal from [7957, 5989] | clock: x,z,eco,open,way,Shurikens needed,ground shuts after [8982, 5848, 12126, 60, 11, 5, 8]; TRUE open 0 s, eco 12438 | went [8357, 6753]: true open 11 s, eco 388; killed 0, lost 100% | army 0.97x, Shurikens 9
+  u_UPG    9:33   411 metal from [7148, 7447] | clock: x,z,eco,open,way,Shurikens needed,ground shuts after [8392, 6188, 6550, 60, 21, 10, 11]; TRUE open 0 s, eco 7010 | went [9151, 7659]: true open 17 s, eco 965; killed 436, lost 80% | army 0.86x, Shurikens 35
+  v_BLZ2   5:57   137 metal from [7805, 6254] | clock: x,z,eco,open,way,Shurikens needed,ground shuts after [8983, 5854, 12847, 60, 13, 6, 10]; TRUE open 0 s, eco 12172 | went [8310, 6692]: true open 6 s, eco 230; killed 0, lost 0% | army 1.30x, Shurikens 8
+  u_UPG    9:39   137 metal from [7083, 7476] | clock: x,z,eco,open,way,Shurikens needed,ground shuts after [8392, 6188, 6550, 60, 21, 10, 12]; TRUE open 0 s, eco 7010 | went [9152, 7589]: true open 12 s, eco 965; killed 393, lost 100% | army 0.89x, Shurikens 34
+  u_NEEDS 12:18   334 metal from [6990, 8853] | clock: x,z,eco,open,way,Shurikens needed,ground shuts after [8767, 8310, 2750, 60, 26, 13, 0]; TRUE open 0 s, eco 2520 | went [8469, 9055]: true open 7 s, eco 230; killed 0, lost 100% | army 5.67x, Shurikens 15
+  u_BLZ3   6:27   548 metal from [7260, 4644] | clock: x,z,eco,open,way,Shurikens needed,ground shuts after [8976, 5456, 5390, 60, 22, 5, 9]; TRUE open 7 s, eco 6036 | went [9224, 4632]: true open 17 s, eco 905; killed 0, lost 100% | army 0.76x, Shurikens 8
+  u_BLZ3   8:45   137 metal from [8078, 4198] | clock: x,z,eco,open,way,Shurikens needed,ground shuts after [8984, 4952, 5449, 60, 13, 8, 0]; TRUE open 0 s, eco 6914 | went [9224, 4632]: true open 3 s, eco 3791; killed 43, lost 100% | army 2.40x, Shurikens 30
+  u_NEEDS  7:00   137 metal from [7537, 4557] | clock: x,z,eco,open,way,Shurikens needed,ground shuts after [9537, 5972, 8467, 28, 30, 12, 28]; TRUE open 6 s, eco 15658 | went [8644, 4588]: true open 6 s, eco 43; killed 0, lost 100% | army 1.15x, Shurikens 3
+RAIDS side 0: places it named that were truly open and rich, and where they went
+  u_NEEDS  5:30   411 metal from [9553, 5287] | clock [9158, 5441, 4075, 60, 2, 5, None]; TRUE open 60 s, eco 6085 | went [9392, 4678]: open 60 s, eco 0; killed 0, lost 100% | army 1.79x
+  u_BLZ3   9:48  8651 metal from [7006, 7522] | clock [8701, 6607, 19276, 60, 37, 12, None]; TRUE open 60 s, eco 15249 | went [7727, 6881]: open 60 s, eco 0; killed 0, lost 61% | army 2.70x
+  u_BLZ3  10:45 15465 metal from [6688, 6267] | clock [8700, 5822, 24922, 60, 40, 14, None]; TRUE open 60 s, eco 19909 | went [7544, 6620]: open 60 s, eco 0; killed 750, lost 61% | army 2.54x
+  v_BLZ2   9:39  7906 metal from [6719, 5959] | clock [8754, 6248, 25388, 60, 40, 15, None]; TRUE open 60 s, eco 19507 | went [10306, 6503]: open 60 s, eco 1090; killed 4396, lost 100% | army 3.34x
+  u_NEEDS 12:54 22120 metal from [4940, 6228] | clock [9208, 5803, 35442, 60, 89, 31, None]; TRUE open 60 s, eco 25451 | went [6337, 6952]: open 60 s, eco 0; killed 0, lost 0% | army 4.20x
+  u_BLZ1   9:12 13004 metal from [6686, 6102] | clock [8733, 6255, 22959, 60, 52, 16, None]; TRUE open 60 s, eco 17632 | went [8032, 5783]: open 60 s, eco 2750; killed 4372, lost 68% | army 2.79x
+  u_DEF   10:39 10873 metal from [7230, 4925] | clock [9755, 10332, 25582, 60, 164, 5, None]; TRUE open 60 s, eco 22954 | went [8465, 5853]: open 60 s, eco 0; killed 0, lost 8% | army 5.11x
+  u_mirror 10:00  7296 metal from [5528, 6221] | clock [8680, 5864, 18619, 60, 65, 23, 36]; TRUE open 23 s, eco 16000 | went [7477, 6104]: open 19 s, eco 0; killed 1370, lost 92% | army 1.59x
+  u_NEEDS  9:42  1079 metal from [12048, 10144] | clock [9357, 7134, 8215, 60, 60, 7, 24]; TRUE open 21 s, eco 8732 | went [11601, 9201]: open 57 s, eco 0; killed 0, lost 100% | army 2.28x
+RAIDS both sides by whole-army lead
+  lead 0.00-0.80: n 45 | killed per metal sent 0.26 | lost 78% | truly open under 12 s: n 13, killed per metal 0.27
+  lead 0.80-1.25: n 48 | killed per metal sent 0.40 | lost 84% | truly open under 12 s: n 14, killed per metal 0.16
+  lead 1.25-2.00: n 22 | killed per metal sent 0.48 | lost 75% | truly open under 12 s: n 5, killed per metal 0.21
+  lead 2.00-99.00: n 18 | killed per metal sent 0.13 | lost 62% | truly open under 12 s: n 5, killed per metal 0.14

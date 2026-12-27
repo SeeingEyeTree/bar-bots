@@ -1,0 +1,9 @@
+raids of 2+ tanks, both sides, 12 games: 122
+could be outgunned after    0-  0 s:   4 raids | killed something  25%, metal killed per metal sent 0.09 | lost  62% of units | really outgunned after   0 s (median), never in 90 s   0%
+could be outgunned after    0-  8 s:  20 raids | killed something  40%, metal killed per metal sent 0.20 | lost  84% of units | really outgunned after   0 s (median), never in 90 s   0%
+could be outgunned after    8- 16 s:  25 raids | killed something  60%, metal killed per metal sent 0.14 | lost  77% of units | really outgunned after  18 s (median), never in 90 s  16%
+could be outgunned after   16- 30 s:  36 raids | killed something  77%, metal killed per metal sent 0.25 | lost  72% of units | really outgunned after  20 s (median), never in 90 s   8%
+could be outgunned after   30- 98 s:  22 raids | killed something  72%, metal killed per metal sent 0.28 | lost  62% of units | really outgunned after  36 s (median), never in 90 s  27%
+could be outgunned after   98-100 s:  15 raids | killed something  86%, metal killed per metal sent 0.14 | lost  55% of units | really outgunned after  99 s (median), never in 90 s  60%
+raid pays (kills over half its price): 29 of 122 | AUC of seconds-until-outgunned 0.60, of strength v what is near now 0.45, of size alone 0.31
+how late they answer (really - could): median -3 s, quartiles -7 to 5, n 90

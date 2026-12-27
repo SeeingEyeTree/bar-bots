@@ -8,6 +8,8 @@
 --   "focus"  side by side until IN from the AA, then ATTACK: the nearest AA first, each one given the Wasps that kill it in cfg.shots salvos, the rest go to the next
 --            cfg.shots (3); cfg.all = everybody on one; cfg.near = every Wasp its own nearest AA; cfg.raid = every enemy counts as a target, not only the AA
 --            Shurikens: the shots each AA unit still needs to be stunned, those not stunned first; cfg.lag = the Wasps start this many seconds after them
+--            cfg.run (2026-12-27, user: "if you see the enemy units 3k out but you don't want to let them get within 1.3k you need enough wasps to kill them in 1.7k of the units' travel time"): side b starts 3000 from
+--            the Wasps and drives at them, firing on the way.  The row: adv = how far the furthest one that lived got, t = seconds till the last died, over = how many were alive at 1700, hpo = their health share then
 --   "park"   (user 2026-12-25: "if you have wasps land inside walls they are much harder to kill") side a waits, side b = fighters that come after HOLD s: cfg.land = landed (else in the air),
 --            cfg.wall = nil | 1 (one ring of teeth round the block) | 2 (a tooth line round each Wasp), cfg.pitch = between Wasps (96), cfg.first = the walls stand before they land
 --   "figs"   (2026-12-26, #281, user: "I mostly count Shurikens and accept losing figs") side a = fighters that come from FIG_D away to a raid of ours (Gators, holding fire) that side b's
@@ -16,6 +18,9 @@
 --            cfg.duel = 1: fighters against fighters only (user 2026-12-25: "I gave both sides the same figs but most of the time one side was able to win ... I have no idea why"), side b on FIGHT.
 --            cfg.col / sp and bcol / bsp = columns and spacing a side comes in (8 / 64 = the alt box, 3 / 200 = strung out).  go = 1 (each target two fighters, nearest first) | 3 (FIGHT) | 4 | 5
 --            | 6 (alt box, FIGHT from 1000 on) | 8 (one line abreast, through)
+--            cfg.even = both sides as a block that wide over its depth, cfg.sp apart, mixes spread evenly; cfg.rad = a radar for each side, 2700 to the side (T1 v T2 at scale, knowledge/combat/figs_2026-12-27/scale.py)
+--   "fly"    (2026-12-27, #351, user: "a few time to kills for gta for t1 vs t2 figs as well as range you might be able to live and just fly out") side a = fighters on a MOVE straight past side b's AA:
+--            cfg.off = how far to the side (share of its range), cfg.d = from how far off (2300).  The row: for each fighter, seconds in range, to the first hit, to its death, health left
 local M = {}
 local FIG_D = 2000
 local HOLD, WCOLS = 15, 5
@@ -54,6 +59,22 @@ function M.Spawn(c, sc, ca, cb)
         local K = ctl.cfg
         if K.duel then
             c.ax, c.bx = c.cx - dir * 1700, c.cx + dir * 1700
+            if K.even then                                                       -- (2026-12-27, T1 v T2 at scale: mixes spread evenly through the block, even = its width over its depth)
+                for t, comp in ipairs({ ca, cb }) do
+                    local names, n, had, x = {}, 0, {}, t == 1 and c.ax or c.bx
+                    for name, k in pairs(comp) do names[#names + 1] = name; n = n + k; had[name] = 0 end
+                    table.sort(names)
+                    local cols = max(1, math.ceil(math.sqrt(n * K.even)))
+                    for i = 1, n do
+                        local best, lag
+                        for _, name in ipairs(names) do local l = comp[name] * i / n - had[name]; if had[name] < comp[name] and (not lag or l > lag) then best, lag = name, l end end
+                        had[best] = had[best] + 1
+                        Give(best, 1, t - 1, x + (t == 1 and -dir or dir) * floor((i - 1) / cols) * K.sp, c.cz + ((i - 1) % cols - (cols - 1) / 2) * K.sp)
+                    end
+                end
+                if K.rad then for t = 0, 1 do Give("corarad", 1, t, c.cx, c.cz + (t == 0 and 2700 or -2700)) end end      -- (radar for both, far enough to the side that it does not SEE the fight: who is stealthy matters)
+                return
+            end
             GiveGrid(ca, 0, c.ax, c.cz, -dir, K.sp or 64, K.col or 8)
             GiveGrid(cb, 1, c.bx, c.cz, dir, K.bsp or 64, K.bcol or 8)
             return
@@ -66,6 +87,21 @@ function M.Spawn(c, sc, ca, cb)
         if next(raid) then GiveGrid(raid, 0, c.cx, c.cz, -dir, 90, 4) end
         GiveGrid(shu, 1, c.bx, c.cz, dir, SPACE, COLS)
         if next(foe) then GiveGrid(foe, 1, c.bx + dir * 250, c.cz, dir, SPACE, COLS) end
+        return
+    end
+    if type(ctl) == "table" and ctl.name == "fly" then
+        local R, D = 0, ctl.cfg.d or 2300
+        for name in pairs(cb) do R = math.max(R, Info(UnitDefNames[name].id).range_a) end
+        c.fly = { R = R, x = c.cx + dir * D, z = c.cz + (ctl.cfg.off or 0) * R }
+        c.ax, c.bx = c.cx - dir * D, c.cx
+        GiveGrid(ca, 0, c.ax, c.fly.z, -dir, 100, 5)
+        GiveGrid(cb, 1, c.bx, c.cz, dir, 130, 3)
+        return
+    end
+    if type(ctl) == "table" and ctl.cfg and ctl.cfg.run then
+        c.ax, c.bx, c.dir = c.cx - dir * 1500, c.cx + dir * 1500, dir
+        GiveGrid(ca, 0, c.ax, c.cz, -dir, SPACE, COLS)
+        GiveGrid(cb, 1, c.bx, c.cz, dir, 100, 5)
         return
     end
     c.ax, c.bx = c.cx - dir * 1100, c.cx + dir * 900
@@ -97,13 +133,27 @@ function M.Start(c, f)
         return
     end
     for _, r in ipairs(c.units.a) do Spring.GiveOrderToUnit(r.uid, CMD.IDLEMODE, { 0 }, {}) end
+    if S.name == "fly" then
+        S.F, S.nAA, S.vAA, S.nW, S.nS = {}, #c.units.b, 0, #c.units.a, 0
+        for _, r in ipairs(c.units.b) do Spring.GiveOrderToUnit(r.uid, CMD.MOVE_STATE, { 0 }, {}); r.bx, _, r.bz = Spring.GetUnitPosition(r.uid) end
+        for _, r in ipairs(c.units.a) do S.F[#S.F + 1] = { r = r, inR = 0, hits = 0, hp = 1, max = select(2, Spring.GetUnitHealth(r.uid)) }; local x, _, z = Spring.GetUnitPosition(r.uid); Spring.GiveOrderToUnit(r.uid, CMD_MOVE, { c.fly.x, Gy(c.fly.x, z), z }, {}) end
+        return
+    end
     if S.name == "figs" then
         S.nAA, S.vAA, S.nW, S.nS, S.foes = 0, 0, 0, 0, 0
-        for _, r in ipairs(c.units.b) do r.aa = r.def == SHURI or S.cfg.duel ~= nil; if r.aa then S.nAA = S.nAA + 1 else S.foes = S.foes + 1 end end
+        for _, r in ipairs(c.units.b) do r.aa = r.def == SHURI or S.cfg.duel ~= nil and UnitDefs[r.def].canFly; if r.aa then S.nAA = S.nAA + 1 else S.foes = S.foes + 1 end end
         for _, r in ipairs(c.units.a) do r.fig = UnitDefs[r.def].canFly; if r.fig then S.nW = S.nW + 1 else Spring.GiveOrderToUnit(r.uid, CMD.FIRE_STATE, { 0 }, {}) end end
         return
     end
     S.nAA, S.vAA = 0, 0
+    if S.cfg.run then
+        S.adv, S.over, S.hpo, S.hp0 = 0, 0, 0, 0
+        for _, r in ipairs(c.units.b) do
+            local x, _, z = Spring.GetUnitPosition(r.uid)
+            r.x0 = x; S.hp0 = S.hp0 + (Spring.GetUnitHealth(r.uid) or 0)
+            Spring.GiveOrderToUnit(r.uid, CMD_MOVE, { c.cx - c.dir * 1900, Gy(c.cx - c.dir * 1900, z), z }, {})
+        end
+    end
     for _, r in ipairs(c.units.b) do
         r.aa = S.cfg.raid and true or r.s.dps_a > 0 and r.s.dps_a > (r.s.dps_g or 0)
         if r.aa then S.nAA, S.vAA = S.nAA + 1, S.vAA + r.s.cost end
@@ -143,6 +193,24 @@ local function Share(S, f, us, T)
 end
 
 function M.Step(c, f)
+    if c.stun.name == "fly" then
+        local S, busy = c.stun, false
+        for _, F in ipairs(S.F) do if not F.dead and not F.out then
+            local hp = Spring.GetUnitHealth(F.r.uid)
+            if not hp or hp <= 0 or Spring.GetUnitIsDead(F.r.uid) then F.dead = f; F.hits = F.hits + 1; F.hp = 0
+            else
+                local x, _, z = Spring.GetUnitPosition(F.r.uid)
+                local near = 1e9
+                for _, q in ipairs(c.units.b) do near = min(near, sqrt((x - q.bx) ^ 2 + (z - q.bz) ^ 2)) end
+                if near <= c.fly.R then F.t0 = F.t0 or f; F.inR = F.inR + 1; F.near = min(F.near or 1e9, near) end
+                if hp < F.hp * F.max - 1 then F.hits = F.hits + 1; F.hit = F.hit or f end
+                F.hp = hp / F.max
+                if (x - c.fly.x) ^ 2 + (z - c.fly.z) ^ 2 < 400 ^ 2 or F.t0 and near > c.fly.R + 700 then F.out = f else busy = true end
+            end
+        end end
+        S.over = not busy
+        return
+    end
     local S = c.stun
     if S.name == "park" then
         local t = f - S.t0
@@ -175,6 +243,15 @@ function M.Step(c, f)
         local A, B, sh, fo = {}, Alive(c, "b"), {}, {}
         for _, r in ipairs(Alive(c, "a")) do r.x, _, r.z = Spring.GetUnitPosition(r.uid); if r.fig then A[#A + 1] = r end end
         for _, r in ipairs(B) do r.x, _, r.z = Spring.GetUnitPosition(r.uid); if r.aa then sh[#sh + 1] = r else fo[#fo + 1] = r end end
+        if S.cfg.rad and #A > 0 and #sh > 0 then                                   -- how far off is the nearest enemy, and what does each side have on its screen?
+            local n = { 0, 0 }
+            for t, l in ipairs({ sh, A }) do for _, r in ipairs(l) do local st = Spring.GetUnitLosState(r.uid, t - 1); if st and (st.los or st.radar) then n[t] = n[t] + 1 end end end
+            local d = 1e9
+            for _, p in ipairs(A) do for _, q in ipairs(sh) do d = math.min(d, (p.x - q.x) ^ 2 + (p.z - q.z) ^ 2) end end
+            d = math.sqrt(d)
+            local step = d < 600 and 4 or d < 700 and 3 or d < 850 and 2 or d < 1300 and 1 or 0
+            if step > (S.near1 or 0) then S.near1 = step; Say("sees at %.0f: a (%s) %d of %d, b (%s) %d of %d", d, UnitDefs[A[1].def].name, n[1], #sh, UnitDefs[sh[1].def].name, n[2], #A) end
+        end
         if S.cfg.duel and #A > 0 and #sh > 0 then
             local x, z, tx, tz = 0, 0, 0, 0
             for _, r in ipairs(A) do x, z = x + r.x / #A, z + r.z / #A end
@@ -225,6 +302,14 @@ function M.Step(c, f)
     end
     if (f - S.t0) % 6 ~= 0 then return end
     local mine, foes = Alive(c, "a"), Alive(c, "b")
+    if S.cfg.run then
+        for _, r in ipairs(foes) do
+            local x, _, z = Spring.GetUnitPosition(r.uid)
+            local d = (r.x0 - x) * c.dir
+            S.adv = max(S.adv, d)
+            if d >= 1700 and not r.over then r.over = true; S.over = S.over + 1; S.hpo = S.hpo + (Spring.GetUnitHealth(r.uid) or 0) / S.hp0 end
+        end
+    end
     if #mine == 0 or #foes == 0 then return end
     local AA, bx, bz = {}, 0, 0
     for _, r in ipairs(foes) do
@@ -292,6 +377,11 @@ end
 
 function M.Done(c, f)
     if c.stun.name == "park" then return c.stun.dead and "wasps_dead" or nil end
+    if c.stun.name == "fly" then return c.stun.over and "flown" or nil end
+    local own = not (c.stun.cfg or {}).rad
+    if not own then for _, r in ipairs(Alive(c, "a")) do if r.fig then own = true; break end end end
+    if not own then return "a_dead" end
+    if (c.stun.adv or 0) >= 2600 then return "through" end
     for _, r in ipairs(Alive(c, "b")) do if r.aa then return nil end end
     return "aa_dead"
 end
@@ -304,6 +394,11 @@ function M.Row(c, f)
         return { ctl = "park", ok = c.teeth and true or false, cfg = S.cfg, foe = c.sc.foe, n = S.n0, down = S.down, teeth = S.stood or 0, toothM = S.toothM, left = S.left, hp = (S.hpl or 0) / full, hpAt = at,
                  half = S.half and S.hit and (S.half - S.hit) / 30 or -1, dead = S.dead and S.hit and (S.dead - S.hit) / 30 or -1, hit = S.hit and (S.hit - S.t0) / 30 or -1, figs = #Alive(c, "b") }
     end
+    if S.name == "fly" then
+        local L = {}
+        for i, F in ipairs(S.F) do L[i] = { inR = F.inR / 30, near = F.near or -1, hits = F.hits, hp = F.hp, hit = F.hit and F.t0 and (F.hit - F.t0) / 30 or -1, dead = F.dead and (F.dead - (F.t0 or F.dead)) / 30 or -1 } end
+        return { ctl = "fly", cfg = S.cfg, foe = c.sc.foe, us = c.sc.us, R = c.fly.R, F = L }
+    end
     if S.name == "figs" then
         local own, raid, sh, fo = 0, 0, 0, 0
         for _, r in ipairs(Alive(c, "a")) do if r.fig then own = own + 1 else raid = raid + 1 end end
@@ -313,6 +408,7 @@ function M.Row(c, f)
     for _, r in ipairs(Alive(c, "a")) do if r.def == SHURI then h = h + 1 else w = w + 1; hp = hp + (Spring.GetUnitHealth(r.uid) or 0) / 1560 end end
     for _, r in ipairs(Alive(c, "b")) do if r.aa then aa = aa + 1; vaa = vaa + r.s.cost end end
     return { ctl = S.name, cfg = S.cfg, foe = c.sc.foe, n = S.nW, ns = S.nS, nAA = S.nAA, vAA = S.vAA, left = w, leftS = h, hp = hp, aaLeft = aa, vLeft = vaa, won = aa == 0,
-             secs = (f - (S.inW or S.t0)) / 30, firstLoss = S.firstLoss and (S.firstLoss - S.t0) / 30 or -1, firstKill = S.firstKill and (S.firstKill - S.t0) / 30 or -1, orders = S.nOrd }
+             secs = (f - (S.inW or S.t0)) / 30, firstLoss = S.firstLoss and (S.firstLoss - S.t0) / 30 or -1, firstKill = S.firstKill and (S.firstKill - S.t0) / 30 or -1, orders = S.nOrd,
+             adv = S.adv, over = S.over, hpo = S.hpo, hp0 = S.hp0, t = (f - S.t0) / 30 }
 end
 return M

@@ -1,0 +1,9 @@
+as reported                                n 436 | arena rule 0.794 | ground only 0.745
+without the end-of-test self-destructs     n 422 | arena rule 0.812 | ground only 0.760
+and only clear results (1.5x)              n 346 | arena rule 0.847 | ground only 0.791
+user side                                  n 164 | arena rule 0.854 | ground only 0.811
+v5 alone                                   n  47 | arena rule 0.788 | ground only 0.794
+RAIDS 129: how often the place is within 900 of a lab or their commander (true): where they went 42%, the clock 72%, nearest 69%, richest 87%
+  the clock without those and with the ground alone: a place left in 88; within 900 of one we did not know 23% | truly open 12 s+ 87% (clock as it was 63%, nearest 36%, went 71%)
+  value, a place by the labs / commander counted as 0: went 1.5 | clock 1.4 | nearest 0.5 | richest 0.3 | the careful clock 3.3
+  careful clock against nearest: better 45%, worse 2%, same 51%; against where they went: better 41%, worse 18%

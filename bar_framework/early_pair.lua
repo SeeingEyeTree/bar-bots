@@ -101,6 +101,7 @@ M.CFG = {
     --   the ring = the outermost enemy building in each of SECT directions + OUT, pushed out of danger zones; a group heads STEP degrees ahead of itself on it
     --   on the way: a target that can be shot from outside every danger zone, within REACH, not left behind (BACK degrees), at most DWELL_S on one, then on;
     --   the same one not again for AGAIN_S.  No way through for STUCK_S: round the other way.  A stronger group in sight: away from it and ALONG, never back.
+    --   WATCH = { N = 10, ... } (scout_watch.lua, #333; nil = off): N of the scouts stand round their base, out of sight, and see what comes out
     -- { N = 3, SECT = 24, OUT = 150, STEP = 30, REACH = 800, BACK = 30, DWELL_S = 8, AGAIN_S = 45, STUCK_S = 7, MIN_R = 700 }; false = off
     TOUR         = false,
     -- PLAYS (2026-12-23, user: "after the first wave of rascles and gators the bot does almost nothing to pressure the enemy ... Every 2:30 they should be forced to respond with
@@ -312,7 +313,7 @@ function M.Take(uid, defID)
             if (sq.left[defID] or 0) > 0 then
                 sq.left[defID] = sq.left[defID] - 1
                 sq.units[uid], sq.n, squadOf[uid], taken = true, sq.n + 1, sq, taken + 1
-                if C.TOUR and sq.lead and defID ~= sq.lead then M.Loose(uid, sq) end
+                if C.TOUR and (sq.lead and defID ~= sq.lead or C.TOUR.WATCH and C.PLAN[sq.id] and C.PLAN[sq.id].FIND and not sq.find) then M.Loose(uid, sq) end      -- (WATCH: made after their base was found)
                 ARMY.Reserve(uid, "EARLY_PAIR")
                 Log(Spring.GetGameFrame(), "unit %d (%s) joins squad %d (%d in it)", uid, UnitDefs[defID].name, sq.id, sq.n)
                 return true
@@ -1087,7 +1088,7 @@ local function Ring(frame, zones)
             end
         end
     end
-    ring = { f = frame, x = fx, z = fz }
+    ring = { f = frame, x = fx, z = fz, far = far }
     for i = 0, R.SECT - 1 do
         local a = (i + 0.5) / R.SECT * 2 * math.pi
         for k = 0, 8 do
@@ -1098,11 +1099,18 @@ local function Ring(frame, zones)
     end
     return ring
 end
-local POSTS
+local POSTS, WATCH
 -- TOUR.POST (scout_post.lua, #294): true = the scouts of this group stay where the enemy builds next.  Asked before MICRO's fight: a group of three spread over the map drove at one Grunt together
 -- (pa1 3:16-4:00: the one at their edge came 2,300 back for it, nothing killed)
 local function PostStep(frame, sq, list, zones, blasts)
-    if not C.TOUR.POST or not sq.tour or sq.lead or sq.play or sq.flood or not MM.Foe() then return false end
+    if not (C.TOUR.POST or C.TOUR.WATCH) or not sq.tour or sq.lead or sq.play or sq.flood or not MM.Foe() then return false end
+    if C.TOUR.WATCH then                                                       -- (scout_watch.lua, #333: the scouts stand round their base and see who comes out; what is left over goes to the posts)
+        WATCH = WATCH or VFS.Include("LuaUI/Widgets/bar_framework/scout_watch.lua").New({ C = C, EI = EI, MM = MM, Dist = Dist, Move = Move, SetTarget = SetTarget, Log = Log }, C.TOUR.WATCH)
+        local n = #list
+        list = WATCH.Step(frame, list, Ring(frame, zones))
+        if #list == 0 then sq.mode, sq.target, sq.aim = "watch", nil, nil; return true end
+        if not C.TOUR.POST then if #list < n then return true end return false end
+    end
     POSTS = POSTS or VFS.Include("LuaUI/Widgets/bar_framework/scout_post.lua").New({ C = C, EI = EI, Dist = Dist, SafeRing = SafeRing, Move = Move, SetTarget = SetTarget, Log = Log, allyID = allyID,
         RangeOf = function(d) return rangeOf[d] or S.range end }, C.TOUR.POST)
     if not POSTS.Step(frame, list, zones, blasts, Ring(frame, zones)) then return false end
@@ -1567,12 +1575,13 @@ local function GuardStep(frame)
     local fx, fz = MM.Foe()
     if not (hx and fx) then return end
     local L = Dist(hx, hz, fx, fz)
+    local core = type(g.FLANK) == "table" and g.FLANK.RING and MM.BaseRadius() + g.FLANK.RING      -- (#319: only what is near the base, only by what is near it)
     local foes, T = {}, nil
     for _, rec in ipairs(EI.ArmedRecords()) do
         local c = rec.c
         if c.mobile and c.hitsGnd and not c.scout and not c.aaOnly and not c.commander and not (UnitDefs[rec.defID] or {}).canFly and frame - rec.frame <= C.FRESH then
             local d = Dist(rec.x, rec.z, hx, hz)
-            if d <= g.HALF * L and not (FG and FG.claimed[rec.uid]) then
+            if d <= (core and math.min(core, g.HALF * L) or g.HALF * L) and not (FG and FG.claimed[rec.uid]) then
                 foes[#foes + 1] = rec
                 if not T or d < T.d then T = { d = d, x = rec.x, z = rec.z, uid = rec.uid, def = rec.defID } end
             end
@@ -1603,6 +1612,7 @@ local function GuardStep(frame)
             for uid in pairs(sq.units) do
                 local x, _, z = Spring.GetUnitPosition(uid)
                 if FG and FG.units[uid] then x = nil end                 -- (on a raid that goes round)
+                if x and core and Dist(x, z, hx, hz) > core + 300 then x = nil end
                 local d = x and Spring.GetUnitDefID(uid)
                 local late = false
                 if d and PG then                                     -- (user, a replay: "units ... are sent back but by the time they get back the fight will be over")
@@ -1736,7 +1746,9 @@ local function T(tag, fn, ...)
     P.End("ep/" .. tag, t0, m0)
     return a, b, c
 end
+function M.FoeDead(uid) if PG and PG.FoeDead then PG.FoeDead(uid) end end
 function M.Step(frame)
+    if PG and PG.Maps and EI and MM and MM.Ready() then T("maps", PG.Maps, frame) end
     if C.DODGE and frame % (C.DODGE.EVERY or 6) == 0 and next(squadOf) and EI and MM and MM.Ready() then T("dodge", DodgeStep, frame) end
     if C.MICRO and frame % C.EVERY ~= 0 and frame % (C.MICRO.EVERY or 6) == 0 and MM and MM.Ready() then      -- fight orders between the decisions
         for _, sq in ipairs(squads) do

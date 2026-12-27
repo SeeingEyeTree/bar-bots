@@ -1,0 +1,12 @@
+FIRST GAMES
+fights that start 21 s later: 130 | who has more there 21 s into it: map 20 s 0.528, 40 s 0.853, 60 s 0.890 | who we know is near it now 0.550 | whole armies (true) 0.617
+   20 s from our arrival: 0.776
+   map 20 s: theirs ahead n 21: we have more left 33%, middle trade 0.00 | even n 41: we have more left 53%, middle trade 1.00 | ours ahead n 68: we have more left 51%, middle trade 2.29
+   map 40 s: theirs ahead n 27: we have more left 7%, middle trade 0.00 | even n 40: we have more left 30%, middle trade 0.26 | ours ahead n 63: we have more left 79%, middle trade 244.00
+   map 20 s from arrival: theirs ahead n 25: we have more left 8%, middle trade 0.00 | even n 34: we have more left 35%, middle trade 0.30 | ours ahead n 71: we have more left 70%, middle trade 235.00
+NEW GAMES
+fights that start 21 s later: 80 | who has more there 21 s into it: map 20 s 0.602, 40 s 0.843, 60 s 0.818 | who we know is near it now 0.515 | whole armies (true) 0.521
+   20 s from our arrival: 0.798
+   map 20 s: theirs ahead n 8: we have more left 50%, middle trade 4.57 | even n 28: we have more left 32%, middle trade 0.98 | ours ahead n 44: we have more left 56%, middle trade 0.88
+   map 40 s: theirs ahead n 16: we have more left 6%, middle trade 0.00 | even n 25: we have more left 28%, middle trade 0.20 | ours ahead n 39: we have more left 76%, middle trade 11.06
+   map 20 s from arrival: theirs ahead n 10: we have more left 10%, middle trade 0.00 | even n 28: we have more left 28%, middle trade 0.26 | ours ahead n 42: we have more left 69%, middle trade 6.52

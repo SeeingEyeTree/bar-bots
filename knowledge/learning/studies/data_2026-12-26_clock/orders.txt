@@ -1,0 +1,10 @@
+decisions {'u_mirror': 81, 'u_UPG': 67, 'u_NEEDS': 43, 'u_DEF': 17, 'u_BLZ3': 30}
+238 of them with an enemy tank within 1100: 183
+in     42  ratio now 7.06, with 20 s arrivals 1.69 (quartiles 0.96-2.26)  soft at target 9%  nearest 538
+away  129  ratio now 2.72, with 20 s arrivals 0.81 (quartiles 0.50-1.43)  soft at target 10%  nearest 440
+side   12  ratio now 5.03, with 20 s arrivals 1.27 (quartiles 0.57-1.73)  soft at target 33%  nearest 472
+goes in, by ratio now 0.0-0.5: 0% of 10  0.5-0.8: 0% of 11  0.8-1.2: 17% of 17  1.2-1.8: 25% of 16  1.8-3: 29% of 27  3.0-: 30% of 90
+goes in, by ratio +20s 0.0-0.5: 13% of 38  0.5-0.8: 11% of 34  0.8-1.2: 20% of 29  1.2-1.8: 39% of 23  1.8-3: 41% of 29  3.0-: 33% of 18
+ahead now, behind in 20 s goes in 8 of 47
+behind now, ahead in 20 s goes in 0 of 1
+no enemy near: 55; toward their base 69%, away 16%; soft at target 16%; no tank of theirs at target 76%

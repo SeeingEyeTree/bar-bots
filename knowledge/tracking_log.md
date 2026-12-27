@@ -1531,3 +1531,54 @@ Keep it light: a measure that does not separate before from after on real runs i
 - **Fix:** `scout_post.lua` (each scout for itself, at the newest, outermost building), asked before the fight rule; round the outside; nanos in the dodge for scouts on a post.
 - **Measure:** `kills_by_minute.py` (their buildings / constructors killed to 5:00, 8:00, 11:00); `[SCT] died corfav ... killer=cornanotc`.
 - **Before -> after:** killed to 5:00 v UPG 3, 7 -> 14; v Blitz 6, 8 -> 17. Scouts reclaimed to 8:00: 3-6 a game -> 0, 1.
+
+## #145 (2026-12-26) The home guard went off at 15:00 (question #319)
+- **Root cause:** early_pair `GUARD.UNTIL_S` 900, written for 12-minute games; nothing said so in the log.
+- **Fix:** `UNTIL_S = 1e6` in `CORE_v5_MAPS` only (VECH and what the user plays still stop at 15:00).
+- **Measure:** `intruders.py` on a playback (groups of 240+ metal that come within 1300 of our eco, eco they kill, seconds until met); quick look: `[EP] flank` rows after 15:00.
+- **Before -> after:** rows after 15:00: 0 -> 132; groups that got in after 15:00: 7 with 13,450 eco killed (game 1), 0 (game 2) -> 0 (game 3).  One game each.
+
+## #146 (2026-12-26) Raids first seen 12 s from the buildings (question #319)
+- **Root cause:** the band radar rule asks whether the CON is covered (a tower within 1400), not whether we see past the edge; second tower at ~7:15, at the back.
+- **Fix:** line_crew BANDS `RADAR_SEE` (off by default, on in `CORE_v5_MAPS`): a tower where some place 1500 beyond the builder has no radar within 1900.
+- **Measure:** `intruders_dots.py`: cover of the 1300 beyond the ring, seconds a group was a dot before it crossed.
+- **Before -> after:** cover 11-30% -> 25-53%; a dot 0-2 s -> 9-13 s before.  Eco lost per early raid not better (1,050 -> 1,420): 10 s is not enough by itself.
+## #147 (2026-12-26) The front was called back, left to raid, and stopped for a few (question #319, #322)
+- **Root causes, one after another:** (1) my flank_guard RING v1 took 1300 round any building and called 56 tanks home; (2) the raid map sent the whole main group (game 4: 78 of 126 units lost 10:00-13:59 were lost diving); (3) anything in sight stopped all of it (174 of 190 s of fights began with under a fifth of its strength in sight).
+- **Fix (`CORE_v5_MAPS` only):** RING round the base alone; `MAPS.LINE` / `SPARE` / `LINE.SMALL`.
+- **Measure:** `front_gap.py` (main group to the edge of our ground, the truth), the `[EP] MAPS the last minute` row (the same as the bot sees it), `PARTY` rows.
+- **Before -> after:** 9:00-13:00 from the edge 2,080 (game 6) -> 1,350 (game 7).  One game each.
+
+## #148 (2026-12-26) The study scripts priced nanos and turrets wrongly
+- **Root cause:** `raids.cost()` reads `mass`, which BAR sets apart from the price for some buildings (nano 700 v 230, light turret 5,100, Twin Guard 10,200).
+- **Fix:** the clock scripts use the recording's own metal (`q[6]` of a building).  `raids.cost()` itself is unchanged: right for tanks, do not use it for buildings.
+- **Before -> after:** eco lost per early raid in games 1-2: 1,110 / 980 -> 188 / 380.
+
+## #149 (2026-12-26) Raid parties sent in beside their army
+- **Problem:** game 8: 7 of 8 parties ended with 2 of 14 left after 21-59 s; at 9:00-10:59 they were over half of all tanks we lost.
+- **Root cause:** `ground_math` `Raid`: `KEEP` 1.5 (right for enemies that come one after the other) was also the limit for tanks already standing together at the place.
+- **Fix:** `BOTH_S` 16 + `THERE_K` 0.6 (options, off by default; on in `CORE_v5_MAPS`).
+- **Measure:** `[EP] PARTY n over after` rows (seconds, how many left) and `studies/data_2026-12-26_clock/party_kills.py` (metal killed near a party v units lost).
+- **Before -> after (one game each, parties before 15:00):** eco killed near a party 50-690 -> 0, 645, 7,646, 5,501, 6,155 metal; time out 27-59 s -> 2, 73, 56, 105, 146 s.
+
+## #150 (2026-12-26) We controlled ground we could not see
+- **Problem:** the edge of the ground we control seen 13-32% at 6:00-11:59; a third to two thirds of their tanks stepped onto it unseen (game 9).
+- **Root cause:** radar was only built inside the eco (`RADAR_GAP`), the ring was off, and `SCOUT_WING` was set to 0 scouts in VECH: nobody looked at our own ground.
+- **Fix:** `RADAR_RING_LINE` (two cons bring towers up as our ground grows) and `scout_wing` `HUNT_N` 2; on in `CORE_v5_MAPS`.  The wing's requests also needed `held_ok`, or the line's air lab never made one.
+- **Measure:** `studies/data_2026-12-26_clock/vision.py` (needs a recorded playback); in a game log `[LT] radar ring` and `[SW] ... hunt n`.
+- **Before -> after (one game each):** edge seen at 10:00 / 12:00 / 14:00: 26 / 41 / 40% -> 70 / 76 / 84%; stepped in unseen 18 / 36 / 42% -> 17 / 0 / 6%.
+- **Still open:** before 10:00 the edge is seen 31-33% in games 10 and 11: raiders turn the radar cons back (#330).
+
+## #151 (2026-12-26) The front was never allowed back for a raid as strong as home
+- **Problem:** game 11, 7:27: 12 raiders, home as strong as they were and split over two raids, front 2,400 outside going forward; 1,625 metal lost.
+- **Root cause:** `flank_guard` `RING` shut out everybody beyond ~1,600 outside the base, always (#319 read too strictly).
+- **Fix:** `FLANK.FRONT` (option, off by default; on in `CORE_v5_MAPS`).
+- **Measure:** `studies/data_2026-12-26_clock/defend.py` (who met the raid, from where) and "(n from the front)" in the `[EP] flank` rows.
+- **Before -> after (one game):** 7:30 raid of 8: 25% of the front came, dead in 27 s, 750 metal.  **Not solved:** the 8:03 raid still cost 2,130, for another reason (#332): `in_range.py`, share of our nearby strength in gun range, 26% there, median 48%.
+
+## #152 (2026-12-26) The bot hardly raided: their labs shut the raid map
+- **Problem:** games 12-16: 1 raid in five games; their buildings that fell beside our raiders: 0.
+- **Root cause:** `ground_math` `Raid` counted all that their labs and nanos could make on the way as standing in our path (`NANO`, `FULL`), so a place was open in 0% of the moments looked at; and `gator_group` `Party` allowed one raid, by the size of the middle.
+- **Fix:** `RAID = { NANO = 0, FULL = 0 }` and `SPARE = { SPACE = true, N = 3 }` in `CORE_v5_MAPS` (options, off by default): a raid may leave when we still have 1.2x at our 1,300 ring if they all push.
+- **Measure:** `studies/data_2026-12-26_clock/raid_rule.py` (raids, why none, eco lost on both sides; from result.json), `raid_kills.py` (needs a recorded playback), `[EP] RAID?` rows.
+- **Before -> after (one game):** raids 1 in 5 games -> 5 in one; buildings killed by raiders 0 -> ~4.7k metal; their mex growth 10:00-11:00 +27 to +67 -> 0.  Not shown to win games.

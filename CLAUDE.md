@@ -48,7 +48,7 @@ understanding the game better, not the goal.  (Until 2026-12-09 this repo was Me
 - **Standing measurement rules:** phi (`bot_score.py` v4) decides a match's winner; real games default to close spawns `3058,6431;9230,5857`
   (`METALBOT_STARTPOS`; eco_sim keeps the corner spawns); all testing uses a 3000 unit cap; grep a long run for `Sync error`
   (`result["desync"]`) before trusting it; never `Stop-Process` spring-headless by name (other sessions run on this PC); one engine game at a
-  time while the user plays; two replay playbacks cannot run at once (port clash).
+  time while the user plays; two replay playbacks at once need their own port each (`replay_logs.py --port N`).
 - **History:** the dated bot / session entries that used to fill this file are in `knowledge/sessions/claude_md_history_2026-12-16.md`
   (and `claude_md_history_2026-10-14.md`).
 ## bar_framework and the repo layout (2026-12-09)

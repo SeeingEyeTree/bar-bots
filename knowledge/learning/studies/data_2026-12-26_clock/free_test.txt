@@ -1,0 +1,21 @@
+army metal built per second, side 0, the user games: 4:00 2-9 | 5:00 2-13 | 6:00 7-30 | 7:00 18-51 | 8:00 42-101 | 9:00 62-202 | 10:00 66-202 | 11:00 100-299 | 12:00 118-412 | 13:00 163-268
+BY PRICE, seconds of army production
+  0-3 s                              n  32 | sent  341, killed   49 a raid (0.14 per metal) | killed something  21%, a con  12% | paid for itself   6% | lost  67% | lived  14 s | answered with 14.2 x (median)
+  3-8 s                              n  40 | sent  828, killed  197 a raid (0.24 per metal) | killed something  52%, a con  17% | paid for itself   2% | lost  83% | lived  26 s | answered with  4.9 x (median)
+  8-20 s                             n  30 | sent 1329, killed  411 a raid (0.31 per metal) | killed something  66%, a con  26% | paid for itself   6% | lost  70% | lived  24 s | answered with  4.0 x (median)
+  20-60 s                            n  40 | sent 2862, killed  725 a raid (0.25 per metal) | killed something  77%, a con  47% | paid for itself  20% | lost  77% | lived  39 s | answered with  2.9 x (median)
+  60-1000000000.0 s                  n  37 | sent 11626, killed 2468 a raid (0.21 per metal) | killed something  86%, a con  81% | paid for itself  21% | lost  73% | lived 144 s | answered with  1.5 x (median)
+SMALL PARTIES (to 800 metal) from 7:00, BY THEIR ANSWER
+  less than the party                n   2 | sent  392, killed  355 a raid (0.91 per metal) | killed something  50%, a con  50% | paid for itself  50% | lost 100% | lived  32 s | answered with  0.3 x (median)
+  1-3 x                              n   6 | sent  490, killed   58 a raid (0.12 per metal) | killed something  50%, a con   0% | paid for itself   0% | lost  58% | lived  14 s | answered with  2.2 x (median)
+  3-8 x                              n  19 | sent  451, killed  173 a raid (0.38 per metal) | killed something  52%, a con  15% | paid for itself   0% | lost  69% | lived  21 s | answered with  4.1 x (median)
+  over 8 x                           n  30 | sent  344, killed   84 a raid (0.24 per metal) | killed something  26%, a con  13% | paid for itself   6% | lost  71% | lived  15 s | answered with 21.6 x (median)
+  all small, from 7:00               n  57 | sent  397, killed  120 a raid (0.30 per metal) | killed something  38%, a con  14% | paid for itself   5% | lost  70% | lived  15 s | answered with  8.5 x (median)
+  bigger, from 7:00                  n  86 | sent 6363, killed 1125 a raid (0.18 per metal) | killed something  73%, a con  43% | paid for itself   4% | lost  75% | lived  34 s | answered with  2.7 x (median)
+  small, 3:00-5:30                   n  22 | sent  288, killed  273 a raid (0.95 per metal) | killed something  81%, a con  81% | paid for itself  50% | lost  74% | lived  62 s | answered with  2.9 x (median)
+SMALL PARTIES from 7:00, BY WHAT STOOD WITHIN 1500 WHEN THEY WENT IN
+  less than the party                n  10 | sent  483, killed  255 a raid (0.53 per metal) | killed something  70%, a con  30% | paid for itself  10% | lost  88% | lived  32 s | answered with  3.5 x (median)
+  1-4 x                              n  22 | sent  415, killed  123 a raid (0.30 per metal) | killed something  50%, a con  13% | paid for itself   4% | lost  62% | lived  21 s | answered with  4.2 x (median)
+  over 4 x                           n  25 | sent  346, killed   64 a raid (0.19 per metal) | killed something  16%, a con   8% | paid for itself   4% | lost  69% | lived  12 s | answered with 21.3 x (median)
+  of the 32 that went in where their army was not: pulled in later (over what stood there): median 1212 metal, 2.3 x the party, 9% of their army; a quarter over 27%
+  their price: median 3.4 s of army production
