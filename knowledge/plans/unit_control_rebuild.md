@@ -6,15 +6,15 @@
 Unit control is "a patch work of 5 different things" (user). The systems do not ask the maps, and the ground army knows nothing of the air we pay for.
 
 ## What it stands on
-| Map | The question it answers |
-|---|---|
-| Control | if both sides go there, who has army left? |
-| Raid | how long is a place open to this group before they can stop it? |
-| Front | can a raid get past our front, and where? |
-| Air | can we kill everything there that would kill our air? |
-| Trust | where may something be that we do not see? |
-| Value | what is worth fighting over, and in which direction? First view: Growth, where their next eco comes from |
-| Go | which of their growing places can we raid now, which of ours can they? |
+| Map | The question it answers | For |
+|---|---|---|
+| Control | if both sides go there, who has army left? | the army |
+| Front | does our army stand where it keeps raids out, and which way is open? | the army |
+| Go | which of their growing places can we raid now (GO), which of ours can they (GUARD)? | raids, home guard |
+| Air | can we kill everything there that would kill our air? | fighters, Shurikens, Wasps |
+| Trust, on all four | where may tanks be that we do not see, and where to scout first? | scouts |
+
+Cut down from seven by the user (2026-12-27, #358): Raid and Growth are inside Go; the worth of what stands and reclaim are off the panel. All of them as they were: commit 23a7f47.
 
 Code: `bar_framework/ground_math.lua`, `ground_picture.lua`, `ground_doubt.lua`, `air_count.lua`. To watch them: the Ground Maps widget (`spectator_phi/README.md`).
 

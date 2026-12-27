@@ -1,5 +1,6 @@
+-- Four maps on the panel (user 2026-12-27: "control, air, go, front should be kept with trust informing all of them and telling where to scout"); trust, raid and value are still there as commands
 -- gui_ground_maps.lua -- draws the CONTROL, RAID, FRONT, AIR, TRUST, VALUE or GO map on the ground while you watch a replay or spectate (ground_math.lua, ground_doubt.lua; study knowledge/learning/studies/2026-12-26_paths_to_value.md).
--- Panel (drag it by its title): which map, for which side, and whether the side's own scouting counts or everything.   Also: /luaui groundmap control | raid | front | air | trust | value | go | off | next | side | fog | ground | growth | stands | reclaim
+-- Panel (drag it by its title): which map, for which side, and whether the side's own scouting counts or everything.   Also: /luaui groundmap control | raid | front | air | trust | value | go | marks | off | next | side | fog | ground | growth | stands | reclaim
 -- AIR = can this side kill everything there that would kill its air?  Fighters now (within 1,700, a T1 fighter's 6 s) and soon (20 s), + what the air labs add; a T2 fighter = 1.8; AA on the ground counts as fighters, unless the other side's Shurikens and Wasps can stop it.  Red = our fighters hold it, but the AA cannot be stopped.  At each group of theirs: S = Shurikens that can be there / needed to stop it alone, W = Wasps in time / needed to kill it before it can be 1,300 from our eco; rings = their AA, the same numbers.   CONTROL counts the air too (button: ground only)
 -- TRUST = the chance that a raid (about 4 tanks) of theirs is there and the side does not see it.   Purple squares on the other maps = the same, 35% or more: do not believe the map there   (study 2026-12-26_air_and_trust_maps.md)
 -- VALUE, Growth = where each side's growth comes from (its constructors, the eco of the last minute): stop theirs, guard ours.   Stands there = what is worth fighting over by price: brighter = closer to more of it, as a share of what each side has.  Blue: ours, orange: theirs, green: wrecks (and those a fight is about to leave)   (study 2026-12-27_what_is_worth_fighting_over.md)
@@ -21,6 +22,7 @@ local mode, fog, side = "control", true, 1                    -- side = index in
 local sides, clocks, doubts, counts, G = {}, {}, {}, {}, nil
 local worth, born = "growth", {}                               -- the Value map: "growth" (where each side's growth comes from) | "stands" (what is there) | "wrecks" (that + reclaim);   born = when a building was finished
 local RAID = { BUDGET = 1.2, PER_M = 0.77, BOTH_S = 16, THERE_K = 1.0, NANO = 0, FULL = 0 }      -- the raid map as the test bot has it, its caution apart (THERE_K 0.6 there); this widget's copy of ground_math only
+local marks = true                                             -- trust on every map: purple squares, where a group was lost, where to scout
 local withAir, DOUBT = true, 0.35                              -- control counts the air; from this chance on a place is marked on the other maps
 local djob, dnext                                             -- the trust sums, both sides in turn
 local job, result, dirty, t0 = nil, nil, true, nil
@@ -69,20 +71,12 @@ local function Work(want, s, frame)
     end
     local D = doubts[s]
     if fog and D.hidden or want == "trust" then R.doubt = {}; for c = 1, G.n do R.doubt[c] = D.hidden and D.Chance(D.hidden[c]) or 0 end end
-    if want == "front" then
-        local _, eco = GP.Known(nil, Spring.GetTeamList(sides[s].ally))
-        R.front = GM.Front(G, pic, own, eco, Tick); R.cells = R.front.cells
-        if fog and D.hidden then                                          -- the same, if a raid comes from where they may be unseen
-            pic.Hid = function(w) local o = {}; for c = 1, G.n do if D.Chance(D.hidden[c], w) >= DOUBT then local x, z = GM.Centre(G, c); o[#o + 1] = { x, z } end end return o end
-            R.maybe = GM.Front(G, pic, own, eco, Tick)
-        end
-    elseif want == "air" then local _, eco = GP.Known(nil, Spring.GetTeamList(sides[s].ally)); R.air = GM.Air(G, mine, theirs, pic.mv, Tick, more, eco); R.cells = R.air.cells; R.n = { #mine.sh, #mine.fig, #theirs.sh, #theirs.fig, #theirs.aa, #mine.labs, #theirs.labs, #mine.wasp, #theirs.wasp }; R.t2 = { T2(mine.fig), more and counts[s].t2 or T2(theirs.fig) }; if more then local n = counts[s].n; R.most = { n.sh[2], n.fig[2], n.aa[2], n.labs[2] } end
-    elseif want == "trust" then
+    if R.doubt then                                                       -- (what is lost and where to look: on every map)
         local lost, known = GP.Lost(clocks[s])
         local w = 0
         for _, u in ipairs(lost) do w = w + u[7] end
         local all = max(1, known + D.unW)
-        R.cells, R.know, R.lost, R.new, R.gone = R.doubt, (known - w) / all, w / all, D.unW / all, {}
+        R.know, R.lost, R.new, R.gone = (known - w) / all, w / all, D.unW / all, {}
         for _, g in ipairs(D.groups) do if g.n >= 2 then R.gone[#R.gone + 1] = { x = g.x, z = g.z, n = g.n, s = (frame - g.f) / 30 } end end
         local bs = {}
         R.peaks = {}                                                      -- the places to look: the highest first, 1500 apart, not beside their labs
@@ -95,6 +89,18 @@ local function Work(want, s, frame)
             for _, l in ipairs(pic.labs) do if (l[1] - x) ^ 2 + (l[2] - z) ^ 2 < 1500 ^ 2 then home = true end end
             if not near and #R.peaks < 8 then R.peaks[#R.peaks + 1] = { x = x, z = z, p = R.doubt[c], home = home } end
         end
+        Tick()
+    end
+    if want == "front" then
+        local _, eco = GP.Known(nil, Spring.GetTeamList(sides[s].ally))
+        R.front = GM.Front(G, pic, own, eco, Tick); R.cells = R.front.cells
+        if fog and D.hidden then                                          -- the same, if a raid comes from where they may be unseen
+            pic.Hid = function(w) local o = {}; for c = 1, G.n do if D.Chance(D.hidden[c], w) >= DOUBT then local x, z = GM.Centre(G, c); o[#o + 1] = { x, z } end end return o end
+            R.maybe = GM.Front(G, pic, own, eco, Tick)
+        end
+    elseif want == "air" then local _, eco = GP.Known(nil, Spring.GetTeamList(sides[s].ally)); R.air = GM.Air(G, mine, theirs, pic.mv, Tick, more, eco); R.cells = R.air.cells; R.n = { #mine.sh, #mine.fig, #theirs.sh, #theirs.fig, #theirs.aa, #mine.labs, #theirs.labs, #mine.wasp, #theirs.wasp }; R.t2 = { T2(mine.fig), more and counts[s].t2 or T2(theirs.fig) }; if more then local n = counts[s].n; R.most = { n.sh[2], n.fig[2], n.aa[2], n.labs[2] } end
+    elseif want == "trust" then
+        R.cells = R.doubt
         Tick()
     elseif want == "value" then
         local a, b = Values()
@@ -112,9 +118,22 @@ local function Work(want, s, frame)
         local a, b = Values()
         Tick()
         local gr = GM.Growth(G, a, b, Tick)
-        local us, them = Side(pic, own), Side((GP.Known(nil, Spring.GetTeamList(sides[s].ally))), pic.mv)      -- (theirs: what the side knows of)
+        local pick, rest = {}, {}
+        for _, u in ipairs(own) do if selected[u[7]] then pick[#pick + 1] = u else rest[#rest + 1] = u end end
+        local us
+        if #pick > 0 then
+            local g = { { units = pick, rest = rest, n = #pick } }
+            local _, r = GM.Raid(G, pic, g, Tick)
+            us = { groups = g, res = r }; R.picked = #pick
+        else us = Side(pic, own) end
+        local them = Side((GP.Known(nil, Spring.GetTeamList(sides[s].ally))), pic.mv)      -- (theirs: what the side knows of)
         us.air, them.air = Stops(mine, theirs), Stops(theirs, mine)
-        R.go = GM.Aims(G, gr, us, them, Tick); R.cells = R.go.reach
+        R.go = GM.Aims(G, gr, us, them, Tick); R.cells = R.go.reach; R.spots = {}
+        for _, q in ipairs(gr.spots) do                                      -- (the growing places that are shut: named small)
+            local near = false
+            for _, k in ipairs({ "go", "guard" }) do for _, w in ipairs(R.go[k]) do if (w.x - q.x) ^ 2 + (w.z - q.z) ^ 2 < 1000 ^ 2 then near = true end end end
+            if not near and (q.side == "b" or q.v >= 0.1) then R.spots[#R.spots + 1] = q end
+        end
         for _, k in ipairs({ "go", "guard" }) do local q = R.go[k][1]; if q then R.go[k .. "way"] = GM.Way(G, q.r, q.cell) end end
     else
         local pick, rest, groups = {}, {}, nil
@@ -202,7 +221,7 @@ function widget:UnitDestroyed(u) born[u] = nil; for s = 1, #sides do clocks[s].D
 function widget:SelectionChanged(sel)
     selected = {}
     for _, u in ipairs(sel or {}) do selected[u] = true end
-    if mode == "raid" then Reset() end
+    if mode == "raid" or mode == "go" then Reset() end
 end
 
 -- ---------------------------------------------------------------- drawing
@@ -344,12 +363,12 @@ function widget:DrawWorldPreUnit()
     if mode == "air" and result.most then gl.LineWidth(2); gl.BeginEnd(GL.LINES, Unsure, result); gl.LineWidth(1)
     elseif result.go then
         gl.BeginEnd(GL.QUADS, Goals, result, false); gl.LineWidth(2); gl.BeginEnd(GL.LINES, Goals, result, true)
-        if result.doubt then gl.BeginEnd(GL.LINES, Marks, result) end
         gl.LineWidth(1)
     elseif result.growth then gl.BeginEnd(GL.QUADS, Grow, result, false); gl.LineWidth(2); gl.BeginEnd(GL.LINES, Grow, result, true); gl.LineWidth(1)
     elseif result.value then gl.BeginEnd(GL.QUADS, On, result); gl.LineWidth(2); gl.BeginEnd(GL.LINES, Room, result); gl.LineWidth(1)
-    elseif result.doubt and mode ~= "trust" and mode ~= "air" then gl.LineWidth(2); gl.BeginEnd(GL.LINES, Marks, result); gl.LineWidth(1) end
-    if result.gone then
+    end
+    if marks and result.doubt and mode ~= "trust" then gl.LineWidth(2); gl.BeginEnd(GL.LINES, Marks, result); gl.LineWidth(1) end
+    if result.gone and (marks or mode == "trust") then
         gl.Color(1, 0.55, 1, 0.9); gl.LineWidth(2)
         for _, g in ipairs(result.gone) do gl.DrawGroundCircle(g.x, max(0, Spring.GetGroundHeight(g.x, g.z)), g.z, 180, 20) end
         gl.LineWidth(1)
@@ -391,7 +410,7 @@ function widget:DrawWorldPreUnit()
 end
 
 local W, ROW, PAD, ROWS = 250, 26, 6, 5
-local NAMES = { { "control", "Control" }, { "raid", "Raid" }, { "front", "Front" }, { "air", "Air" }, { "trust", "Trust" }, { "value", "Value" }, { "go", "Go" }, { "off", "Off" } }
+local NAMES = { { "control", "Control" }, { "front", "Front" }, { "go", "Go" }, { "air", "Air" } }
 local function Buttons()
     local x, y, h = px, py, ROW
     local w4, w2 = (W - 6) / 4, (W - 2) / 2
@@ -401,12 +420,16 @@ local function Buttons()
         out[i] = { x + c * (w4 + 2), y - (r + 1) * h - 2 * r, x + c * (w4 + 2) + w4, y - r * h - 2 * r, n[2], mode == n[1], function() mode = n[1] end }
     end
     local function Row(r) return y - (r + 1) * h - 2 * r, y - r * h - 2 * r end
-    local a, b = Row(2)
+    local a, b = Row(1)
     out[#out + 1] = { x, a, x + W, b, "For: " .. (S and (#S.name > 15 and S.name:sub(1, 14) .. ".." or S.name) or "?") .. (Full() and "   (click: other side)" or "   (the side in view)"), false, function() side = side % max(1, #sides) + 1 end }
-    a, b = Row(3)
+    a, b = Row(2)
     out[#out + 1] = { x, a, x + w2, b, "What they know", fog, function() fog = true end }
     out[#out + 1] = { x + w2 + 2, a, x + W, b, Full() and "Everything" or "All in view", not fog, function() fog = false end }
+    a, b = Row(3)
+    out[#out + 1] = { x, a, x + w2, b, "Trust + scouting", marks, function() marks = not marks end }
+    out[#out + 1] = { x + w2 + 2, a, x + W, b, "Map off", mode == "off", function() mode = mode == "off" and "control" or "off" end }
     a, b = Row(4)
+    if mode ~= "control" and mode ~= "go" and mode ~= "raid" and mode ~= "value" then return out end
     if mode == "value" then
         local w3 = (W - 4) / 3
         for i, n in ipairs({ { "growth", "Growth" }, { "stands", "Stands there" }, { "wrecks", "+ reclaim" } }) do
@@ -467,7 +490,7 @@ local function Legend()
     if mode == "control" then return { withAir and "Green: army left, the air counted" or "Green: army left, the ground alone", "Red: enemy has.  Dark: not there in 60 s", "Number: thousand metal left" } end
     if mode == "go" then
         local g = now and now.go
-        return { "Where they grow (orange) and we do (red)", "Full: a raid can get in.  Hollow: it can't", "Ground: green only we can raid, red only they", "GO: % of their growth, seconds there", "GUARD: % of ours, seconds until they are there", withAir and "air!: the other side's Shurikens can stop it" or "The air is not looked at", g and string.format("Open: %.0f%% of theirs, %.0f%% of ours%s", 100 * g.openB, 100 * g.openA, fog and " (known)" or "") or "..." }
+        return { "Where they grow (orange) and we do (red)", "Full: a raid can get in.  Hollow: it can't", "Ground: green only we can raid, red only they", now and now.picked and ("Ours: only the " .. now.picked .. " selected units") or "Select units: only where they can go", "GO: % of their growth, seconds there", "GUARD: % of ours, seconds until they are there", withAir and "air!: the other side's Shurikens can stop it" or "The air is not looked at", g and string.format("Open: %.0f%% of theirs, %.0f%% of ours%s", 100 * g.openB, 100 * g.openA, fog and " (known)" or "") or "..." }
     end
     if mode == "raid" then return { result and result.picked and ("For the " .. result.picked .. " selected units") or "Best of all groups.  Select units: just theirs", "Green: gets there before it is outgunned", "(brighter = longer).  Dark: does not", withAir and "Amber: their Shurikens could stop it there" or "The air is not looked at", "Ring: an edge of their eco it can raid", "(thousand metal it can kill; line = best)" } end
     return {}
@@ -518,6 +541,7 @@ function widget:DrawScreen()
             for _, g in ipairs(result.air.aa) do Num(g, g.x, g.z, g.wasp and "S " or ""); if g.wasp then Num(g.wasp, g.x, g.z + 260, "W ") end end
         end
         if result.go then
+            for _, q in ipairs(result.spots) do At(q.x, q.z, (q.side == "a" and "\255\150\200\255" or "\255\225\190\150") .. string.format("%.0f%% %s", 100 * q.v, q.hard and "by labs" or q.side == "a" and "safe" or "shut"), 14) end
             for i, q in ipairs(result.go.go) do At(q.x, q.z - 200, (q.air and "\255\255\180\60" or "\255\255\235\90") .. string.format("GO %.0f%%  %.0f s%s", 100 * q.v, q.eta, q.air and "  air!" or ""), i == 1 and 22 or 16) end
             for i, q in ipairs(result.go.guard) do At(q.x, q.z - 200, "\255\255\130\120" .. string.format("GUARD %.0f%%  %.0f s", 100 * q.v, q.eta) .. (q.air and ", our air can" or ""), i == 1 and 22 or 16) end
         end
@@ -539,6 +563,11 @@ function widget:DrawScreen()
                 end
             end
         end
+        if marks and mode ~= "trust" and result.peaks then
+            local n = 0
+            for _, g in ipairs(result.gone) do At(g.x, g.z + 330, "\255\240\160\255" .. string.format("%d lost %.0f s ago", g.n, g.s), 13) end
+            for _, q in ipairs(result.peaks) do if not q.home and n < 3 then n = n + 1; At(q.x, q.z, "\255\240\160\255" .. string.format("SCOUT %.0f%%", 100 * q.p), n == 1 and 20 or 15) end end
+        end
         if mode == "trust" then
             for _, g in ipairs(result.gone) do At(g.x, g.z + 330, string.format("%d lost %.0f s ago", g.n, g.s), 14) end
             for i, q in ipairs(result.peaks) do At(q.x, q.z, string.format("%.0f%%", 100 * q.p), q.home and 15 or 22) end
@@ -552,6 +581,7 @@ function widget:DrawScreen()
         end
     end
     local lines = Legend()
+    if marks and mode ~= "off" and mode ~= "trust" then lines[#lines + 1] = fog and "Purple: tanks may hide there: don't trust it, scout" or "(no trust marks: everything is known)" end
     local low = py - ROWS * (ROW + 2)
     local bottom = low - 16 * #lines - 8
     gl.Texture(false)
@@ -581,6 +611,7 @@ function widget:TextCommand(cmd)
     local a = cmd:match("^groundmap%s*(%S*)")
     if not a then return false end
     if a == "control" or a == "raid" or a == "front" or a == "air" or a == "trust" or a == "value" or a == "go" or a == "off" then mode = a
+    elseif a == "marks" then marks = not marks
     elseif a == "ground" then withAir = not withAir
     elseif a == "growth" or a == "stands" or a == "reclaim" then worth = a == "reclaim" and "wrecks" or a; mode = "value"
     elseif a == "side" then side = side % max(1, #sides) + 1
@@ -637,5 +668,7 @@ function widget:Initialize()
     end
 end
 function widget:Shutdown() if list then gl.DeleteList(list) end end
-function widget:GetConfigData() return { px = px, py = py, mode = mode, fog = fog, air = withAir, worth = worth } end
-function widget:SetConfigData(d) px, py, mode = d.px or px, d.py or py, d.mode or mode; if d.fog ~= nil then fog = d.fog end; if d.air ~= nil then withAir = d.air end; worth = d.worth or worth end
+function widget:GetConfigData() return { px = px, py = py, mode = mode, fog = fog, air = withAir, worth = worth, marks = marks } end
+function widget:SetConfigData(d) px, py, mode = d.px or px, d.py or py, d.mode or mode; if d.fog ~= nil then fog = d.fog end; if d.air ~= nil then withAir = d.air end; worth = d.worth or worth; if d.marks ~= nil then marks = d.marks end
+    if mode == "raid" or mode == "trust" or mode == "value" then mode = "go" end      -- (no button any more)
+end
