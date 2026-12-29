@@ -42,3 +42,8 @@ gamesim/__pycache__/
 __pycache__/
 gamesim/runs/
 game_results/
+
+# hex war: its own Python packages, saved games
+hexwar/.venv/
+hexwar/games/
+hexwar/colab/hexwar_bundle.zip

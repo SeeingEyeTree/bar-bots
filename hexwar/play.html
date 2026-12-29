@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Hex war</title>
+<style>
+:root{--bg:#14171c;--panel:#1c2027;--line:#323944;--text:#e4e7ec;--dim:#98a2b0;--us:#4d9bff;--them:#ff7a45;--good:#3fbf7f;--bad:#e0555f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif;display:grid;grid-template-columns:1fr 340px;height:100vh;overflow:hidden}
+#board{position:relative;min-width:0;min-height:0}#board{overflow:hidden}canvas{display:block}
+#side{overflow-x:hidden;background:var(--panel);border-left:1px solid var(--line);padding:14px;overflow-y:auto}
+h2{font-size:12px;font-weight:600;color:var(--dim);margin:18px 0 6px}h2:first-child{margin-top:0}
+button,select,input{font:inherit;color:var(--text);background:#272d37;border:1px solid var(--line);border-radius:5px;padding:4px 9px}
+button{cursor:pointer}button:hover{background:#323a47}button.on{background:#2b4f80;border-color:var(--us)}button:disabled{opacity:.45;cursor:default}
+button.main{background:#2b5fa8;border-color:#2b5fa8;font-weight:600;padding:7px 14px}
+:focus-visible{outline:2px solid var(--us);outline-offset:1px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:5px 0}.row label{color:var(--dim);display:flex;gap:6px;align-items:center}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:2px 4px;text-align:right;font-weight:400}td:first-child,th:first-child{text-align:left;color:var(--dim)}
+th.us{color:var(--us)}th.them{color:var(--them)}
+#sel .dim{color:var(--dim);margin:4px 0}kbd{background:#0f1216;border:1px solid var(--line);border-radius:3px;padding:0 4px;font-size:11px;color:var(--dim)}
+#msg{position:absolute;left:14px;top:12px;background:#0f1216e0;border:1px solid var(--line);border-radius:6px;padding:7px 11px;max-width:60%;pointer-events:none}
+#cost{position:absolute;left:14px;bottom:12px;background:#0f1216e0;border:1px solid var(--line);border-radius:6px;padding:6px 11px;color:var(--dim);pointer-events:none;font-variant-numeric:tabular-nums}#cost b{color:var(--text);font-weight:600;margin-right:12px}#cost b:last-child{margin-right:0}
+#tip{color:var(--dim);min-height:42px}input[type=number]{width:64px}input[type=range]{width:100%;padding:0}
+details{border-top:1px solid var(--line);margin-top:16px;padding-top:10px}summary{cursor:pointer;color:var(--dim)}
+.found{display:block;width:100%;text-align:left;margin:4px 0}
+</style></head><body>
+<div id="board"><canvas id="c"></canvas><div id="msg" role="status"></div><div id="cost"></div></div>
+<div id="side">
+ <div class="row"><button class="main" id="end">End turn <kbd>Space</kbd></button><button id="auto">Run</button><select id="speed" aria-label="Seconds a turn"><option value="3">3 s a turn</option><option value="1.5">1.5 s</option><option value="0.5" selected>0.5 s</option><option value="0.1">fast</option></select></div>
+ <table id="stats"></table>
+ <canvas id="curve" width="310" height="74" style="margin-top:8px;max-width:100%"></canvas>
+ <h2 id="selh">Nothing selected</h2><div id="sel"></div><div id="tip"></div>
+ <h2>Pictures</h2>
+ <div class="row"><button id="tb">Turn-back map <kbd>S</kbd></button><button id="wi">What-if map <kbd>D</kbd></button><button id="bp">Best unit placement <kbd>F</kbd></button><button id="bg">Best growth spot <kbd>V</kbd></button><button id="clear">Clear</button></div>
+ <div id="pic"></div>
+ <details open><summary>New game</summary>
+  <div class="row"><label>Blue <select id="me"></select></label><label>Orange <select id="foe"></select></label></div>
+  <div class="row"><label>Map <select id="size"><option value="small">small</option><option value="fmp">Full Metal Plate</option></select></label></div>
+  <div class="row"><label>Start <select id="start"><option value="game">full game</option><option value="lump">position: one lump</option><option value="halves">two halves</option><option value="line">a line</option><option value="strong_weak">strong + weak front</option><option value="random">random</option></select></label></div>
+  <div class="row" id="posopt"><label>Theirs <select id="foe_start"><option value="lump">one lump</option><option value="halves">two halves</option><option value="line">a line</option><option value="strong_weak">strong + weak front</option><option value="random">random</option></select></label><label>Units <input type="number" id="units" value="30" min="1" max="300"></label></div>
+  <div class="row"><button id="new">Start</button><button id="again">Same position again</button></div>
+  <div class="row"><button id="draw">Draw units</button><span id="drawtip" style="color:var(--dim)"></span></div>
+ </details>
+ <details><summary>Replays</summary><div class="row"><select id="games" style="max-width:100%"></select></div><div class="row"><button id="load">Watch</button><button id="this">This game</button><button id="live">Back to the game</button></div></details>
+ <input type="range" id="slide" min="0" max="0" value="0" hidden aria-label="Turn">
+ <details><summary>Keys and rules</summary><p>Click a stack, choose how many, press <kbd>M</kbd> and click where to go (or right-click there). It keeps walking until it is there. A stack turns green when it has a move order; half green: half of it has. Hold <kbd>Shift</kbd> and click several hexes to chain them; a stack already on its way gets them added.</p>
+ <p><b>Your lab</b><br><kbd>Q</kbd> Incisors <kbd>W</kbd> one con <kbd>E</kbd> nothing <kbd>R</kbd> rally point</p>
+ <p><b>Units</b><br><kbd>M</kbd> move <kbd>G</kbd> stop <kbd>A</kbd> buildings first <kbd>1</kbd> one <kbd>2</kbd> quarter <kbd>3</kbd> half <kbd>4</kbd> all</p>
+ <p><b>Tile</b><br><kbd>Z</kbd> growth <kbd>X</kbd> lab, with <kbd>Shift</kbd> at the front of the queue <kbd>B</kbd> to the front of the queue <kbd>C</kbd> take out of the queue</p>
+ <p><b>Pictures</b><br><kbd>S</kbd> turn-back <kbd>D</kbd> what-if <kbd>F</kbd> best unit placement <kbd>V</kbd> best growth spot <kbd>T</kbd> clear</p>
+ <p><kbd>Space</kbd> end turn <kbd>P</kbd> run or pause <kbd>Esc</kbd> let go</p>
+ <p>Ten units of a hex shoot, at the hexes beside them. The small number under a stack is its health in units. Growth fills in quarters. One tile at a time per con. You can stand on the edge of their growth, but not go on to the next tile until the one you stand on is dead. Your own tiles are open to you.</p></details>
+</div>
+<script>
+const $=i=>document.getElementById(i),cv=$('c'),cx=cv.getContext('2d');
+let S=null,sel=null,amount='all',mode=null,pic=null,draw=0,timer=null,rep=null,busy=false,chain=false,note='',hover=null,poll=null;
+const US='#4d9bff',THEM='#ff7a45',col=s=>s?THEM:US;
+async function api(q){const r=await fetch('/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)});const j=await r.json();if(!r.ok)throw Error(j.error||r.status);return j}
+async function act(q){if(busy)return;busy=true;try{S=await api(q);show()}catch(e){note=e.message;show()}finally{busy=false}}
+const kinds=[['front','one front'],['weak','strong + weak front'],['fronts2','two fronts'],['eco','eco'],['rush','rush'],['allin','weak front, all in'],['random','random']];
+$('me').innerHTML='<option value="you">you</option>'+kinds.map(k=>`<option value="${k[0]}">${k[1]}</option>`).join('');$('foe').innerHTML=kinds.map(k=>`<option value="${k[0]}">${k[1]}</option>`).join('');
+api({do:'players'}).then(l=>{for(const k of l){const n='trained: '+k.slice(4);kinds.push([k,n]);for(const id of['me','foe'])$(id).add(new Option(n,k))}});
+const frame=()=>rep?rep.frames[+$('slide').value]:S.frame;
+const geo=()=>{const H=rep?rep.H:S.H,W=rep?rep.W:S.W,w=$('board').clientWidth,h=$('board').clientHeight;const s=Math.min((w-30)/(W+.5)/Math.sqrt(3),(h-76)/(H*1.5+.5));return{H,W,s,x0:(w-s*Math.sqrt(3)*(W-.5))/2,y0:(h-46-s*1.5*(H-1))/2}};
+const pos=(t,g)=>{const r=Math.floor(t/g.W),c=t%g.W;return[g.x0+g.s*Math.sqrt(3)*(c+(r%2)*.5),g.y0+g.s*1.5*r]};
+const ok=(t,g)=>!(Math.floor(t/g.W)%2&&t%g.W==g.W-1);
+const NB=[[[0,1],[-1,0],[-1,-1],[0,-1],[1,-1],[1,0]],[[0,1],[-1,1],[-1,0],[0,-1],[1,0],[1,1]]];
+function hexpath(x,y,s){cx.beginPath();for(let i=0;i<6;i++){const a=Math.PI/180*(60*i-30);cx.lineTo(x+s*Math.cos(a),y+s*Math.sin(a))}cx.closePath()}
+function arrow(a,b,c,w,dash){cx.strokeStyle=cx.fillStyle=c;cx.lineWidth=w;cx.setLineDash(dash||[]);cx.beginPath();cx.moveTo(...a);cx.lineTo(...b);cx.stroke();cx.setLineDash([]);const an=Math.atan2(b[1]-a[1],b[0]-a[0]),l=5+w*1.5;cx.beginPath();cx.moveTo(...b);cx.lineTo(b[0]-l*Math.cos(an-.45),b[1]-l*Math.sin(an-.45));cx.lineTo(b[0]-l*Math.cos(an+.45),b[1]-l*Math.sin(an+.45));cx.fill()}
+function paint(){
+ const d=devicePixelRatio||1,box=$('board');cv.style.width=box.clientWidth+'px';cv.style.height=box.clientHeight+'px';cv.width=box.clientWidth*d;cv.height=box.clientHeight*d;cx.setTransform(d,0,0,d,0,0);
+ if(!S)return;const g=geo(),f=frame(),s=g.s,T=g.H*g.W;
+ const mx=pic&&(pic.kind=='whatif'||pic.kind=='growth')&&pic.value?Math.max(.01,...pic.value.map(x=>Math.abs(x||0))):1;
+ for(let t=0;t<T;t++){if(!ok(t,g))continue;const[x,y]=pos(t,g);hexpath(x,y,s*.96);cx.fillStyle='#1f242c';cx.fill();
+  if(pic&&pic.value&&!rep){const v=pic.value[t];
+   if(pic.kind=='turnback'&&v>=0){cx.fillStyle=v==0?'#c9a227cc':`rgba(63,191,127,${.22+.09*Math.min(v,6)})`;cx.fill()}
+   const b=pic.band&&pic.band[t];
+   if(b){cx.fillStyle=['','#262b33','#43372a','#6b4720','#86391d','#8a1f2b'][b];cx.fill();if(pic.opens[t]>=.3){cx.strokeStyle='#3fbf7f';cx.lineWidth=2;hexpath(x,y,s*.84);cx.stroke()}
+    if(s>9){cx.fillStyle=pic.trap[t]?'#ffd0d0':'#ffffff80';cx.textAlign='center';cx.textBaseline='middle';cx.font=`${s*.36}px system-ui`;cx.fillText(pic.trap[t]?b+' ✕':b,x,y-s*.62)}}
+   if(pic.kind=='growth'&&v!=null){cx.fillStyle=`rgba(${v>0?'63,191,127':'224,85,95'},${Math.abs(v)/mx*.75})`;cx.fill()}
+   if(pic.kind=='whatif'&&v!=null){const a=Math.abs(v)/mx*.75*(pic.sure[t]?1:.4);cx.fillStyle=v>0?`rgba(63,191,127,${a})`:`rgba(224,85,95,${a})`;cx.fill();if(pic.sure[t]){cx.strokeStyle=v>0?'#3fbf7f':'#e0555f';cx.lineWidth=1.5;hexpath(x,y,s*.84);cx.stroke()}}}
+  if(hover===t){cx.strokeStyle='#e4e7ec70';cx.lineWidth=1;hexpath(x,y,s*.93);cx.stroke()}}
+ for(const[sd,t,u,hp,q,lab,site,left,bh,lq=4]of f.cells){const[x,y]=pos(t,g);
+  if(lab){cx.save();cx.beginPath();cx.rect(x-s,y+s*.86*(1-lq/2),2*s,2*s);cx.clip();cx.fillStyle=col(sd)+'55';hexpath(x,y,s*.86);cx.fill();cx.restore();hexpath(x,y,s*.86);cx.strokeStyle=col(sd);cx.lineWidth=2;cx.stroke()}
+  for(let i=0;i<4;i++){const px=x+(i%2-.5)*s*.72,py=y+(i<2?-.5:.5)*s*.72,w=s*.6;if(i<q){cx.fillStyle=col(sd)+'50';cx.fillRect(px-w/2,py-w/2,w,w)}else if(site==1){cx.strokeStyle=col(sd)+(i==q?'':'50');cx.lineWidth=1;cx.strokeRect(px-w/2,py-w/2,w,w)}}
+  if(site==2&&!lab){cx.strokeStyle=col(sd);cx.setLineDash([4,3]);cx.lineWidth=2;hexpath(x,y,s*.8);cx.stroke();cx.setLineDash([])}
+  if((lab||q)&&bh<.995){cx.fillStyle='#000a';cx.fillRect(x-s*.6,y+s*.7,s*1.2,3);cx.fillStyle='#e8c34a';cx.fillRect(x-s*.6,y+s*.7,s*1.2*bh,3)}
+  if(site&&!u&&s>11){cx.fillStyle='#98a2b0';cx.font=`${s*.5}px system-ui`;cx.textAlign='center';cx.textBaseline='middle';cx.fillText(left,x,y)}}
+ for(const[sd,t,di,n]of f.moves||[]){const r=Math.floor(t/g.W),nb=(r+NB[r%2][di][0])*g.W+t%g.W+NB[r%2][di][1],a=pos(t,g),b=pos(nb,g);arrow([a[0]+(b[0]-a[0])*.35,a[1]+(b[1]-a[1])*.35],[a[0]+(b[0]-a[0])*.62,a[1]+(b[1]-a[1])*.62],col(sd)+'90',Math.min(4,1+n/10))}
+ for(const[sd,t,u,hp]of f.cells){if(!u)continue;const[x,y]=pos(t,g),r=s*Math.min(.74,.36+.04*Math.sqrt(u)*1.6);cx.beginPath();cx.arc(x,y,r,0,7);cx.fillStyle=sd?'#8f3a16':'#1d4f94';cx.fill();if(!sd&&!rep&&S.me=='you'){const w=Math.min(1,S.groups.reduce((a,o)=>a+(o.hex==t&&o.goal!=t?o.n:0),0)/u);if(w){const a=Math.asin(1-2*w);cx.beginPath();cx.arc(x,y,r,a,Math.PI-a);cx.closePath();cx.fillStyle='#0f7d74';cx.fill();cx.beginPath();cx.arc(x,y,r,0,7)}}cx.strokeStyle=col(sd);cx.lineWidth=u>10?3:1.5;cx.stroke();
+  cx.fillStyle='#fff';cx.textAlign='center';cx.textBaseline='middle';cx.font=`600 ${Math.max(9,s*.62)}px system-ui`;cx.fillText(u,x,y);if(hp<u-.05&&s>16){cx.font=`${s*.34}px system-ui`;cx.fillStyle='#ffd9a0';cx.fillText(hp,x,y+s*.5)}}
+ if(!rep){for(const o of S.groups){let p=o.hex;[o.goal,...o.then].forEach((q,i)=>{if(q==p)return;arrow(pos(p,g),pos(q,g),'#bcd8ff90',1.5,[5,4]);p=q;if(o.then.length){const[x,y]=pos(q,g);cx.beginPath();cx.arc(x+s*.5,y-s*.5,s*.26,0,7);cx.fillStyle='#bcd8ff';cx.fill();cx.fillStyle='#14171c';cx.textAlign='center';cx.textBaseline='middle';cx.font=`600 ${s*.38}px system-ui`;cx.fillText(i+1,x+s*.5,y-s*.5)}});if(o.focus){const[x,y]=pos(o.hex,g);cx.fillStyle='#e8c34a';cx.fillRect(x+s*.42,y-s*.7,s*.24,s*.24)}}
+  for(const[a,b]of Object.entries(S.rally))if(+a!=b)arrow(pos(+a,g),pos(b,g),'#3fbf7f90',1.5,[2,4]);
+  S.queue.forEach(([t,b],i)=>{const[x,y]=pos(t,g);cx.strokeStyle='#bcd8ff';cx.setLineDash([3,3]);cx.lineWidth=1.3;hexpath(x,y,s*.7);cx.stroke();cx.setLineDash([]);cx.fillStyle='#bcd8ff';cx.textAlign='center';cx.textBaseline='middle';cx.font=`${s*.45}px system-ui`;cx.fillText((b==2?'lab ':'')+(i+1),x,y)});
+  if(sel!=null){const[x,y]=pos(sel,g);cx.strokeStyle='#fff';cx.lineWidth=2.5;hexpath(x,y,s*.94);cx.stroke()}
+  if(pic&&pic.top)pic.top.forEach((o,i)=>{const[x,y]=pos(o.hex,g);cx.strokeStyle='#3fbf7f';cx.lineWidth=3;hexpath(x,y,s*.84);cx.stroke();cx.fillStyle='#fff';cx.textAlign='center';cx.textBaseline='middle';cx.font=`600 ${s*.7}px system-ui`;cx.fillText(i+1,x,y)});
+  if(pic&&pic.ghost)for(const[t,u]of Object.entries(pic.ghost)){const[x,y]=pos(+t,g);cx.beginPath();cx.arc(x,y,s*.62,0,7);cx.strokeStyle='#3fbf7f';cx.lineWidth=3;cx.stroke();cx.fillStyle='#0f3d27d0';cx.fill();cx.fillStyle='#fff';cx.textAlign='center';cx.textBaseline='middle';cx.font=`600 ${s*.6}px system-ui`;cx.fillText(u,x,y)}}}
+const cell=(sd,t)=>(frame().cells.find(c=>c[0]==sd&&c[1]==t)||null);
+const count=()=>{const c=sel!=null&&cell(0,sel);const u=c?c[2]:0;return typeof amount=='number'?Math.min(amount,u):{all:u,half:Math.ceil(u/2),quarter:Math.ceil(u/4),one:Math.min(1,u)}[amount]};
+const clock=t=>{const s=Math.round(t*(S.price.turn_s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+function show(){if(pic&&pic.kind=='turnback')pict();
+ const f=frame(),me=rep?rep.me:S.me,foe=rep?rep.foe:S.foe,nm=k=>k=='you'?'you':(kinds.find(x=>x[0]==k)||[k,k])[1];
+ $('stats').innerHTML=`<tr><th>Turn ${f.turn} of ${f.limit} (${clock(f.turn)})</th><th class="us">${nm(me)}</th><th class="them">${nm(foe)}</th></tr>`+[['Money','money'],['Income a turn','income'],['Growth spend a turn','grow'],['Cons','cons'],['Cons busy','busy'],['Army','army'],['Eco standing','eco'],['Phi','phi']].filter(x=>f[x[1]]).map(([a,k])=>`<tr><td>${a}</td><td>${f[k][0].toLocaleString('en')}</td><td>${f[k][1].toLocaleString('en')}</td></tr>`).join('')+`<tr><td>Reach lead</td><td colspan=2>${f.reach>0?'+':''}${f.reach}</td></tr>`;
+ const cc=$('curve').getContext('2d'),cu=rep?rep.frames.map(x=>x.phi):S.curve;cc.clearRect(0,0,310,74);const mx=Math.max(1,...cu.map(x=>Math.max(x[0],x[1])));
+ cc.fillStyle='#98a2b0';cc.font='11px system-ui';cc.fillText('Phi over the game',2,10);[0,1].forEach(k=>{cc.beginPath();cc.strokeStyle=k?THEM:US;cc.lineWidth=2;cu.forEach((v,i)=>cc.lineTo(2+i/Math.max(1,cu.length-1)*304,72-v[k]/mx*58));cc.stroke()});
+ const c=sel!=null?cell(0,sel):null,h=[],mine=S.me=='you'&&!rep;let t='Nothing selected';
+ if(sel!=null&&mine){
+  if(c&&c[2]){t=`Stack of ${c[2]}`;h.push('<div class="row">'+[['one','One <kbd>1</kbd>'],['quarter','Quarter <kbd>2</kbd>'],['half','Half <kbd>3</kbd>'],['all','All <kbd>4</kbd>']].map(([k,n])=>`<button data-a="${k}" class="${amount==k?'on':''}">${n}</button>`).join('')+`<input type="number" id="num" min="1" max="${c[2]}" value="${count()}" aria-label="How many"></div>`);
+   const fo=S.groups.some(g=>g.hex==sel&&g.focus);h.push(`<div class="row"><button data-do="focus" class="${fo?'on':''}">Buildings first <kbd>A</kbd></button><button data-do="move" class="${mode=='move'?'on':''}">Move <kbd>M</kbd></button><button data-do="stop">Stop <kbd>G</kbd></button></div>`)}
+  if(c&&c[5]){t=t=='Nothing selected'?'Your lab':t+' on your lab';const rp=S.repeat[sel];h.push(`<div class="row"><button data-do="unit" class="${rp==1?'on':''}">Incisors, repeat (${Math.round(S.price.unit)}) <kbd>Q</kbd></button><button data-do="con" class="${S.once[sel]?'on':''}">One con (${Math.round(S.price.con)}) <kbd>W</kbd></button><button data-do="none" class="${rp||S.once[sel]?'':'on'}">${c[6]?'Help build it':'Nothing'} <kbd>E</kbd></button><button data-do="rally" class="${mode=='rally'?'on':''}">Rally point <kbd>R</kbd></button></div>`+(c[9]<4?`<p class="dim">${c[9]} of 4 quarters: ${['','one every 4 turns','one every 2 turns','3 every 4 turns'][c[9]]}.${c[6]?' It makes units or helps build its next quarter, not both.':''}</p>`+(c[6]?'':`<div class="row"><button data-do="lab">Build the missing quarters <kbd>X</kbd></button>${S.queue.some(q=>q[0]==sel)?'<button data-do="unqueue">Take out of the queue <kbd>C</kbd></button>':''}</div>`):''))}
+  else if(!cell(1,sel)&&(!c||(!c[6]&&c[4]<4))){if(t=='Nothing selected')t=c&&c[4]?`Growth, ${c[4]} of 4`:'Empty hex';h.push(`<div class="row"><button data-do="growth">Growth here <kbd>Z</kbd></button>${c&&c[4]?'':'<button data-do="lab">Lab here <kbd>X</kbd></button>'}${S.queue.findIndex(q=>q[0]==sel)>0?'<button data-do="first">To the front <kbd>B</kbd></button>':''}${S.queue.some(q=>q[0]==sel)?'<button data-do="unqueue">Take out of the queue <kbd>C</kbd></button>':''}</div><p class="dim">One con here spends ${S.con_spend[sel]} a turn on growth and is done in ${S.con_turns[sel]} turns.</p>`)}
+  else if(t=='Nothing selected')t=c?(c[6]?`Being built, ${c[7]} turns for this part`:'Full growth tile'):'Enemy hex'}
+ const pr=k=>Math.round(S.price[k]).toLocaleString('en');$('cost').innerHTML=`Incisor <b>${pr('unit')}</b> Con <b>${pr('con')}</b> Growth quarter <b>${pr('quarter')}</b> Lab quarter <b>${pr('lab')}</b>`;
+ $('selh').textContent=t;$('sel').innerHTML=h.join('');
+ $('tip').textContent=mode=='rally'?'Click where new units should go.':tip(c,mine);cv.style.cursor=mode?'crosshair':'';
+ $('msg').textContent=note||(f.done?(f.winner==2?'Draw':(f.winner?'Orange':'Blue')+' wins')+(S.saved&&!rep?' (saved)':''):rep?'Replay':draw?'Drawing a position':'');$('msg').hidden=!$('msg').textContent;note='';
+ $('end').disabled=!!rep||f.done;$('auto').innerHTML=(timer?'Pause':'Run')+' <kbd>P</kbd>';$('tb').disabled=$('wi').disabled=!c||!c[2]||!!rep;$('bp').disabled=$('bg').disabled=!!rep;$('clear').innerHTML=(!pic&&S.queue.length?'Clear build queue':'Clear')+' <kbd>T</kbd>';$('clear').disabled=!pic&&!S.queue.length;$('slide').hidden=!rep;
+ $('posopt').style.display=$('start').value=='game'?'none':'';paint()}
+function tip(c,mine){return !c||!c[2]||!mine?'':mode=='move'?`Click where ${count()} should go. Hold Shift to click several in a row.`:`Press M, then click where ${count()} should go, or right-click there.`}
+function pict(){const p=$('pic');if(!pic){p.innerHTML='';return}
+ if(pic.kind=='turnback')p.innerHTML='Green: they get there first and can get away again. Yellow: only if they turn at once.<br>Dark, 1 to 5: they could stop you there. 1 = nobody cares, 5 = the edge of their base, they must answer. Green ring = if they let you stand there, a way in opens. ✕ = no way out once there, if they come now.'+(sel!=null&&pic.band&&pic.band[sel]?`<br><b>This hex: band ${pic.band[sel]}, ${Math.round(100*pic.opens[sel])}% of their tiles open from here.</b>`:'')+`<div class="row"><label>Stopped by <select id="need"><option value="0.01">any unit</option><option value="0.5">half as many</option><option value="1">as many</option></select></label></div>`,$('need').value=String(pic.need),$('need').onchange=e=>turnback(+e.target.value);
+ else if(pic.busy)p.textContent=pic.say;
+ else if(pic.kind=='whatif'&&pic.value){const v=pic.value,b=v.reduce((m,x,i)=>x!=null&&(m<0||x>v[m])?i:m,-1);p.textContent=`${pic.n} units somewhere else: green is better, red worse, outlined = the bots agree and it is more than luck. Best ${v[b]>=0?'+':''}${v[b].toFixed(3)}`+(pic.sure[b]?'':' (not sure)')+`. ${pic.say}.`}
+ else if(pic.kind=='growth'&&pic.top)p.innerHTML=pic.top.length?'Where the next growth tile helps most: green is better than the average of the hexes played, red worse. No colour: slower to build, so not played.'+pic.top.map((o,i)=>`<button class="found" data-h="${o.hex}">${i+1}: full in ${o.turns} turns${i?`, ${o.behind.toFixed(3)} ± ${o.err.toFixed(3)} behind`+(o.behind<2*o.err?', about as good':''):''}</button>`).join(''):'No free hex near your buildings.',p.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{sel=+b.dataset.h;show()});
+ else if(pic.found&&!pic.found.length)p.textContent='You have no units to place yet. For growth tiles use Best growth spot.';
+ else if(pic.found){p.innerHTML='Worth = phi lead after the game is played out.'+pic.found.map((x,i)=>`<button class="found" data-f="${i}">${x.start?'As it stands':'Placement '+(i+1)}: ${x.worth>=0?'+':''}${x.worth.toFixed(3)} ± ${x.err.toFixed(3)}${x.sure?'':', not sure'}</button>`).join('');p.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{pic.ghost=pic.found[+b.dataset.f].units;paint()})}
+ else p.textContent=pic.say||''}
+async function turnback(need){const n=count();if(!n)return;wipe();pic=await api({do:'turnback',hex:sel,n,need});pic.need=need;pict();paint()}
+let ask=0;                                  // a late answer to an older question is dropped
+function wipe(){ask++;const b=pic&&pic.busy;clearInterval(poll);pic=null;pict();if(b)api({do:'cancel'})}
+async function job(what){const my=++ask;const q={do:'picture',what};if(what=='whatif'){q.hex=sel;q.n=count()}clearInterval(poll);pic={kind:what,busy:true,say:'playing it out ...'};pict();while(busy)await new Promise(r=>setTimeout(r,20));if(my!=ask)return;await act(q);if(my!=ask){api({do:'cancel'});return}poll=setInterval(async()=>{let j;try{j=await api({do:'job'})}catch(e){j={busy:false,say:'failed: '+e.message}}if(my!=ask)return;pic=j;if(!pic.busy){clearInterval(poll);if(pic.found&&pic.found.length)pic.ghost=pic.found[0].units}pict();paint()},600)}
+function doit(k,first){if(sel==null||rep)return;const c=cell(0,sel);
+ if(k=='focus'&&c&&c[2])act({do:'focus',hex:sel,on:S.groups.some(g=>g.hex==sel&&g.focus)?0:1});
+ if(k=='stop'&&c&&c[2])act({do:'order',hex:sel,n:c[2],goal:sel});
+ if(c&&c[5]&&['unit','con','none'].includes(k))act({do:'lab',hex:sel,what:k});
+ if(k=='move'&&c&&c[2]&&S.me=='you'){mode=mode=='move'?null:'move';show()}
+ if(k=='rally'&&c&&c[5]){mode='rally';show()}
+ if(['growth','lab','unqueue','first'].includes(k))act({do:'build',hex:sel,what:k,first:first?1:0})}
+const at=e=>{const g=geo(),b=cv.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top;let best=null,bd=1e9;for(let t=0;t<g.H*g.W;t++)if(ok(t,g)){const p=pos(t,g),d=Math.hypot(p[0]-x,p[1]-y);if(d<bd){bd=d;best=t}}return bd<g.s?best:null};
+cv.onmousemove=e=>{if(!S)return;const t=at(e);if(t!==hover){hover=t;paint()}};
+cv.oncontextmenu=e=>{e.preventDefault();if(draw){const t=at(e);if(t!=null)act({do:'edit',side:draw-1,hex:t,n:-5})}else if(!rep)send(at(e),e.shiftKey)};
+async function send(t,more){const c=sel!=null&&cell(0,sel);if(t==null||S.me!='you'||!(chain||(c&&c[2])))return;
+ const q={do:more?'chain':'order',hex:sel,n:count(),goal:t,focus:S.groups.some(g=>g.hex==sel&&g.focus)?1:0,more:chain};
+ if(more)chain=true;else{sel=null;mode=null;chain=false}while(busy)await new Promise(r=>setTimeout(r,20));await act(q)}
+cv.onclick=async e=>{const t=at(e);if(t==null||rep)return;if(draw){act({do:'edit',side:draw-1,hex:t,n:5});return}
+ if(mode=='rally'){const h=sel;mode=null;act({do:'rally',hex:h,goal:t});return}
+ const c=sel!=null&&cell(0,sel);
+ if(mode=='move'||(e.shiftKey&&(chain||(c&&c[2]&&t!=sel)))){send(t,e.shiftKey);return}
+ sel=t===sel?null:t;amount='all';show()};
+$('side').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.a){amount=b.dataset.a;show()}if(b.dataset.do)doit(b.dataset.do,e.shiftKey)});
+$('side').addEventListener('input',e=>{if(e.target.id=='num'){amount=Math.max(1,+e.target.value||1);$('tip').textContent=tip(cell(0,sel),true)}});
+async function turn(){if(pic&&!pic.busy){pic=null;pict()}await act({do:'end'});if(S.frame.done)stop()}
+function stop(){clearTimeout(timer);timer=null;show()}
+function loop(){timer=setTimeout(async()=>{if(rep){const s=$('slide');if(+s.value>=+s.max)return stop();s.value=+s.value+1;show()}else await turn();if(timer)loop()},$('speed').value*1000)}
+$('end').onclick=turn;$('auto').onclick=()=>{if(timer)stop();else{loop();show()}};
+$('new').onclick=()=>{wipe();sel=rep=null;draw=0;drawset();act({do:'new',me:$('me').value,foe:$('foe').value,size:$('size').value,start:$('start').value,foe_start:$('foe_start').value,units:$('units').value})};
+$('again').onclick=()=>{wipe();sel=rep=null;act({do:'back'})};$('start').onchange=()=>show();
+const drawset=()=>{$('draw').textContent=['Draw units','Drawing blue','Drawing orange'][draw];$('draw').classList.toggle('on',!!draw);$('drawtip').textContent=draw?'click +5, right click -5':''};
+$('draw').onclick=()=>{if(S.frame.turn){note='Units can only be drawn before the first turn.';return show()}draw=(draw+1)%3;drawset();show()};
+$('tb').onclick=()=>turnback(.5);$('wi').onclick=()=>job('whatif');$('bp').onclick=()=>job('best');$('bg').onclick=()=>job('growth');$('clear').onclick=()=>{if(pic){wipe();show()}else act({do:'clear'})};
+async function list(){$('games').innerHTML=(await api({do:'games'})).map(n=>`<option>${n}</option>`).join('')||'<option value="">none yet</option>'}
+function watch(r){rep=r;[rep.H,rep.W]=r.size=='fmp'?[55,48]:[13,17];$('slide').max=r.frames.length-1;$('slide').value=0;sel=null;show()}
+$('load').onclick=async()=>{if($('games').value)watch(await api({do:'replay',name:$('games').value}))};$('this').onclick=async()=>watch(await api({do:'frames'}));$('live').onclick=()=>{rep=null;show()};
+document.querySelectorAll('details')[1].addEventListener('toggle',list);$('slide').oninput=show;
+addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName)&&e.key!='Escape')return;const k=e.key.toLowerCase(),m={m:'move',g:'stop',q:'unit',w:'con',e:'none',r:'rally',a:'focus',z:'growth',x:'lab',c:'unqueue',b:'first'},b={s:'tb',d:'wi',f:'bp',v:'bg',t:'clear',p:'auto'};if(e.ctrlKey||e.metaKey||e.altKey)return;
+ if(k==' '){e.preventDefault();if(!rep&&!S.frame.done)turn()}else if('1234'.includes(k)){amount=['one','quarter','half','all'][k-1];show()}else if(k=='escape'){sel=null;mode=null;show()}else if(b[k])$(b[k]).click();else if(m[k]){const q=$('sel').querySelector(`[data-do="${m[k]}"]`);if(q&&!q.disabled)doit(m[k],e.shiftKey)}});   // only what the panel offers for this hex
+// after a choice the keys belong to the map again
+$('side').addEventListener('change',e=>{if(/INPUT|SELECT/.test(e.target.tagName))e.target.blur()});
+const unchain=()=>{if(chain){chain=false;sel=null;mode=null;show()}};addEventListener('keyup',e=>{if(e.key=='Shift')unchain()});addEventListener('blur',unchain);
+addEventListener('resize',paint);act({do:'state'}).then(()=>{$('me').value=S.me;$('foe').value=S.foe;show()});
+</script></body></html>
