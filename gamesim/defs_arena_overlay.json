@@ -1,0 +1,350 @@
+{
+ "from": "test-31620-b0a3bbf",
+ "units": {
+  "armasy": {
+   "buildTime": 24000,
+   "energyCost": 9700,
+   "metalCost": 2900
+  },
+  "armbanth": {
+   "speed": 45.599998,
+   "weapons": {
+    "armbanth_bantha_rocket": {
+     "range": 860
+    }
+   }
+  },
+  "armbats": {
+   "buildTime": 50000,
+   "health": 9800,
+   "speed": 57.900002,
+   "weapons": {
+    "armbats_arm_bats": {
+     "range": 880
+    }
+   }
+  },
+  "armbeamer": {
+   "sightDistance": 475
+  },
+  "armbull": {
+   "buildTime": 23000,
+   "energyCost": 13000,
+   "health": 4650,
+   "metalCost": 950
+  },
+  "armcrus": {
+   "speed": 60,
+   "weapons": {
+    "armcrus_gauss": {
+     "dmg_scale": 0.9777777777777777,
+     "range": 500,
+     "reload": 1.666667
+    }
+   }
+  },
+  "armcv": {
+   "health": 1380
+  },
+  "armepoch": {
+   "buildTime": 290000,
+   "energyCost": 190000,
+   "speed": 53.849998
+  },
+  "armfido": {
+   "buildTime": 6500,
+   "energyCost": 6300,
+   "metalCost": 285,
+   "weapons": {
+    "armfido_bfido": {
+     "dmg_scale": 1.02,
+     "reload": 3.3
+    }
+   }
+  },
+  "armfrad": {
+   "health": 110
+  },
+  "armguard": {
+   "buildTime": 19300,
+   "energyCost": 12500,
+   "health": 3050,
+   "metalCost": 1250,
+   "weapons": {
+    "armguard_plasma": {
+     "reload": 2.833333
+    },
+    "armguard_plasma_high": {
+     "reload": 2.833333
+    }
+   }
+  },
+  "armhlt": {
+   "sightDistance": 494
+  },
+  "armlatnk": {
+   "health": 1060
+  },
+  "armllt": {
+   "sightDistance": 494
+  },
+  "armmar": {
+   "speed": 94.5
+  },
+  "armmart": {
+   "health": 1070,
+   "metalCost": 320,
+   "speed": 60,
+   "weapons": {
+    "armmart_arm_artillery": {
+     "dmg_scale": 0.9629629629629629,
+     "reload": 3.033333
+    }
+   }
+  },
+  "armmav": {
+   "weapons": {
+    "armmav_armmav_weapon": {
+     "dmg_scale": 0.8833333333333333
+    }
+   }
+  },
+  "armmine3": {
+   "buildTime": 700,
+   "energyCost": 2800
+  },
+  "armmlv": {
+   "buildTime": 3520,
+   "health": 335,
+   "metalCost": 57
+  },
+  "armmoho": {
+   "buildTime": 14900,
+   "energyCost": 7700,
+   "health": 2800,
+   "metalCost": 620
+  },
+  "armmship": {
+   "buildTime": 24000,
+   "energyCost": 10000,
+   "health": 3350,
+   "sightDistance": 318.5,
+   "speed": 63
+  },
+  "armraz": {
+   "buildTime": 120000,
+   "energyCost": 68000,
+   "health": 13300,
+   "metalCost": 3800,
+   "speed": 69,
+   "weapons": {
+    "armraz_mech_rapidlaser": {
+     "dmg_scale": 1.2352941176470589
+    }
+   }
+  },
+  "armseadragon": {
+   "weapons": {
+    "armseadragon_sdmssl": {
+     "dmg_scale": 0.76
+    }
+   }
+  },
+  "armsptk": {
+   "weapons": {
+    "armsptk_adv_rocket": {
+     "reload": 3.733333
+    }
+   }
+  },
+  "armuwmme": {
+   "buildTime": 14900,
+   "energyCost": 7700,
+   "health": 2800,
+   "metalCost": 620
+  },
+  "armvader": {
+   "speed": 84
+  },
+  "armvang": {
+   "weapons": {
+    "armvang_shocker_high": {
+     "dmg_scale": 0.9730769230769231
+    },
+    "armvang_shocker_low": {
+     "dmg_scale": 0.9730769230769231
+    }
+   }
+  },
+  "armyork": {
+   "speed": 70.5,
+   "weapons": {
+    "armyork_mobileflak": {
+     "reload": 0.733333
+    }
+   }
+  },
+  "corasy": {
+   "buildTime": 24000,
+   "energyCost": 10000,
+   "metalCost": 2800,
+   "sightDistance": 301.600006
+  },
+  "corbats": {
+   "buildTime": 51000,
+   "speed": 53.099998,
+   "weapons": {
+    "corbats_cor_bats": {
+     "range": 950,
+     "reload": 4
+    }
+   }
+  },
+  "corbhmth": {
+   "buildTime": 59600,
+   "weapons": {
+    "corbhmth_corbhmth_weapon": {
+     "dmg_scale": 0.9,
+     "reload": 4.166667
+    }
+   }
+  },
+  "corblackhy": {
+   "buildTime": 310000,
+   "energyCost": 190000,
+   "speed": 49.5
+  },
+  "corcrus": {
+   "speed": 54
+  },
+  "corcv": {
+   "health": 1430
+  },
+  "cordesolator": {
+   "weapons": {
+    "cordesolator_crblmssl": {
+     "dmg_scale": 0.7666666666666667
+    }
+   }
+  },
+  "corexp": {
+   "sightDistance": 455
+  },
+  "corfrad": {
+   "health": 114
+  },
+  "corgol": {
+   "buildTime": 40000,
+   "energyCost": 28000,
+   "health": 7800,
+   "metalCost": 1650
+  },
+  "corhllt": {
+   "sightDistance": 475
+  },
+  "corhlt": {
+   "sightDistance": 455
+  },
+  "corkorg": {
+   "weapons": {
+    "corkorg_corkorg_rocket": {
+     "range": 950
+    }
+   }
+  },
+  "corlevlr": {
+   "weapons": {
+    "corlevlr_corlevlr_weapon": {
+     "dmg_scale": 1.1176470588235294
+    }
+   }
+  },
+  "corllt": {
+   "sightDistance": 494
+  },
+  "cormart": {
+   "health": 1200,
+   "metalCost": 400,
+   "speed": 58,
+   "weapons": {
+    "cormart_cor_artillery": {
+     "dmg_scale": 0.7777777777777778,
+     "reload": 5
+    }
+   }
+  },
+  "cormaw": {
+   "sightDistance": 422
+  },
+  "cormine3": {
+   "buildTime": 700,
+   "energyCost": 2800
+  },
+  "cormlv": {
+   "buildTime": 3640,
+   "health": 450,
+   "metalCost": 65
+  },
+  "cormoho": {
+   "buildTime": 14100,
+   "energyCost": 8100,
+   "health": 3900
+  },
+  "cormship": {
+   "buildTime": 24000,
+   "energyCost": 10000,
+   "health": 3350,
+   "sightDistance": 318.5,
+   "speed": 61.439999
+  },
+  "corpun": {
+   "buildTime": 17400,
+   "energyCost": 13500,
+   "health": 3250,
+   "metalCost": 1300,
+   "weapons": {
+    "corpun_plasma": {
+     "reload": 3.166667
+    },
+    "corpun_plasma_high": {
+     "reload": 3.166667
+    }
+   }
+  },
+  "corroach": {
+   "speed": 76
+  },
+  "corsent": {
+   "weapons": {
+    "corsent_mobileflak": {
+     "reload": 0.733333
+    }
+   }
+  },
+  "corshiva": {
+   "buildTime": 40000,
+   "energyCost": 23000,
+   "health": 9400,
+   "metalCost": 1700,
+   "speed": 48,
+   "weapons": {
+    "corshiva_shiva_gun": {
+     "reload": 2
+    },
+    "corshiva_shiva_rocket": {
+     "dmg_scale": 0.8823529411764706,
+     "range": 800
+    }
+   }
+  },
+  "cortrem": {
+   "health": 3000,
+   "speed": 40.5
+  },
+  "coruwmme": {
+   "buildTime": 14100,
+   "energyCost": 8100,
+   "health": 3900
+  }
+ }
+}

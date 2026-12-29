@@ -1,0 +1,64 @@
+== ga_fog2 (ga: labs average, gp: pushed)
+ALL moves into contact: 214
+   dark: shut before it is there (<20 s)  n  59 | lost 21% of the group in the next 30 s | killed 4.58 of theirs for each metal lost, with eco 4.99 | came out ahead 88%
+   closing (20-40 s)                      n  73 | lost 30% of the group in the next 30 s | killed 1.54 of theirs for each metal lost, with eco 1.75 | came out ahead 68%
+   green (40 s+)                          n  82 | lost 16% of the group in the next 30 s | killed 1.60 of theirs for each metal lost, with eco 1.71 | came out ahead 69%
+   tells "came out ahead" from "did not": map 0.37, who stood there when it left 0.39, the size of the group alone 0.46
+ALONE (others of its side within 1,300 under 30% of it) moves into contact: 51
+   dark: shut before it is there (<20 s)  n   6 | lost 36% of the group in the next 30 s | killed 0.37 of theirs for each metal lost, with eco 0.37 | came out ahead 66%
+   closing (20-40 s)                      n  22 | lost 39% of the group in the next 30 s | killed 0.59 of theirs for each metal lost, with eco 0.91 | came out ahead 63%
+   green (40 s+)                          n  23 | lost 20% of the group in the next 30 s | killed 0.45 of theirs for each metal lost, with eco 0.63 | came out ahead 43%
+   tells "came out ahead" from "did not": map 0.38, who stood there when it left 0.43, the size of the group alone 0.45
+ALONE, without Shurikens over it moves into contact: 47
+   dark: shut before it is there (<20 s)  n   5 | lost 45% of the group in the next 30 s | killed 0.28 of theirs for each metal lost, with eco 0.28 | came out ahead 60%
+   closing (20-40 s)                      n  21 | lost 40% of the group in the next 30 s | killed 0.48 of theirs for each metal lost, with eco 0.79 | came out ahead 61%
+   green (40 s+)                          n  21 | lost 22% of the group in the next 30 s | killed 0.39 of theirs for each metal lost, with eco 0.56 | came out ahead 42%
+   tells "came out ahead" from "did not": map 0.39, who stood there when it left 0.44, the size of the group alone 0.47
+== gp_fog2 (ga: labs average, gp: pushed)
+ALL moves into contact: 214
+   dark: shut before it is there (<20 s)  n  62 | lost 23% of the group in the next 30 s | killed 3.99 of theirs for each metal lost, with eco 4.45 | came out ahead 87%
+   closing (20-40 s)                      n  74 | lost 26% of the group in the next 30 s | killed 1.71 of theirs for each metal lost, with eco 1.94 | came out ahead 68%
+   green (40 s+)                          n  78 | lost 16% of the group in the next 30 s | killed 1.52 of theirs for each metal lost, with eco 1.56 | came out ahead 69%
+   tells "came out ahead" from "did not": map 0.38, who stood there when it left 0.39, the size of the group alone 0.46
+ALONE (others of its side within 1,300 under 30% of it) moves into contact: 51
+   dark: shut before it is there (<20 s)  n   8 | lost 48% of the group in the next 30 s | killed 0.67 of theirs for each metal lost, with eco 1.16 | came out ahead 75%
+   closing (20-40 s)                      n  22 | lost 35% of the group in the next 30 s | killed 0.47 of theirs for each metal lost, with eco 0.89 | came out ahead 59%
+   green (40 s+)                          n  21 | lost 20% of the group in the next 30 s | killed 0.48 of theirs for each metal lost, with eco 0.51 | came out ahead 42%
+   tells "came out ahead" from "did not": map 0.39, who stood there when it left 0.43, the size of the group alone 0.45
+ALONE, without Shurikens over it moves into contact: 47
+   dark: shut before it is there (<20 s)  n   7 | lost 54% of the group in the next 30 s | killed 0.63 of theirs for each metal lost, with eco 1.12 | came out ahead 71%
+   closing (20-40 s)                      n  21 | lost 37% of the group in the next 30 s | killed 0.35 of theirs for each metal lost, with eco 0.77 | came out ahead 57%
+   green (40 s+)                          n  19 | lost 21% of the group in the next 30 s | killed 0.42 of theirs for each metal lost, with eco 0.43 | came out ahead 42%
+   tells "came out ahead" from "did not": map 0.40, who stood there when it left 0.44, the size of the group alone 0.47
+== ga_fognew (ga: labs average, gp: pushed)
+ALL moves into contact: 120
+   dark: shut before it is there (<20 s)  n  38 | lost 33% of the group in the next 30 s | killed 5.17 of theirs for each metal lost, with eco 5.22 | came out ahead 76%
+   closing (20-40 s)                      n  39 | lost 34% of the group in the next 30 s | killed 1.04 of theirs for each metal lost, with eco 1.33 | came out ahead 58%
+   green (40 s+)                          n  43 | lost 27% of the group in the next 30 s | killed 1.11 of theirs for each metal lost, with eco 1.60 | came out ahead 72%
+   tells "came out ahead" from "did not": map 0.47, who stood there when it left 0.44, the size of the group alone 0.49
+ALONE (others of its side within 1,300 under 30% of it) moves into contact: 31
+   dark: shut before it is there (<20 s)  n   7 | lost 33% of the group in the next 30 s | killed 1.25 of theirs for each metal lost, with eco 1.25 | came out ahead 42%
+   closing (20-40 s)                      n  11 | lost 45% of the group in the next 30 s | killed 0.31 of theirs for each metal lost, with eco 0.72 | came out ahead 45%
+   green (40 s+)                          n  13 | lost 40% of the group in the next 30 s | killed 0.86 of theirs for each metal lost, with eco 0.93 | came out ahead 53%
+   tells "came out ahead" from "did not": map 0.55, who stood there when it left 0.38, the size of the group alone 0.54
+ALONE, without Shurikens over it moves into contact: 29
+   dark: shut before it is there (<20 s)  n   7 | lost 33% of the group in the next 30 s | killed 1.25 of theirs for each metal lost, with eco 1.25 | came out ahead 42%
+   closing (20-40 s)                      n  10 | lost 51% of the group in the next 30 s | killed 0.21 of theirs for each metal lost, with eco 0.63 | came out ahead 40%
+   green (40 s+)                          n  12 | lost 36% of the group in the next 30 s | killed 0.62 of theirs for each metal lost, with eco 0.75 | came out ahead 50%
+   tells "came out ahead" from "did not": map 0.55, who stood there when it left 0.41, the size of the group alone 0.48
+== gp_fognew (ga: labs average, gp: pushed)
+ALL moves into contact: 120
+   dark: shut before it is there (<20 s)  n  42 | lost 34% of the group in the next 30 s | killed 4.66 of theirs for each metal lost, with eco 4.76 | came out ahead 73%
+   closing (20-40 s)                      n  37 | lost 32% of the group in the next 30 s | killed 1.11 of theirs for each metal lost, with eco 1.41 | came out ahead 59%
+   green (40 s+)                          n  41 | lost 28% of the group in the next 30 s | killed 1.10 of theirs for each metal lost, with eco 1.58 | came out ahead 73%
+   tells "came out ahead" from "did not": map 0.48, who stood there when it left 0.44, the size of the group alone 0.49
+ALONE (others of its side within 1,300 under 30% of it) moves into contact: 31
+   dark: shut before it is there (<20 s)  n   8 | lost 40% of the group in the next 30 s | killed 0.89 of theirs for each metal lost, with eco 0.98 | came out ahead 37%
+   closing (20-40 s)                      n  11 | lost 45% of the group in the next 30 s | killed 0.31 of theirs for each metal lost, with eco 0.72 | came out ahead 45%
+   green (40 s+)                          n  12 | lost 39% of the group in the next 30 s | killed 0.93 of theirs for each metal lost, with eco 0.98 | came out ahead 58%
+   tells "came out ahead" from "did not": map 0.57, who stood there when it left 0.38, the size of the group alone 0.54
+ALONE, without Shurikens over it moves into contact: 29
+   dark: shut before it is there (<20 s)  n   8 | lost 40% of the group in the next 30 s | killed 0.89 of theirs for each metal lost, with eco 0.98 | came out ahead 37%
+   closing (20-40 s)                      n  10 | lost 51% of the group in the next 30 s | killed 0.21 of theirs for each metal lost, with eco 0.63 | came out ahead 40%
+   green (40 s+)                          n  11 | lost 33% of the group in the next 30 s | killed 0.72 of theirs for each metal lost, with eco 0.82 | came out ahead 54%
+   tells "came out ahead" from "did not": map 0.56, who stood there when it left 0.41, the size of the group alone 0.48

@@ -14,7 +14,10 @@
 -- When even all-q1 does not fit in B, it is all q1 (count first).
 local M = {}
 
-function M.Solve(rows, D, B, labCost)
+-- labPay (2026-12-21, optional, default 1): a level whose lab is missing is entered only when the metal left is at least labPay x that lab's cost
+-- (the lab + its build power must be a small part of what the new level spends over the horizon: "the game state where the lab and bp are not
+-- too costly").
+function M.Solve(rows, D, B, labCost, labPay)
     local out = {}
     if not rows or #rows == 0 or D <= 0 then return out, 1 end
     local base = rows[1]
@@ -28,7 +31,7 @@ function M.Solve(rows, D, B, labCost)
         local lo, hi = rows[cur], rows[k]
         local step = hi.cost - lo.cost
         local lab = labCost and labCost(hi.defID) or 0
-        if left <= lab or step <= 0 then break end
+        if left <= lab * math.max(1, labPay or 1) or step <= 0 then break end
         local n = math.min(atCur, math.floor((left - lab) / step))
         if n <= 0 then break end
         left = left - lab - n * step

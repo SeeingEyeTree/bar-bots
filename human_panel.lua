@@ -88,7 +88,11 @@ function widget:DrawScreen()
     if not st then return end
     local key = (st.auto and "1" or "0")
     if key ~= layoutKey then Layout(st); layoutKey = key end
-    if st.n ~= headerN then headerN = st.n; header = string.format("HUMAN  (%d yours)", st.n or 0) end
+    local hk = (st.n or 0) * 1e6 + math.floor((st.metal or 0) / 50) + math.floor((st.armyAll or 0) / 500) * 1e4
+    if hk ~= headerN then
+        headerN = hk
+        header = string.format("YOURS %d (%.1fk of %.1fk army)", st.n or 0, (st.metal or 0) / 1000, (st.armyAll or 0) / 1000)
+    end
     local mx, my = Spring.GetMouseState()
     local top, bot = rects[1], rects[#rects]
     gl.Color(0, 0, 0, 0.55)

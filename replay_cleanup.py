@@ -6,7 +6,8 @@ own human games in the demos folder are never deleted.
 
   python replay_cleanup.py list                 # replays still in the demos folder
   python replay_cleanup.py clean                # delete all of them (end of session)
-  python replay_cleanup.py keep <substring>...  # move matching ones to replays/ (git-ignored), delete the rest
+  python replay_cleanup.py keep <substring>...  # move matching ones to replays/ (git-ignored), DELETE THE REST (end of session)
+  python replay_cleanup.py save <substring>...  # move matching ones to replays/, delete nothing (mid-session: keep a game for later)
   python replay_cleanup.py clean --dry-run
 """
 import argparse, json, shutil, sys, time
@@ -50,7 +51,7 @@ def _forget(gone):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["list", "clean", "keep"])
+    ap.add_argument("cmd", choices=["list", "clean", "keep", "save"])
     ap.add_argument("names", nargs="*", help="keep: substrings of replay file names to save")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
@@ -60,11 +61,15 @@ def main():
             print(f"{p.stat().st_size / 1e6:6.1f} MB  {p.name}")
         print(f"{len(files)} replay(s) from the harness in the demos folder")
         return
-    if a.cmd == "keep" and not a.names:
-        sys.exit("keep needs at least one name substring (see `list`)")
+    if a.cmd in ("keep", "save") and not a.names:
+        sys.exit(a.cmd + " needs at least one name substring (see `list`)")
     kept = deleted = 0
+    moved = []
     for p in files:
-        save = a.cmd == "keep" and any(n in p.name for n in a.names)
+        save = a.cmd in ("keep", "save") and any(n in p.name for n in a.names)
+        if a.cmd == "save" and not save:
+            continue                     # (save: the others stay where they are)
+        if save: moved.append(p)
         if save:
             print(f"keep   {p.name} -> replays/")
             if not a.dry_run:
@@ -77,7 +82,7 @@ def main():
                 p.unlink()
             deleted += 1
     if not a.dry_run:
-        _forget(files)
+        _forget(moved if a.cmd == "save" else files)
     print(f"{deleted} deleted, {kept} kept{' (dry run)' if a.dry_run else ''}")
 
 

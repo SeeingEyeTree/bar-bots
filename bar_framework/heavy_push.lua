@@ -84,12 +84,27 @@ M.CFG = {
     MOVE_CLEAR  = nil,   -- { AHEAD = 300, MIN_FRAC = 0.15, AT_TARGET_R = 700, HOLD_S = 6 }
     -- CMD_NEAR_R (2026-11-30, user: "If they are pushing pretty close to the commander remove the raid negative modifier"): mb.push.nearCmd is true
     -- while a pushing squad is within this of the enemy commander's last sighting (click_army PUSH_AVOID then lets the raids in).  nil = never.
+    OBJ_W       = 0.6,     -- WAR (war_state.lua): the distance score of a cluster at the shared objective x this (lower = sooner)
     CMD_NEAR_R  = nil,
     -- LAUNCH (2026-11-30, user: "it would be much more effective if it went with 6 rez bots ready and aa, just go a *little* bit later when all the
     -- pieces are ready.  You still need to go as fast as possible"): a forming squad goes when MIN_N Pounders stand at the rally AND REZ of its rez
     -- bots and its Lashers (ceil(Pounders / AA.PER)) are within NEAR of the rally -- or with what stands after MAX_WAIT_S.  Its rez want is at least
     -- REZ while it forms, so the labs make them in time.  nil = MIN_N Pounders alone (as before).
     LAUNCH      = nil,   -- { REZ = 6, NEAR = 700, MAX_WAIT_S = 75 }
+    -- TARGET = "contest" (2026-12-16, user: "a contest made up of brutes and rez bots ... The brutes mainly want to create and fight over reclaim
+    -- fields ... You always need to be testing and fighting ... You want units to be in combat generally"): every REPICK the squad weighs
+    --   enemy armies   armed enemy ground units seen in the last ARMY_FRESH frames, on a CELL grid: value x W_ARMY (fighting makes the reclaim)
+    --   wreck fields   wrecks (rez_broker's list) on the grid with at least WRECK_MIN metal: metal x W_WRECK (and hold them)
+    --   buildings      the "cluster" groups: value x W_BLD
+    -- each over 1 + distance / DIST_SCALE, and only where the enemy ground threat (enemy_intel ThreatAt) is at most the squad's value / ODDS;
+    -- the current one is kept unless another scores STICK x it.  Nothing passes: the nearest building group ("cluster"), so it never stands.
+    -- AVOID (2026-12-23, user: "once the banishers are clearly winning the ground just make a big group of tigers and attack where the banishers are not
+    -- attacking"; questions #128): with TARGET "cluster", a group of buildings within R of the Banishers' main front (mb.skirmishAtFront) counts as up to
+    -- 1 + K x further away, one covered by enemy guns as 1 + THREAT x (their worth / the squad's) further.  FLANK: until the squad is within LAT of its
+    -- target's lane (sideways to the way between the bases) it moves across on our side of the front, BACK behind it, and only then goes in.  nil = off.
+    AVOID       = nil,   -- { R = 3000, K = 1.5, THREAT = 1.0, FLANK = { LAT = 900, BACK = 700 } }
+    ROWS        = nil,   -- { ROW_N = 10, ROW_GAP = 110 }: ONE_GROUP's rows without its joining
+    CONTEST     = nil,   -- { CELL = 800, ARMY_FRESH = 600, WRECK_MIN = 400, W_ARMY = 1.5, W_WRECK = 1.0, W_BLD = 0.5, ODDS = 1.0, STICK = 1.4 }
 }
 local AA_DEF = { UNIT = "cormist", PER = 3, BACK = 150, SPREAD = 90, TIER = "normal" }
 local C = M.CFG
@@ -129,6 +144,8 @@ local REZ_DEF = {
 }
 
 local ARMY, EI, MM, teamID, Log
+local WG = WG   -- the widget's WG, passed in by Init: a module's bare WG is nil in a real game (2026-12-25)
+local WAR                                 -- war_state.lua (unit_runtime WAR), nil when off
 local RB, RC
 local ROLES = VFS.Include("LuaUI/Widgets/bar_framework/roles.lua")
 local R                                   -- the REZ settings (REZ_DEF + C.REZ), nil when off
@@ -150,6 +167,7 @@ local function Clock(f) return string.format("%d:%02d", math.floor(f / 1800), ma
 function M.Init(o)
     ARMY, EI, MM, teamID = o.ARMY, o.EI, o.MM, o.teamID
     RB, RC = o.RB, o.RC
+    WG, WAR = o.WG or WG, o.WAR
     for k, v in pairs(o.cfg or {}) do
         if k == "CLUSTER" and type(v) == "table" then for k2, v2 in pairs(v) do C.CLUSTER[k2] = v2 end
         else C[k] = v end
@@ -320,6 +338,29 @@ local function ClusterScore(cl, cx, cz, kx, kz)
     return Dist(cx, cz, cl.x, cl.z) / b
 end
 
+local function FrontPos()
+    local f = WG and WG.MetalBot and WG.MetalBot.skirmishAtFront
+    if C.AVOID and f and f.x and Spring.GetGameFrame() - (f.frame or -1e9) < 900 then return f.x, f.z end
+end
+
+-- AVOID.FLANK: the point to move to first, nil once the squad is in its target's lane
+local function FlankPoint(cx, cz, t)
+    local F = C.AVOID and C.AVOID.FLANK
+    local ax, az = FrontPos()
+    if not (F and ax) then return nil end
+    local hx, hz = MM.Home()
+    local fx, fz = MM.Foe()
+    local L = math.max(1, Dist(hx, hz, fx, fz))
+    local ux, uz = (fx - hx) / L, (fz - hz) / L
+    local function Along(x, z) return (x - hx) * ux + (z - hz) * uz end
+    local function Side(x, z) return (z - hz) * ux - (x - hx) * uz end
+    local st, sf = Side(t.x, t.z), Side(ax, az)
+    local line = Along(ax, az) - (F.BACK or 700)
+    if math.abs(Side(cx, cz) - st) <= (F.LAT or 900) or math.abs(st - sf) <= (F.LAT or 900) or Along(cx, cz) > line + (F.BACK or 700) then return nil end
+    local a = math.max(600, math.min(line, Along(cx, cz) + 1200))
+    return MM.Clamp(hx + ux * a - uz * st, hz + uz * a + ux * st, 300)
+end
+
 -- the nearest building group not behind the squad (lab / build power biased); sticky (GONE_FRAC / SWITCH)
 local function PickCluster(sq, cx, cz)
     local K = C.CLUSTER
@@ -330,6 +371,13 @@ local function PickCluster(sq, cx, cz)
     local kx, kz, kuid
     if (K.CMD_BIAS or 0) > 0 then kx, kz, kuid = CmdPos() end
     local cands = Clusters()
+    local AV, ax, az, my = C.AVOID, nil, nil, 1
+    if AV then
+        ax, az = FrontPos()
+        my = 0
+        for uid in pairs(sq.members) do local ud = UnitDefs[Spring.GetUnitDefID(uid) or -1]; my = my + ((ud and ud.metalCost) or 0) end
+        my = math.max(1, my)
+    end
     if kx then        -- the commander itself is a candidate (a cluster of one, CMD_BIAS on top)
         local list = {}
         for i, cl in ipairs(cands) do list[i] = cl end
@@ -338,6 +386,11 @@ local function PickCluster(sq, cx, cz)
     end
     for _, cl in ipairs(cands) do
         local s = ClusterScore(cl, cx, cz, kx, kz)
+        if AV then
+            if ax then s = s * (1 + (AV.K or 1.5) * math.max(0, 1 - Dist(cl.x, cl.z, ax, az) / (AV.R or 3000))) end
+            s = s * (1 + (AV.THREAT or 1) * EI.ThreatAt(Spring.GetGameFrame(), cl.x, cl.z, "ground") / my)
+        end
+        if WAR and WAR.OnObjective(cl.x, cl.z) then s = s * (C.OBJ_W or 0.6) end      -- WAR: the push leans on the shared objective
         if t and t.key == cl.key then cur, cs = cl, s end
         if Dist(cl.x, cl.z, fx, fz) <= myD + C.AHEAD_SLACK and (not bs or s < bs) then best, bs = cl, s end
     end
@@ -349,6 +402,71 @@ local function PickCluster(sq, cx, cz)
     local v0 = (t and t.key == best.key and t.v0) or best.value
     return { x = best.x, z = best.z, key = best.key, v0 = v0, value = best.value, n = best.n, lab = best.lab, bp = best.bp,
              name = string.format("cluster (%d buildings, %.0f metal%s)", best.n, best.value, best.lab and ", lab" or "") }
+end
+
+-- ── TARGET = "contest" ───────────────────────────────────────────────────────
+local function SquadValue(sq)
+    local v = 0
+    for uid in pairs(sq.members) do
+        local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+        if d then v = v + (d.metalCost or 0) + (d.energyCost or 0) / 70 end
+    end
+    return v
+end
+local function Grid(cell, pts)
+    local cells, out = {}, {}
+    for _, p in ipairs(pts) do
+        local key = math.floor(p.x / cell) * 100003 + math.floor(p.z / cell)
+        local e = cells[key]
+        if not e then e = { key = key, v = 0, sx = 0, sz = 0, n = 0 }; cells[key] = e end
+        e.v, e.sx, e.sz, e.n = e.v + p.v, e.sx + p.x * p.v, e.sz + p.z * p.v, e.n + 1
+    end
+    for _, e in pairs(cells) do if e.v > 0 then out[#out + 1] = { key = e.key, x = e.sx / e.v, z = e.sz / e.v, v = e.v, n = e.n } end end
+    table.sort(out, function(a, b) return a.key < b.key end)
+    return out
+end
+function M.PickContest(sq, cx, cz)
+    local K = C.CONTEST or {}
+    local frame = Spring.GetGameFrame()
+    local V = math.max(1, SquadValue(sq))
+    local odds, cell = K.ODDS or 1.0, K.CELL or 800
+    local cands = {}
+    local armies = {}
+    for _, rec in ipairs(EI.ArmedRecords()) do
+        local c = rec.c
+        if c.mobile and not c.air and c.armed and not c.scout and frame - rec.frame <= (K.ARMY_FRESH or 600) then armies[#armies + 1] = { x = rec.x, z = rec.z, v = c.value or 0 } end
+    end
+    for _, e in ipairs(Grid(cell, armies)) do cands[#cands + 1] = { kind = "army", key = "a" .. e.key, x = e.x, z = e.z, w = e.v * (K.W_ARMY or 1.5), v = e.v } end
+    local wl = {}
+    for _, w in ipairs((RB and RB.AllWrecks and RB.AllWrecks()) or {}) do if w.x and (w.metal or 0) > 0 then wl[#wl + 1] = { x = w.x, z = w.z, v = w.metal } end end
+    for _, e in ipairs(Grid(cell, wl)) do
+        if e.v >= (K.WRECK_MIN or 400) then cands[#cands + 1] = { kind = "wrecks", key = "w" .. e.key, x = e.x, z = e.z, w = e.v * (K.W_WRECK or 1.0), v = e.v } end
+    end
+    for _, cl in ipairs(Clusters()) do cands[#cands + 1] = { kind = "buildings", key = "b" .. cl.key, x = cl.x, z = cl.z, w = cl.value * (K.W_BLD or 0.5), v = cl.value } end
+    local best, bs, cur, cs
+    local t = sq.target
+    sq.ban = sq.ban or {}
+    for _, cd in ipairs(cands) do
+        local threat = EI.ThreatAt(frame, cd.x, cd.z, "ground") or 0
+        if threat <= V / odds and not (sq.ban[cd.key] and frame < sq.ban[cd.key]) then
+            local sc = cd.w / (1 + Dist(cx, cz, cd.x, cd.z) / C.DIST_SCALE)
+            if t and t.ckey == cd.key then cur, cs = cd, sc end
+            if not bs or sc > bs then best, bs = cd, sc end
+        end
+    end
+    if cur and best ~= cur and bs < (K.STICK or 1.4) * cs then best = cur end
+    if not best then
+        local cl = PickCluster(sq, cx, cz)
+        if cl.key and sq.ban["b" .. cl.key] and frame < sq.ban["b" .. cl.key] then
+            local fx, fz = MM.Foe()
+            return { x = fx, z = fz, name = "the enemy start (nothing it can take on; the nearest building group was empty)" }
+        end
+        cl.ckey = cl.key and ("b" .. cl.key) or nil
+        cl.name = "(nothing it can take on) " .. tostring(cl.name)
+        return cl
+    end
+    return { x = best.x, z = best.z, key = best.key, ckey = best.key, kind = best.kind,
+             name = string.format("%s (%.0f) [squad %.0f]", best.kind, best.v, V) }
 end
 
 -- ── REZ: the squads' rez bots ─────────────────────────────────────────────────
@@ -400,6 +518,38 @@ end
 local function DefR(d) return (d and d.radius) or 16 end
 
 -- c = { id, frame, mine, mem, memSet, hurt, wr, busy, bp, mu, cx, cz, hx, hz, qx, qz, rearH } -> free bots, repairs, rezzes, info
+local t2LabDefs = nil
+function M.ReclaimMode(frame, id, sq, wMetal, cx, cz)
+    local K = R.RECLAIM
+    local v = SquadValue(sq)
+    sq.vh = sq.vh or {}
+    local vh = sq.vh
+    vh[#vh + 1] = { f = frame, v = v }
+    while #vh > 1 and frame - vh[1].f > 1800 do table.remove(vh, 1) end
+    local old = vh[1].v
+    local thinning = v < (1 - (K.THIN or 0.2)) * old
+    local why
+    if not thinning then
+        if not t2LabDefs then
+            t2LabDefs = {}
+            for did, d in pairs(UnitDefs) do if d.isFactory and tonumber((d.customParams or {}).techlevel or 1) == 2 then t2LabDefs[#t2LabDefs + 1] = did end end
+        end
+        local cur, stor = Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")
+        local noT2 = #t2LabDefs > 0 and #(Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), t2LabDefs) or {}) == 0
+        if noT2 and frame >= (K.TECH_FROM or 14400) and (cur or 0) < (K.TECH_M or 3000) then why = "tech"
+        elseif wMetal >= (K.PILE or 3000) then why = "pile"
+        elseif v >= (K.STRONG or 1.5) * math.max(1, EI.ThreatAt(frame, cx, cz, "ground") or 0) then why = "strong" end
+    end
+    local want = why ~= nil
+    if sq.rcMode ~= nil and want ~= sq.rcMode and frame - (sq.rcF or -1e9) < (K.HOLD_S or 15) * 30 then return sq.rcMode end
+    if want ~= sq.rcMode then
+        sq.rcMode, sq.rcF = want, frame
+        Spring.Echo(string.format("[PUSH] %s squad #%d rez bots %s (%s; squad %.0f, 60 s ago %.0f, wrecks %.0f)", Clock(frame), id,
+            want and "RECLAIM" or "resurrect", why or (thinning and "thinning" or "nothing to pay for"), v, old, wMetal))
+    end
+    return want
+end
+
 function M.JobAssign(c)
     local JM, JS = R.JOB_MAX, R.JOB_S or 6
     local jobs = {}
@@ -591,6 +741,16 @@ local function RezUpdate(frame)
                     end
                 end
             end
+            -- REZ RECLAIM (2026-12-16, user: "rez bots heal like heavy push did and resurrect if there are enough and the main contest group is thining
+            -- out.  Else you want to reclaim enough to keep the eco running at max speed and pay for tech ... reclaim 3k for the t2 air lab then go
+            -- back to rezing and then if the main contest group is stronger then the enemy you could reclaim a little bit more ... mixing in small
+            -- bursts of reclaim if the wreck field is really piling up and units are not desperately needed"): the squad's wrecks are RECLAIMED
+            -- instead of raised while it is not thinning (its value did not fall THIN in the last 60 s) and one of: no T2 lab of ours yet from
+            -- TECH_FROM and the bank under TECH_M (pay for the tech), the wrecks behind it hold PILE metal, or it is STRONG x the enemy ground
+            -- threat at its centre.  A mode holds at least HOLD_S.  { THIN = 0.2, TECH_FROM = 8 * 60 * 30, TECH_M = 3000, PILE = 3000, STRONG = 1.5, HOLD_S = 15 }
+            if R.RECLAIM and #wr > 0 and sq.state == "push" then
+                if M.ReclaimMode(frame, id, sq, wMetal, cx, cz) then for _, w in ipairs(wr) do w.bt = nil end end
+            end
             -- (health / wreck time stats: pushing squads only)
             if sq.state == "push" and #mem > 0 then
                 local n40, hs, ms = 0, 0, 0
@@ -609,6 +769,7 @@ local function RezUpdate(frame)
             if R.ESCORT_PER then want = math.max(want, math.ceil(#mem / R.ESCORT_PER)) end      -- (the standing escort)
             if C.LAUNCH and sq.state == "form" then want = math.max(want, C.LAUNCH.REZ or 0) end  -- (LAUNCH: the rez bots it waits for)
             want = math.max(R.MIN, math.min(math.max(R.MAX, math.ceil(#mem * (R.MAX_FRAC or 0))), want))   -- (MAX_FRAC: a big ONE_GROUP squad may take more)
+            if R.CAP then want = math.min(want, R.CAP) end      -- (CAP, 2026-12-16: game t1g_46c had 104 rez bots behind 342 Brutes; the user's own game ~20)
             if not sq.rezWant or want >= sq.rezWant then sq.rezWant, sq.rezWantF = want, frame
             elseif frame - (sq.rezWantF or frame) >= R.HOLD_S * 30 then sq.rezWant, sq.rezWantF = want, frame end
             want = sq.rezWant
@@ -1057,7 +1218,7 @@ function M.Update(frame)
             if cx and next(sq.members) then
                 local t = sq.target
                 if not t or frame - (sq.tf or -1e9) >= C.REPICK or (t.uid and not Alive(t.uid) and Dist(cx, cz, t.x, t.z) < 600) then
-                    local nt = (C.TARGET == "cluster") and PickCluster(sq, cx, cz) or PickTarget(frame, cx, cz)
+                    local nt = (C.TARGET == "contest") and M.PickContest(sq, cx, cz) or (C.TARGET == "cluster") and PickCluster(sq, cx, cz) or PickTarget(frame, cx, cz)
                     if not t or (nt.key or false) ~= (t.key or false) or Dist(nt.x, nt.z, t.x, t.z) > 300 then
                         Log(frame, "squad #%d (%d) -> %s at (%d,%d), %dm", id, n, tostring(nt.name or "?"), nt.x, nt.z, Dist(cx, cz, nt.x, nt.z))
                     end
@@ -1065,8 +1226,35 @@ function M.Update(frame)
                     t = nt
                 end
                 local d = Dist(cx, cz, t.x, t.z)
+                -- CONTEST STALE (2026-12-16, game t1g_46c: from 14:40 the 207-Brute squad stood on a building group 6.4k away that was gone --
+                -- remembered through fog -- at 100% hp until 20:00): at its target with no enemy unit within STALE_R for STALE_S, the target is
+                -- banned for BAN_S and the squad picks again at once
+                local K = C.CONTEST
+                if C.TARGET == "contest" and K and t.ckey and d <= (K.ARRIVE_R or 700) then
+                    local near = Spring.GetUnitsInCylinder(cx, cz, K.STALE_R or 900, Spring.ENEMY_UNITS or -4) or {}
+                    if #near > 0 then sq.quietF = nil
+                    else
+                        sq.quietF = sq.quietF or frame
+                        if frame - sq.quietF >= (K.STALE_S or 20) * 30 then
+                            sq.ban = sq.ban or {}
+                            sq.ban[t.ckey] = frame + (K.BAN_S or 120) * 30
+                            Log(frame, "squad #%d: nothing at its target %s (%d,%d) for %ds -- banned %ds, picking again", id, tostring(t.name), t.x, t.z,
+                                K.STALE_S or 20, K.BAN_S or 120)
+                            Spring.Echo(string.format("[PUSH] %s squad #%d target %s empty for %ds: banned, picking again", Clock(frame), id, tostring(t.kind or t.name), K.STALE_S or 20))
+                            sq.quietF, sq.tf = nil, -1e9
+                        end
+                    end
+                else
+                    sq.quietF = nil
+                end
                 local lx, lz = t.x, t.z
                 if d <= 300 and not t.key then lx, lz = MM.Foe() end      -- (at the target: on to the enemy base, still fighting on the way; a cluster: stay on it until it is cleared)
+                local wx, wz = FlankPoint(cx, cz, t)
+                if (wx ~= nil) ~= (sq.flank or false) then
+                    sq.flank = wx ~= nil
+                    Log(frame, "squad #%d %s", id, wx and string.format("goes round the front first, by (%d,%d)", wx, wz) or "is in its target's lane: in")
+                end
+                if wx then lx, lz = wx, wz end
                 if C.LEG and d > C.LEG then lx, lz = cx + (t.x - cx) / d * C.LEG, cz + (t.z - cz) / d * C.LEG end
                 lx, lz = MM.Clamp(lx, lz, 200)
                 local A = C.ARC
@@ -1093,7 +1281,8 @@ function M.Update(frame)
                         spacing = math.max(16, w) + (A.GAP or 16)
                     end
                     -- ONE_GROUP: rows past ROW_N wide (k-th unit in sideways order -> row (k-1) % rows, column (k-1) // rows), staggered
-                    local rows = (G and G.ROW_N) and math.max(1, math.ceil(m / G.ROW_N)) or 1
+                    local RW = G or C.ROWS
+                    local rows = (RW and RW.ROW_N) and math.max(1, math.ceil(m / RW.ROW_N)) or 1
                     local cols = math.ceil(m / rows)
                     local half = math.max(1, (cols - 1) / 2) * spacing
                     local ahead = math.min(A.AHEAD or 400, dd)
@@ -1120,7 +1309,7 @@ function M.Update(frame)
                     for k, e in ipairs(list) do
                         local r, c = (k - 1) % rows, math.floor((k - 1) / rows)
                         local l = (c - (cols - 1) / 2) * spacing + ((r % 2 == 1) and spacing / 2 or 0)
-                        local f = ahead + (A.BEND or 150) * (math.min(1, math.abs(l) / half)) ^ 2 - r * ((G and G.ROW_GAP) or spacing)
+                        local f = ahead + (A.BEND or 150) * (math.min(1, math.abs(l) / half)) ^ 2 - r * ((RW and RW.ROW_GAP) or spacing)
                         local sx, sz = MM.Clamp(cx + ux * f + px * l, cz + uz * f + pz * l, 150)
                         local fx2, fz2 = MM.Clamp(lx + px * l, lz + pz * l, 150)
                         local ex, _, ez = Spring.GetUnitPosition(e.uid)
@@ -1174,13 +1363,35 @@ function M.Update(frame)
             mb.push.pts, mb.push.ptsF, mb.push.nearCmd = pts, frame, nearCmd
         end
     end
+    -- WAR: what the push is doing, for everybody else (raids count it as support, the walls know it is not theirs)
+    if WAR then
+        for id, sq in pairs(squads) do
+            local cx, cz = Centroid(sq)
+            if cx then
+                local v, sp = 0, nil
+                for uid in pairs(sq.members) do
+                    local d = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+                    if d then v = v + (d.metalCost or 0) + (d.energyCost or 0) / 70; if not sp or d.speed < sp then sp = d.speed end end
+                end
+                local push = sq.state == "push" and sq.target ~= nil
+                WAR.Post("push:" .. id, { owner = "heavy_push", strike = true, phase = push and (sq.mode == "fight" and "fight" or "go") or "form", x = cx, z = cz,
+                    tx = push and sq.target.x or cx, tz = push and sq.target.z or cz, value = v, speed = sp, units = sq.members }, frame)
+            end
+        end
+    end
     if R then RezUpdate(frame) end
     if AAC then AAUpdate(frame) end
     if frame - lastLog >= C.LOG_EVERY then
         lastLog = frame
         local ns, nu = 0, 0
         for _, sq in pairs(squads) do if sq.state == "push" then ns = ns + 1; nu = nu + Count(sq) end end
-        Log(frame, "%d squads pushing with %d units; forming %d", ns, nu, form and Count(form) or 0)
+        local other = {}
+        for _, uid in ipairs(Spring.GetTeamUnitsByDefs(teamID, defList) or {}) do
+            if not of[uid] and not Spring.GetUnitIsBeingBuilt(uid) then local r = tostring(ARMY.RoleOf(uid)); other[r] = (other[r] or 0) + 1 end
+        end
+        local s = ""
+        for r, k in pairs(other) do s = s .. string.format(" %s %d", r, k) end
+        Log(frame, "%d squads pushing with %d units; forming %d%s", ns, nu, form and Count(form) or 0, s ~= "" and "; held by others:" .. s or "")
     end
 end
 

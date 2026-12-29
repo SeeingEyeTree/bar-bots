@@ -1,0 +1,18 @@
+ALL: fights 214, ours has more left there in 50%
+   tells who has more army value there 60 s later: who is there now (true) 0.766 | what we know: now 0.583, 20 s 0.640, 40 s 0.630, 60 s 0.639
+   dark: theirs ahead 1.5x+   n  23 | ours has more left  34% | killed per metal lost 1.27 (middle fight 0.83)
+   about even                 n 108 | ours has more left  45% | killed per metal lost 0.98 (middle fight 0.96)
+   green: ours ahead 1.5x+    n  83 | ours has more left  60% | killed per metal lost 0.92 (middle fight 1.04)
+   where the map and who is there now disagree: n 81, the map was right in 37%
+side 0: fights 111, ours has more left there in 55%
+   tells who has more army value there 60 s later: who is there now (true) 0.799 | what we know: now 0.484, 20 s 0.633, 40 s 0.639, 60 s 0.662
+   dark: theirs ahead 1.5x+   n  14 | ours has more left  42% | killed per metal lost 1.39 (middle fight 0.99)
+   about even                 n  53 | ours has more left  47% | killed per metal lost 1.23 (middle fight 1.08)
+   green: ours ahead 1.5x+    n  44 | ours has more left  70% | killed per metal lost 1.02 (middle fight 1.70)
+   where the map and who is there now disagree: n 40, the map was right in 32%
+side 1: fights 103, ours has more left there in 43%
+   tells who has more army value there 60 s later: who is there now (true) 0.713 | what we know: now 0.678, 20 s 0.648, 40 s 0.633, 60 s 0.625
+   dark: theirs ahead 1.5x+   n   9 | ours has more left  22% | killed per metal lost 1.19 (middle fight 0.53)
+   about even                 n  55 | ours has more left  43% | killed per metal lost 0.77 (middle fight 0.87)
+   green: ours ahead 1.5x+    n  39 | ours has more left  48% | killed per metal lost 0.80 (middle fight 0.92)
+   where the map and who is there now disagree: n 41, the map was right in 41%

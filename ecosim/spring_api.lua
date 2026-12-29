@@ -34,6 +34,7 @@ function A.Install(W, P, defsById, defsByName, weaponDefs, root, simCfg)
     S.IsReplay = function() return false end
     S.IsCheatingEnabled = function() return false end
     S.GetTeamList = function(ally) if ally then return { ally } end return { 0, 1 } end
+    S.GetGaiaTeamID = function() return 2 end          -- (no Gaia units in the sim; the spots army's intel asks)
     S.GetAllyTeamList = function() return { 0, 1 } end
     S.GetTeamInfo = function(t) return t, 0, false, false, "cortex", t, 0, {} end
     S.GetTeamStartPosition = function(t) local s = P.START[t + 1]; if s then return s[1], P.GROUND_Y, s[2] end end
@@ -85,7 +86,16 @@ function A.Install(W, P, defsById, defsByName, weaponDefs, root, simCfg)
     end
     S.GetTeamRulesParam = function() return nil end
     S.GetUnitRulesParam = function() return nil end
-    S.GetGameRulesParam = function() return nil end
+    -- spots mode: the resource-spot finder's params (mex_count, mex_x<i> / mex_y<i> / mex_z<i> / mex_metal<i>, 1-based)
+    S.GetGameRulesParam = function(name)
+        local sp = P.SPOTS
+        if not sp or type(name) ~= "string" then return nil end
+        if name == "mex_count" then return #sp end
+        local k, i = name:match("^mex_(%a+)(%d+)$")
+        local s = i and sp[tonumber(i)]
+        if not s then return nil end
+        if k == "x" then return s[1] elseif k == "z" then return s[2] elseif k == "y" then return P.GROUND_Y elseif k == "metal" then return s[3] end
+    end
     S.GetModOptions = function() return { maxunits = tostring(P.MAX_UNITS) } end
     S.GetConfigInt = function(_, d) return d end
     S.GetConfigFloat = function(_, d) return d end
@@ -192,16 +202,31 @@ function A.Install(W, P, defsById, defsByName, weaponDefs, root, simCfg)
         if not (u and v) then return nil end
         return math.sqrt((u.x - v.x) ^ 2 + (u.z - v.z) ^ 2)
     end
-    S.GetUnitsInCylinder = function(x, z, r, team)
-        if team and team < 0 then team = nil end
-        return W.UnitsInCylinder(x, z, r, team)
+    -- team < 0 is the engine's selector: -1 ALL_UNITS, -2 MY_UNITS, -3 ALLY_UNITS, -4 ENEMY_UNITS (ported from MetalBot 2026-12-13:
+    -- every negative value used to mean "all", so the flak element's ENEMY_UNITS query found our own aircraft and the trucks aimed at them)
+    local function TeamSel(ids, team)
+        if team ~= -4 then return ids end
+        local out = {}
+        for _, id in ipairs(ids) do
+            local u = units[id]
+            if u and u.ally ~= myTeam then out[#out + 1] = id end
+        end
+        return out
     end
-    S.GetUnitsInSphere = function(x, y, z, r, team) return W.UnitsInCylinder(x, z, r, team) end
+    local function TeamArg(team)
+        if team == -2 or team == -3 then return myTeam end
+        if team and team < 0 then return nil end
+        return team
+    end
+    S.GetUnitsInCylinder = function(x, z, r, team)
+        return TeamSel(W.UnitsInCylinder(x, z, r, TeamArg(team)), team)
+    end
+    S.GetUnitsInSphere = function(x, y, z, r, team) return S.GetUnitsInCylinder(x, z, r, team) end
     S.GetUnitsInRectangle = function(x0, z0, x1, z1, team)
         local cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
         local r = math.sqrt((x1 - x0) ^ 2 + (z1 - z0) ^ 2) / 2
         local out = {}
-        for _, id in ipairs(W.UnitsInCylinder(cx, cz, r, team)) do
+        for _, id in ipairs(TeamSel(W.UnitsInCylinder(cx, cz, r, TeamArg(team)), team)) do
             local u = units[id]
             if u.x >= x0 and u.x <= x1 and u.z >= z0 and u.z <= z1 then out[#out + 1] = id end
         end
@@ -279,7 +304,7 @@ function A.Install(W, P, defsById, defsByName, weaponDefs, root, simCfg)
     GameCMD = setmetatable({}, { __index = function(_, k) return 30000 + (#tostring(k)) end })
 
     Game = { mapSizeX = P.MAP_X, mapSizeZ = P.MAP_Z, maxUnits = P.MAX_UNITS, gameSpeed = 30, windMin = P.WIND,
-             windMax = P.WIND, mapName = "Full Metal Plate 1.7", squareSize = 8, CustomCommands = {} }
+             windMax = P.WIND, mapName = P.MAP_NAME or "Full Metal Plate 1.7", squareSize = 8, CustomCommands = {} }
     UnitDefs = defsById
     UnitDefNames = defsByName
     WeaponDefs = weaponDefs

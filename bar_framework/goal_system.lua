@@ -180,7 +180,7 @@ function M.Decide(frame)
     local F = Facts(frame)
     local missions, fits = M.Pick(rois, F, me)
     -- share / posture: nil = the stance machine still decides (the real goal system will set them)
-    return { frame = frame, me = me, rois = rois, missions = missions, tags = fits, share = nil, posture = nil }
+    return { frame = frame, me = me, rois = rois, missions = missions, tags = fits, share = nil, posture = nil, airGround = F.airGround }
 end
 
 local function Clock(frame) return string.format("%d:%02d", math.floor(frame / 1800), math.floor(frame / 30) % 60) end
@@ -410,6 +410,7 @@ function M.Last()
              airOpen = b and (b.open and true or false), enemyFighters = b and b.efV or nil, ourFighters = b and b.ourF or nil,
              -- (2026-11-26, needs.lua's bomber need) our bombers and the wave the plan wants: the commander one-shot (cmdNeed / need) or the eco wave
              bombers = b and b.bombers or nil, bombNeed = b and (b.need or b.cmdNeed) or nil,
+             enemyAirGround = last.airGround,   -- (2026-12-16, needs FIGS: enemy air-to-ground value seen in EI.MOBILE_MEMORY)
              tags = (function() local t = {}; for name, v in pairs(last.tags or {}) do if v then t[name] = true end end; return t end)() }   -- (needs/portfolio.lua's bias)
 end
 

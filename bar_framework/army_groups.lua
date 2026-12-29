@@ -131,7 +131,7 @@ function M.Init(o)
         O.WG.ArmyGroups = { Groups = M.Groups, Owns = M.Owns, Wants = M.Wants, SpamWanted = M.SpamWanted, RecordOf = M.RecordOf }
     end
     local parts = {}
-    for _, kind in ipairs({ "raid", "slow", "home", "stage" }) do
+    for _, kind in ipairs({ "raid", "big", "slow", "home", "stage" }) do
         local els = {}
         for el in pairs((O.cfg or {})[kind] or {}) do els[#els + 1] = el end
         table.sort(els)
@@ -182,6 +182,11 @@ local function Slots(kind)
     if kind == "slow" then return ((CA.CFG.SLOW_SPEED or 0) > 0) and 1 or 0 end
     if kind == "raid" then return CA.CFG.MAX_GROUPS or 0 end
     if kind == "home" then return homeN end
+    if kind == "big" then                                              -- (click_army BIG: one group's worth while any of its units lives, one per group out)
+        local n = 0
+        for _, g in ipairs(CA.Groups and CA.Groups() or {}) do if g.big and g.state == "attack" then n = n + 1 end end
+        return math.max(n, CA.BigAlive and CA.BigAlive() > 0 and 1 or 0)
+    end
     return 0
 end
 
@@ -225,7 +230,7 @@ function M.Sync(frame)
         if (g.state == "attack" or g.state == "proxy") and g.cx and not g.dive then     -- (a proxy group keeps its Tzars / AA: click_army PROXY; a dive group (ESCORT_DIVE) gets no support)
             local rec = records[g.id]
             if not rec then
-                rec = { id = g.id, kind = g.slow and "slow" or "raid", since = frame }
+                rec = { id = g.id, kind = g.slow and "slow" or g.big and "big" or "raid", since = frame }
                 records[g.id] = rec
                 Spring.Echo(string.format("[SUP] %s group %d (%s) up, value %.0f", Clock(frame), g.id, rec.kind, g.value or 0))
             end

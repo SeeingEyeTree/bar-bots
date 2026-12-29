@@ -14,36 +14,8 @@ return function(args)
     if args.sink then P.SINK.on = true end
     P.SEED = args.seed or 1
     math.randomseed(args.seed or 1)
-    if args.deterministic or (os.getenv and os.getenv("ECOSIM_ORDER_DUMP")) then
-        -- order dumps are diffed between two runs: make `pairs` visit keys in a fixed order (LuaJIT randomises string-hash
-        -- order per process, which otherwise changes tie-breaks between runs).  Slower; only for refactor checks.
-        -- KPF 36 (2026-11-27): eco_sim.py --deterministic turns it on without the dump, so the same seed gives the same game.
-        local rawpairs, rank = pairs, { number = 1, string = 2, boolean = 3 }
-        local function less(a, b)
-            local ta, tb = type(a), type(b)
-            if ta ~= tb then return (rank[ta] or 9) < (rank[tb] or 9) end
-            if ta == "number" or ta == "string" then return a < b end
-            return false
-        end
-        pairs = function(t)
-            local mt = getmetatable(t)
-            if mt and mt.__pairs then return rawpairs(t) end
-            local keys, n, sortable = {}, 0, true
-            for k in rawpairs(t) do
-                n = n + 1; keys[n] = k
-                if type(k) ~= "number" and type(k) ~= "string" then sortable = false end
-            end
-            if not sortable then return rawpairs(t) end
-            table.sort(keys, less)
-            local i = 0
-            return function()
-                i = i + 1
-                local k = keys[i]
-                if k == nil then return nil end
-                return k, t[k]
-            end, t, nil
-        end
-    end
+    -- deterministic `pairs` + JIT off (ported from MetalBot 2026-12-13; the notes are in ecosim/determinism.lua)
+    dofile(root .. "ecosim/determinism.lua")()
 
     local W = dofile(root .. "ecosim/world.lua")
     local D = dofile(root .. "ecosim/unitdefs.lua")
@@ -113,6 +85,54 @@ return function(args)
     local API = dofile(root .. "ecosim/spring_api.lua")
     API.Install(W, P, defsById, defsByName, D.weapons or {}, root, { includeHook = IncludeHook })
 
+    -- ECOSIM_SLOW_SAMPLE=<file> (2026-12-24): where the time of a slow step goes.  The bot echoes "[SLOW] m:ss <step> N ms" (macro_runtime TS.Safe); a
+    -- count hook samples the Lua stack, and only the samples inside those N ms are kept.  Written at the end: self + inclusive samples per function.
+    local slowPath = os.getenv and os.getenv("ECOSIM_SLOW_SAMPLE")
+    if slowPath and slowPath ~= "" then
+        local buf, nb, self_, incl, total = {}, 0, {}, {}, 0
+        local MATCH = os.getenv("ECOSIM_SLOW_STEP") or "macro/"
+        debug.sethook(function()
+            local st = { t = os.clock() }
+            for lv = 2, 22 do
+                local i = debug.getinfo(lv, "Sl")
+                if not i then break end
+                if i.what ~= "C" then st[#st + 1] = (i.short_src:match("[^/\\]+$") or i.short_src) .. ":" .. (i.currentline or 0) .. " <" .. (i.linedefined or 0) .. ">" end
+            end
+            nb = nb + 1; buf[nb] = st
+            if nb > 60000 then buf, nb = {}, 0 end
+        end, "", 2000)
+        local echo = Spring.Echo
+        Spring.Echo = function(...)
+            local a = ...
+            if type(a) == "string" and a:sub(1, 6) == "[SLOW]" and a:find(MATCH, 1, true) and not a:find("callin/", 1, true) then
+                local ms = tonumber(a:match("(%d+) ms")) or 0
+                local from = os.clock() - ms / 1000
+                for k = nb, 1, -1 do
+                    local st = buf[k]
+                    if not st or st.t < from then break end
+                    total = total + 1
+                    if st[1] then self_[st[1]] = (self_[st[1]] or 0) + 1 end
+                    local seen = {}
+                    for _, x in ipairs(st) do if not seen[x] then seen[x] = true; incl[x] = (incl[x] or 0) + 1 end end
+                end
+                buf, nb = {}, 0
+            end
+            return echo(...)
+        end
+        SIM_SLOW_WRITE = function()
+            debug.sethook()
+            local f = io.open(slowPath, "w")
+            for _, part in ipairs({ { "SELF", self_ }, { "INCLUSIVE", incl } }) do
+                local l = {}
+                for k, v in pairs(part[2]) do l[#l + 1] = { k, v } end
+                table.sort(l, function(x, y) return x[2] > y[2] end)
+                f:write(part[1], " of ", total, " samples\n")
+                for i = 1, math.min(60, #l) do f:write(string.format("%5.1f%%  %s\n", 100 * l[i][2] / math.max(1, total), l[i][1])) end
+            end
+            f:close()
+        end
+    end
+
     -- ── widgets ─────────────────────────────────────────────────────────────
     local widgets = {}
     local errors = {}
@@ -128,6 +148,7 @@ return function(args)
         return s
     end
     local snippet = args.vacuum and ReadFile(root .. "ecosim/vac_snippet.lua") or nil   -- (was runs_stance/, untracked in 448c754: the default vacuum run crashed)
+    if snippet and args.vac_frames then snippet = snippet:gsub("> 1350", "> " .. tostring(math.floor(args.vac_frames))) end   -- (--vac-s: the army's life)
     for _, name in ipairs(args.widgets) do
         local path = root .. args.bot .. "/" .. name
         local src = ReadFile(path)
@@ -183,6 +204,17 @@ return function(args)
     end
 
     for i = 1, #widgets do CallW(widgets[i], "Initialize") end
+    -- --set for a module that never went through BC.Apply (it reads M.CFG at use time, e.g. army_groups): written into its CFG table
+    for m, ov in pairs(setOv) do
+        if not applied[m] and modules[m] then
+            local parts = {}
+            for _, r in ipairs(modules[m]) do for k, v in pairs(ov) do r.CFG[k] = v end end
+            for k, v in pairs(ov) do parts[#parts + 1] = k .. "=" .. tostring(v) end
+            table.sort(parts)
+            applied[m] = true
+            W.Log("[SIM] override " .. m .. ".CFG: " .. table.concat(parts, " "))
+        end
+    end
     if args.patch then
         local ok, e = pcall(dofile, args.patch)
         if not ok then errors[#errors + 1] = { frame = 0, widget = "patch", err = tostring(e) } end
@@ -237,10 +269,48 @@ return function(args)
 
     -- ── main loop ───────────────────────────────────────────────────────────
     local END = args.end_frame or 36000
+    local stateDump = os.getenv and os.getenv("ECOSIM_STATE_DUMP") and io.open(os.getenv("ECOSIM_STATE_DUMP"), "w")
     local STEP = P.STEP
     local snapEvery = args.snap_every or 1800
     local wall0 = os.clock()
     local minuteWall = {}
+    -- ECOSIM_UNIT_LEDGER=<file> (2026-12-19, line-nano efficiency check): per static builder (nanos), BP-seconds per game-minute by what it
+    -- did: build:<target category> / reclaim (productive), overbuild (the part of a step it could not use), stall (a build with no resources,
+    -- or a frame already full), wait (an order with nothing to work: guard / fight with nothing in reach), idle (no order), off (paused).
+    -- Off unless the variable is set; read it with ecosim/unit_ledger.py.
+    local unitLedgerPath = os.getenv and os.getenv("ECOSIM_UNIT_LEDGER")
+    local uled = unitLedgerPath and {} or nil
+    local function UnitLedger(frame, dt)
+        local minute = math.floor(frame / 1800)
+        for _, id in ipairs(W.TeamList(W.myTeam)) do
+            local u = W.units[id]
+            if u and u.built and u.isBuilder and u.static and not u.d.isFactory then
+                local r = uled[id]
+                if not r then
+                    r = { name = u.d.name, x = u.x, z = u.z, born = frame, builder = u.builderID or 0, m = {} }
+                    uled[id] = r
+                end
+                r.last = frame
+                local mm = r.m[minute]
+                if not mm then mm = {}; r.m[minute] = mm end
+                local bp = (u.d.buildSpeed or 0) * dt
+                local used = u.used or 0
+                local t = u.work and W.units[u.work]
+                if used > 0 then
+                    local key = (u.workKind == "reclaim") and "reclaim" or ("build:" .. (t and t.cat or "?"))
+                    mm[key] = (mm[key] or 0) + bp * used
+                    if used < 0.999 then mm.overbuild = (mm.overbuild or 0) + bp * (1 - used) end
+                else
+                    local key
+                    if not u.active then key = "off"
+                    elseif t and u.workKind == "build" then key = "stall"
+                    elseif #(u.cmds or {}) == 0 then key = "idle"
+                    else key = "wait" end
+                    mm[key] = (mm[key] or 0) + bp
+                end
+            end
+        end
+    end
     W.frame = 0
     for frame = 1, END do
         W.frame = frame
@@ -254,13 +324,51 @@ return function(args)
         if frame % STEP == 0 then
             local t1 = os.clock()
             W.Step(STEP)
+            if uled then UnitLedger(frame, STEP / 30) end
             prof.step = prof.step + os.clock() - t1
         end
         W.callin("GameFrame", frame)
         if frame % P.SAMPLE_EVERY == 0 then Sample(frame) end
         if frame % snapEvery == 0 then Snap(frame) end
+        if stateDump and frame % 30 == 0 then
+            -- ECOSIM_STATE_DUMP=<file>: one line per second of every unit's id / position / build state / hp, to find where two runs part
+            local ids = {}
+            for id in pairs(W.units) do ids[#ids + 1] = id end
+            table.sort(ids)
+            local parts = { tostring(frame) }
+            for _, id in ipairs(ids) do
+                local u = W.units[id]
+                parts[#parts + 1] = string.format("%d:%.3f,%.3f,%.4f,%.2f", id, u.x or 0, u.z or 0, u.progress or 1, u.hp or u.health or 0)
+            end
+            stateDump:write(table.concat(parts, " "), "\n")
+        end
         if frame % 1800 == 0 then minuteWall[#minuteWall + 1] = os.clock() - wall0 end
         if #errors > 20 then break end
+    end
+    if stateDump then stateDump:close() end
+    if uled then
+        local f = io.open(unitLedgerPath, "w")
+        if f then
+            local ids = {}
+            for id in pairs(uled) do ids[#ids + 1] = id end
+            table.sort(ids)
+            for _, id in ipairs(ids) do
+                local r = uled[id]
+                f:write(string.format("U %d %s %.0f %.0f %d %d %d\n", id, r.name, r.x, r.z, r.born, r.last or r.born, r.builder))
+                local mins = {}
+                for m in pairs(r.m) do mins[#mins + 1] = m end
+                table.sort(mins)
+                for _, m in ipairs(mins) do
+                    local parts = {}
+                    local keys = {}
+                    for k in pairs(r.m[m]) do keys[#keys + 1] = k end
+                    table.sort(keys)
+                    for _, k in ipairs(keys) do parts[#parts + 1] = k .. "=" .. string.format("%.0f", r.m[m][k]) end
+                    f:write(string.format("M %d %d %s\n", id, m, table.concat(parts, " ")))
+                end
+            end
+            f:close()
+        end
     end
 
     -- overrides for modules that never went through BC.Apply: report them (they were not applied)
@@ -287,5 +395,7 @@ return function(args)
         prof = { wall = os.clock() - wall0, callin = prof.callin, step = prof.step, orders = prof.orders,
                  minute_wall = minuteWall, orders_given = W.ordersGiven or 0, scans = Spring and Spring.__scans },
     }
+    if ECOSIM_PAIRS_STATS_REPORT then io.stderr:write(ECOSIM_PAIRS_STATS_REPORT() .. "\n") end
+    if SIM_SLOW_WRITE then SIM_SLOW_WRITE() end
     return result
 end

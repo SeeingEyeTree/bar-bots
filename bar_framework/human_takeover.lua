@@ -35,9 +35,11 @@
 --   3. WG.HumanTakeover.Take / Give / GiveAll / TakeAll are the one API (commands, panel and other widgets all use it).
 -- Included modules see the state as the global HUMAN_TAKEOVER (only in this include env: in LuaUI's globals it is nil, so other bots are untouched).
 -- State toggles (fire state, move state, repeat, on/off, cloak, ...) do not count as taking a unit.
+-- Since 2026-12-24 (tracking #132) the unit runtime also counts the person's units in the army totals, makes every group system let go of them, and posts them on the shared war state ([HT] rows).
 -- Used by candidates/CORE_T1G_HUMAN (all three controllers call M.Wrap; the unit controller calls M.Install).
 
 local M = {}
+local REAL = Spring       -- (never the wrapped one: a unit just taken would drop its own reset)
 
 local function State(WG)
     local st = WG.HumanTakeover
@@ -46,6 +48,7 @@ local function State(WG)
         WG.HumanTakeover = st
     end
     st.gen, st.seq = st.gen or {}, st.seq or 0
+    st.fs, st.tgt = st.fs or {}, st.tgt or {}
     if st.auto == nil then st.auto = true end
     return st
 end
@@ -84,7 +87,14 @@ function M.Wrap(S, V, WG)
         end
         return false
     end
-    P.GiveOrderToUnit = function(u, ...) if owned[u] then return Drop() end return S.GiveOrderToUnit(u, ...) end
+    -- (2026-12-25) the fire state and the set target the bot last gave a unit: a Banisher held on hold fire (shot_share / skirmish) must shoot again
+    -- when the person takes it, and be as the bot believes it is when it comes back (M.Take / M.Give)
+    local FS = CMD and CMD.FIRE_STATE or 45
+    P.GiveOrderToUnit = function(u, cmd, p, ...)
+        if cmd == FS then st.fs[u] = type(p) == "table" and p[1] or p elseif cmd == 34923 then st.tgt[u] = true elseif cmd == 34924 then st.tgt[u] = nil end
+        if owned[u] then return Drop() end
+        return S.GiveOrderToUnit(u, cmd, p, ...)
+    end
     P.GiveOrderArrayToUnit = function(u, ...) if owned[u] then return Drop() end return S.GiveOrderArrayToUnit(u, ...) end
     local function keep(list)
         if not next(owned) then return list end
@@ -159,6 +169,9 @@ function M.Take(st, list, myTeam, what)
         local defID = Spring.GetUnitDefID(uid)
         if defID and not st.owned[uid] and Spring.GetUnitTeam(uid) == myTeam and ok(defID) then
             st.owned[uid] = Spring.GetGameFrame(); st.n = st.n + 1; n = n + 1
+            local now = st.fs[uid] and st.fs[uid] ~= 2 and Spring.GetUnitStates and Spring.GetUnitStates(uid)
+            if now and now.firestate == st.fs[uid] then REAL.GiveOrderToUnit(uid, CMD.FIRE_STATE or 45, { 2 }, {}); st.freed = (st.freed or 0) + 1 end   -- (the bot's hold, not the person's)
+            if st.tgt[uid] then st.tgt[uid] = nil; REAL.GiveOrderToUnit(uid, 34924, {}, {}) end                                              -- its set target too
             Bump(st, uid)
         end
     end
@@ -171,6 +184,7 @@ function M.Give(st, list)
     for _, uid in ipairs(list or {}) do
         if st.owned[uid] then
             st.owned[uid] = nil; st.n = st.n - 1; n = n + 1
+            if st.fs[uid] then REAL.GiveOrderToUnit(uid, CMD.FIRE_STATE or 45, { st.fs[uid] }, {}) end
             Bump(st, uid)
         end
     end
@@ -263,7 +277,7 @@ function M.Install(widget, WG, opts)
     end
     local function Forget(uid)
         if st.owned[uid] then st.owned[uid] = nil; st.n = st.n - 1 end
-        st.gen[uid] = nil
+        st.gen[uid], st.fs[uid], st.tgt[uid] = nil, nil, nil
     end
     local oldUD = widget.UnitDestroyed
     widget.UnitDestroyed = function(self, uid, ...)

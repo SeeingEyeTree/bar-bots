@@ -409,6 +409,15 @@ local CFG = {
     --   MAX_GROUP_AV (2026-11-24, the user's game vs DRAGON_ECO: squads of 6-11, new production sent out as new squads): a group whose core is
     --   worth this much takes no joins while there is room for another group (MAX_GROUPS + WAVE_OVER_MAX) -- the free units make a new squad.
     JOIN_SAFE          = nil,
+    -- BIG (user 2026-12-23: "don't fight command the tigers don't have them use heavy push have them use raid logic. Make sure there is aa with them"; false = off):
+    -- { NAMES = { correap = true }, MIN_N = 12, FORM_MIN = 8, WAIT_S = 45, MAX_N = 40, MAX = 3 }: these units raid in groups of their own, never mixed with the fast
+    -- raiders and not counted against MAX_GROUPS.  A group leaves the stage with MIN_N of them (FORM_MIN after WAIT_S); new ones join the smallest big group whose way is
+    -- safe until it has MAX_N; at most MAX big groups.  Everything else is the raid logic (targets, turning away, commits, MOVE + set target).  army_groups kind "big".
+    --   CLUMP = { R = 600, DIST = 3000, RATIO = 1.5, CMDR_R = 1800, WAY = 2 } (2026-12-23, game n56: from 12:15 to 17:30 two groups of 12-24 Tigers went after single mexes worth 57, each by a
+    --   5-8k way round FLANK_DIVE's side, and 35 Tigers were sent through the base at a commander that was never hit): a big group goes for the CLUSTER of eco / build power / labs worth
+    --   most (summed over the R cells round it) over 1 + distance / DIST, whatever its side, straight there (the leg steering still bends round armies); it needs RATIO x the defence
+    --   in time; the open commander only within CMDR_R of it.  nil = the raiders' targets.
+    BIG                = false,
     -- NO_FIGHT (2026-11-24, user: "units are fight commanding some times.  They should never do that while raiding.  They should only ever pull back
     -- or go in ... it does measurably help them trade vs the army but that does not actually progress the game"): every FIGHT click_army would give a
     -- unit of a fast attack group (an unseen target, a commit with no live target, the core wait) is a MOVE to the same point.  Slow groups keep FIGHT.
@@ -423,6 +432,13 @@ local CFG = {
     -- stands).  Its sight feeds enemy_intel, which the target pick / turn-aways / steering read.  Released when the group ends.
     --   { UNITS = { "corfav", "armfav" }, AHEAD = 350, TAKE_R = 6000 }.  nil = off.
     GROUP_SCOUT        = nil,
+    -- MOMENTUM (2026-12-22, user on replay 2026-12-22_07-53-36: "you want to keep moving in genrally the same direction so that chacing units can't
+    -- catuch up and you spend less time turning sinc that slows the unit down" -- "Add the momentum for sure that is very important"): a fast attack
+    -- group keeps a heading; every MOVE claimed for one of its units more than MIN_D from the group's core is turned toward the new direction by at
+    -- most TURN_DEG_S a second (every unit's point by the same angle about the core: the line keeps its shape, the group arcs instead of
+    -- reversing).  The point is then moved off a building (CLEAR_R: "you cannot move on top of them").  nil = off.
+    --   { TURN_DEG_S = 45, MIN_D = 200, CLEAR_R = 70 }
+    MOMENTUM           = nil,
     NO_ATTACK_BEYOND   = 400,
     COMMIT_NO_MOBILE   = false,
     -- DIRECT_DIVE (2026-11-23, CORE_T1G, user: "When a raid goes out to attack it needs to commit into whatever target it is going for.  The longer
@@ -457,6 +473,12 @@ local CFG = {
     --   sure to score targets that are closer to the group higher, but still keep them moving"): a target's score x 1 / (1 + its distance from the
     --   group / NEAR_SCALE) (nil = no distance term, as before); NEAR_DIVE: a target this close skips the flank run and is dived at once.
     FLANK_DIVE         = nil,
+    SPLIT              = false,
+    LAB_AVOID          = false,
+    FREE_HERE          = false,
+    CMDR_PINCER        = false,   -- { SPAN = 300, STEP_DEG = 35, RING = 0.85, OUT = 350 }: the open commander surrounded on two arcs (ESC.Pincer)
+    DETACH             = false,   -- { N = 2, R = 700, CLEAR_R = 900, MAX = 2 }: N units off on undefended cons (ESC.Detach)
+    SWEEP_PLUS         = false,   -- { ARMY_FIRST = 0.3, CON_W = 10, LINE = true, GAP = 45 }: eco sweeps in a line, cons first, the army first   -- { JOIN_R = 3000, CLUSTER_R = 900 }: free units far from the stage join / launch where they are   -- { R = 1400, W = 1.0 }: raid legs bend round enemy labs (LegPoint)   -- { MAIN = 16, N = 4, EVERY = 300 }: N fastest units of a big group off to each flank (ESC.Split)
     -- TIME_DEF (2026-11-24, user, after game F2: "It is about dynamically picking the best target based on defence, or picking them apart ... it
     -- should always first go for the target with the least defence ... the travel time of ground units from the labs is too much ... light tanks
     -- effectively cannot push through Pounders, maybe with 2-3x local army value but definitely not even"): with FLANK_DIVE, a target's DEFENCE IN
@@ -486,6 +508,9 @@ local CFG = {
     -- PUSH_AVOID (2026-11-30, user: "give the raids a little bit of a negative score for targets near the heavy push"): a target within R of a
     -- heavy_push squad or of what it goes at (WG.MetalBot.push.pts) scores x W -- the raids hit other places, the push draws the defence.  nil = off.
     PUSH_AVOID         = nil,   -- { R = 1500, W = 0.5 }
+    -- WAR_WAIT (2026-12-25, only with unit_runtime WAR): a group whose target takes the others too waits R out, MAX_S at most, unless enemy value over
+    -- FIRE x its own is on it.
+    WAR_WAIT           = { R = 1800, MAX_S = 40, FIRE = 0.3 },
     TIME_DEF           = nil,   -- true: ENGAGE commits only on static build power / labs / the commander, or mobile builders at a lab (see BPNear)
 }
 M.CFG = CFG
@@ -607,10 +632,12 @@ for _, f in ipairs({
     "group #%d focus fire: %d of %d core unit(s) on %d enemies in reach",
 }) do FOLD[f] = true end
 
-M.NIL_OPTIONS = { "PUSH_AVOID", "GROUP_SCOUT", "JOIN_SAFE", "WAVE_OVER_MAX", "TIME_DEF", "MAX_WAIT_JOIN_R", "LAUNCH_MAX_WAIT_MIN_AV", "FLANK_DIVE", "LAUNCH_MAX_WAIT_S", "FOCUS_AIR", "RETREAT_AWAY", "EVADE_ALLY", "STATIC_W", "FOCUS_FIRE", "SLOW_MEMORY", "HURT_STAY_DEEP", "EARLY_LAUNCH", "LAUNCH_RATIO_EARLY", "LAUNCH_PROD_S", "SIDE_R", "LEG_LEAD", "FIGHTER_IDLE_FRAC", "SCREEN_SKIP" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
+M.NIL_OPTIONS = { "PUSH_AVOID", "GROUP_SCOUT", "JOIN_SAFE", "WAVE_OVER_MAX", "TIME_DEF", "MAX_WAIT_JOIN_R", "LAUNCH_MAX_WAIT_MIN_AV", "FLANK_DIVE", "LAUNCH_MAX_WAIT_S", "FOCUS_AIR", "RETREAT_AWAY", "EVADE_ALLY", "STATIC_W", "FOCUS_FIRE", "SLOW_MEMORY", "HURT_STAY_DEEP", "EARLY_LAUNCH", "LAUNCH_RATIO_EARLY", "LAUNCH_PROD_S", "SIDE_R", "LEG_LEAD", "FIGHTER_IDLE_FRAC", "SCREEN_SKIP", "MOMENTUM" }   -- options whose default is nil on purpose (bot_config.lua does not warn about them)
 function M.Init(o)
     if M.prof and M.profFn and M.ProfWrap then M.ProfWrap() end      -- (profiling with "fn" only: the "ca/fn/..." timers)
     MM, UQ, EI, ARMY = o.MM, o.UQ, o.EI, o.ARMY
+    M.WG, M.WAR = o.WG, o.WAR       -- (fields: the chunk is at the 200-local limit.  WG: the widget's, a module's bare WG is nil in a real game)
+    if M.WAR then M.WarSetup() end
     BC.Apply("click_army", CFG, o.cfg, o.label, M.NIL_OPTIONS)    -- caller overrides (LINE_CLICK: no automatic slow group)
     combat, guards, muster = o.combat, o.guards, o.muster
     scouts, responding, bombers = o.scouts, o.responding, o.bombers
@@ -723,6 +750,8 @@ function M.GroupOf(uid) return byId[unitGroup[uid]] end
 -- Is this unit committed to an attack group?  Units that are not (new units, reinforcements waiting at the
 -- stage, fighters) may be pulled off to defend the base; units that are never are.
 function M.InGroup(uid) return byId[unitGroup[uid]] ~= nil end
+-- (area_defence GROUP_HOLD_R: is the unit in a group that is HOLDING -- massing, not on its way in or committed?)
+function M.InHoldingGroup(uid) local g = byId[unitGroup[uid]]; return g ~= nil and g.hold ~= nil and g.engage == nil end
 -- REINFORCE_PULL (raid_response): take a unit out of its group (a reinforcement still near home) so the home response can use it; returns the group's centroid
 function M.Detach(uid)
     local g = byId[unitGroup[uid]]
@@ -1019,7 +1048,7 @@ local function Defenders(frame)
             if c.mobile then
                 if frame - rec.frame <= (T.MEMORY or 2700) then
                     local ud = rec.defID and UnitDefs[rec.defID]
-                    list[#list + 1] = { x = rec.x, z = rec.z, mobile = true, r = c.range or 0, sp = math.max(1, (ud and ud.speed) or 40),
+                    list[#list + 1] = { x = rec.x, z = rec.z, mobile = true, r = c.range or 0, sp = math.max(1, (ud and ud.speed) or 40), seenF = rec.frame,
                                         v = c.value * HeavyW(rec.defID) }
                 end
             else
@@ -1030,13 +1059,19 @@ local function Defenders(frame)
     defCacheF, defCache = frame, list
     return list
 end
-local function DefenceInTime(frame, tx, tz, eta)
+-- seenOnly (TIME_DEF SEEN_ONLY, 2026-12-16, user: "Make sure raids only turn back from actuall units seen never the perdicted 30 second memory.
+-- The memory should be taken into consideration for picking targets but never turn back unless actuall enemy units are senn coming to
+-- intercept the raid"): mobile defenders count only when seen in the last SEEN_F frames (statics always: they do not move)
+local function DefenceInTime(frame, tx, tz, eta, seenOnly)
     local T = CFG.TIME_DEF
     local d = 0
     local win = eta + (T.KILL_S or 15)
+    local seenF = seenOnly and (T.SEEN_F or 45) or nil
     for _, e in ipairs(Defenders(frame)) do
         local dd = Dist(e.x, e.z, tx, tz)
-        if e.mobile then
+        if e.mobile and seenF and frame - (e.seenF or -1e9) > seenF then
+            -- (remembered, not seen now: no turn-back for it)
+        elseif e.mobile then
             if (dd - e.r) / e.sp <= win then d = d + e.v end
         elseif dd <= e.r then
             d = d + e.v
@@ -1061,6 +1096,37 @@ end
 local function GroupSpeed(g)
     return math.max(30, g.speed or 80)
 end
+
+-- TIME_DEF AIR_GATE (2026-12-15, user: "only go in with 2x local advantage while considering that the enemy reinforces and having figs ready if
+-- we have seen enemy air ... stay on the enemy side but only go in with 2x local and fig cover if we have seen enemy air to ground units"; game
+-- t1g_42a 7:50: a ton of Shurikens, no fighters on the map): once enemy air-to-ground units (Shurikens, Wasps, bombers) worth MIN have been seen
+-- in the last MEMORY_S, a HOLD_LOW group keeps massing until our fighters are worth RATIO x them.  { MIN = 300, MEMORY_S = 180, RATIO = 1.0 }
+local airGate = { fighterV = 0, fighterF = -1e9, agF = -1e9, ag = 0 }
+local function AirGroundKnown(frame)
+    if frame - airGate.agF >= 30 then
+        local A = CFG.TIME_DEF and CFG.TIME_DEF.AIR_GATE
+        airGate.agF = frame
+        airGate.ag = (EI.AirGroundNear and EI.AirGroundNear(frame, 0, 0, 1e6, ((type(A) == "table" and A.MEMORY_S) or 180) * 30)) or 0
+        -- every fighter we have, whoever commands it (game t1g_43a: counting only click_army's own free air read 0 fighters with 7-51
+        -- Avengers on the map -- they belong to the air defence / fighter screen -- and the whole army massed at home 12:00-16:00)
+        local fv = 0
+        local snap = UQ.snapshot and UQ.snapshot(Spring.GetMyTeamID())
+        for defID, ids in pairs((snap and snap.byDef) or {}) do
+            if UQ.is_air(defID) and UQ.is_dedicated_aa(defID) then fv = fv + Value(defID) * #ids end
+        end
+        airGate.fighterV, airGate.fighterF = fv, frame
+    end
+    return airGate.ag
+end
+local function AirGateShort(frame)
+    local A = CFG.TIME_DEF and CFG.TIME_DEF.AIR_GATE
+    if not A then return false, 0 end
+    if type(A) ~= "table" then A = {} end
+    local ag = AirGroundKnown(frame)         -- (refreshes the fighter value too)
+    if ag < (A.MIN or 300) then return false, ag end
+    return (airGate.fighterV or 0) < (A.RATIO or 1.0) * ag, ag
+end
+M.airGate, M.AirGroundKnown = airGate, AirGroundKnown
 
 -- FLANK_DIVE geometry: our home -> the enemy labs' centroid (else the foe); returns hx, hz, ux, uz, D
 local function FlankAxis(frame)
@@ -1094,11 +1160,51 @@ local function FlankBase(frame, F)
             local dl = 1e5
             for _, rec in ipairs(labs) do dl = math.min(dl, Dist(t.x, t.z, rec.x, rec.z)) end
             if dl >= 1e5 then dl = fx and Dist(t.x, t.z, fx, fz) or 0 end      -- no lab seen yet: its start
-            list[#list + 1] = { t = t, base = math.max(1, DamageValue(t)) * (1 + math.min(dl, F.LAB_CAP or 3000) / (F.LAB_SCALE or 1500)) }
+            local base = math.max(1, DamageValue(t)) * (1 + math.min(dl, F.LAB_CAP or 3000) / (F.LAB_SCALE or 1500))
+            -- LAB_NEAR (2026-12-16, user: "lower the value of enemy labs we got a good death ball but kept running it into labs instead of trimming
+            -- expansion"): a target within R of an enemy lab (the lab itself, its nanos and cons) is worth W of that
+            if F.LAB_NEAR and dl <= (F.LAB_NEAR.R or 1000) then base = base * (F.LAB_NEAR.W or 0.3) end
+            list[#list + 1] = { t = t, base = base }
         end
     end
     flankBase = { v = EI.Version(), fx = fx, fz = fz, cap = F.LAB_CAP, scale = F.LAB_SCALE, list = list }
     return list
+end
+-- BIG CLUMP: one record per R cell with eco / build power / labs in it -- its most valuable building, worth what stands in the 3 x 3 cells round it (once per EI version)
+function M._ClumpBase(frame, R)
+    if M._clumpV == EI.Version() and M._clumpL then return M._clumpL end
+    local cells, order = {}, {}
+    for _, t in ipairs(EI.RaidTargets(frame)) do
+        if not t.mobile and (t.eco or (t.bp or 0) > 0 or t.factory) then
+            local i, j, v = math.floor(t.x / R), math.floor(t.z / R), DamageValue(t)
+            local k = i * 1000 + j
+            local c = cells[k]
+            if not c then c = { i = i, j = j, v = 0, bv = -1 }; cells[k] = c; order[#order + 1] = k end
+            c.v = c.v + v
+            if v > c.bv or (v == c.bv and (t.uid or 0) < (c.t.uid or 0)) then c.t, c.bv = t, v end
+        end
+    end
+    local list = {}
+    for _, k in ipairs(order) do
+        local c, s = cells[k], 0
+        for di = -1, 1 do for dj = -1, 1 do local n = cells[(c.i + di) * 1000 + c.j + dj]; if n then s = s + n.v end end end
+        list[#list + 1] = { t = c.t, base = s }
+    end
+    M._clumpV, M._clumpL = EI.Version(), list
+    return list
+end
+-- the CLUMP options when g is a big group and they are set; the group's RATIO over the defence in time
+function M._Clump(g) return g and g.big and CFG.BIG and CFG.BIG.CLUMP or nil end
+-- (CLUMP.FINISH = { K, RATIO }: our army K x theirs with the ground won -- it goes in at RATIO: game n62, 85k against 18k and 40 Tigers massing for more at 19:00)
+-- (CLUMP.HOLD_S / BOLD_S: a big group that held HOLD_S goes, and asks no odds of the target's "defence in time" for BOLD_S -- it still steers away from an army it sees)
+function M._Ratio(g)
+    local C = M._Clump(g)
+    if C and g.boldF and Spring.GetGameFrame() < g.boldF then return 0 end
+    if C and C.FINISH then
+        local mb = WG and WG.MetalBot
+        if mb and (mb.groundLead or 1) >= (C.FINISH.K or 3) and Spring.GetGameFrame() - (mb.groundLeadF or -1e9) < 600 then return C.FINISH.RATIO or 0.6 end
+    end
+    return C and C.RATIO or (CFG.TIME_DEF and CFG.TIME_DEF.RATIO) or 1.3
 end
 local function CopyTarget(t)
     return { uid = t.uid, x = t.x, z = t.z, value = t.value, factory = t.factory, builder = t.builder,
@@ -1141,7 +1247,8 @@ end
 function M.PushAvoid(frame, x, z)    -- (a module field, not a local: the main chunk is at Lua 5.1's 200-local limit)
     local P = CFG.PUSH_AVOID
     if not P then return 1 end
-    local mb = WG and WG.MetalBot
+    if M.WAR and M.WAR.OnObjective(x, z) then return 1 end      -- (the shared objective: everybody goes)
+    local mb = M.WG and M.WG.MetalBot
     local pp = mb and mb.push
     if not (pp and pp.pts and frame - (pp.ptsF or -1e9) <= 300) then return 1 end
     if pp.nearCmd then return 1 end        -- (heavy_push CMD_NEAR_R: the push is at the commander -- the raids go in and kill it)
@@ -1152,6 +1259,77 @@ function M.PushAvoid(frame, x, z)    -- (a module field, not a local: the main c
     return 1
 end
 
+-- WAR (2026-12-25, war_state.lua, unit_runtime WAR; nil = off).  User: "brutes did not know they had [Banishers] with them so they did not go in".
+-- The groups' side of the shared state: what each group does is posted, and what fights beside it counts in every choice it makes.
+function M.WarSetup()
+    local W = M.WAR
+    if CFG.TIME_DEF then W.SetDefence(function(frame, x, z, eta) return DefenceInTime(frame, x, z, math.min(eta, (CFG.TIME_DEF.REACT_DIST or 1e9) / 80)) end) end
+    -- what is worth taking, for the shared objective: the best eco / build power, the enemy commander, the goal system's first choice
+    W.Candidates("click_army", function(frame)
+        local out, top = {}, 0
+        for _, b in ipairs(FlankBase(frame, CFG.FLANK_DIVE or {})) do
+            top = math.max(top, b.base)
+            local n = #out
+            if n < 8 then out[n + 1] = { x = b.t.x, z = b.t.z, uid = b.t.uid, value = b.base }
+            else
+                local lo = 1
+                for i = 2, n do if out[i].value < out[lo].value then lo = i end end
+                if b.base > out[lo].value then out[lo] = { x = b.t.x, z = b.t.z, uid = b.t.uid, value = b.base } end
+            end
+        end
+        local x, z, seen, uid = EI.Commander()
+        if x and frame - (seen or -1e9) <= CFG.CMDR_FRESH then out[#out + 1] = { x = x, z = z, uid = uid, value = math.max(1, top) * 3 } end
+        local goal = M.WG and M.WG.MetalBot and M.WG.MetalBot.goal
+        if goal and goal.top and goal.top.x then out[#out + 1] = { x = goal.top.x, z = goal.top.z, value = math.max(1, top) * 1.5 } end
+        return out
+    end)
+end
+-- posts the group's operation; returns the value of what fights beside it (units of any other owner, going where it goes)
+function M.WarPost(frame, g, own)
+    local W, t = M.WAR, g.target
+    local units = {}
+    for uid, id in pairs(unitGroup) do if id == g.id then units[uid] = true end end
+    local phase = g.engage == "escape" and "back" or (g.warHold and "form") or "go"
+    W.Post("raid:" .. g.id, { owner = "click_army", strike = true, phase = phase, x = g.cx, z = g.cz, tx = t and t.x or g.cx, tz = t and t.z or g.cz,
+                              value = own, speed = g.speed, units = units, busy = t ~= nil and t.commander }, frame)
+    local _, p = W.Allies(frame, { key = "raid:" .. g.id, x = g.cx, z = g.cz, tx = t and t.x, tz = t and t.z, mine = function(uid) return units[uid] end })
+    g.warSeen = p
+    return p.near
+end
+-- what else is at (tx, tz) for us by the time the group is there: other forces, our guns, an air strike (not what is beside us: WarPost counted it).
+-- all = also the forces committed to it that arrive later
+function M.WarThere(frame, g, tx, tz, eta, all)
+    if not (M.WAR and g.warSeen) then return 0 end
+    local v, p = M.WAR.Allies(frame, { key = "raid:" .. g.id, seen = g.warSeen, x = g.cx, z = g.cz, tx = tx, tz = tz, eta = eta })
+    return v - p.near + (all and p.committed - p.coming or 0)
+end
+-- a target the group cannot win yet but the forces going there can: it waits out of the defence's reach, then all go in together.
+-- -> true while it waits (its orders are given), false: go on
+function M.WarWait(frame, g, core, cx, cz, fightV, def, dT)
+    local C = CFG.WAR_WAIT
+    local ratio = (CFG.TIME_DEF and CFG.TIME_DEF.RATIO) or 1.3
+    local eta = dT / GroupSpeed(g)
+    local joint = fightV + M.WarThere(frame, g, g.target.x, g.target.z, eta)
+    if joint >= ratio * def then
+        if g.warHold then Log(frame, "group #%d GOES IN with the others: %d together vs defence %d (own side %d)", g.id, joint, def, fightV); g.warHold = nil end
+        return "go"
+    end
+    local all = fightV + M.WarThere(frame, g, g.target.x, g.target.z, eta, true)
+    local O = M.WAR.Objective()
+    if M.WAR.OnObjective(g.target.x, g.target.z) then all = math.max(all, O.joint) end
+    if all < ratio * def then g.warHold = nil; return "no" end
+    if dT > C.R then return "go" end                                  -- (still far: walk up)
+    if not g.warHold then
+        g.warHold = { x = cx, z = cz, f = frame, uid = g.target.uid }
+        Log(frame, "group #%d WAITS at (%d,%d) for the others: %d there in time, %d committed, defence %d", g.id, cx, cz, joint, all, def)
+    elseif frame - g.warHold.f > C.MAX_S * 30 then
+        g.warHold = nil
+        if M.WAR.OnObjective(g.target.x, g.target.z) then M.WAR.Fail(frame, "the others did not come") end
+        return "no"
+    end
+    return "wait"
+end
+
 local function FlankTarget(frame, g, groupValue)
     local F = CFG.FLANK_DIVE
     local T = CFG.TIME_DEF
@@ -1160,12 +1338,15 @@ local function FlankTarget(frame, g, groupValue)
     local V = math.max(1, groupValue or g.coreValue or g.value or 1)
     -- the score before defence is an upper bound (every TIME_DEF factor is <= 1): best first, and stop once nothing left can win
     local cands = {}
-    for _, b in ipairs(FlankBase(frame, F)) do
+    local C = M._Clump(g)
+    local near = C and (C.DIST or 3000) or F.NEAR_SCALE
+    for _, b in ipairs(C and M._ClumpBase(frame, C.R or 600) or FlankBase(frame, F)) do
         local t = b.t
         local s = b.base
-        if F.NEAR_SCALE and g.cx then s = s / (1 + Dist(g.cx, g.cz, t.x, t.z) / F.NEAR_SCALE) end      -- (NEAR_SCALE: the nearer, the better)
+        if near and g.cx then s = s / (1 + Dist(g.cx, g.cz, t.x, t.z) / near) end      -- (NEAR_SCALE: the nearer, the better)
+        if M.WAR then s = s * M.WAR.Pull(t.x, t.z, "ground") end            -- WAR: the shared objective, a target our air strikes now (here: the score stays an upper bound)
         local _, lat = AxisCoords(ax, t.x, t.z)
-        cands[#cands + 1] = { t = t, s = s, side = (not g.side or (lat >= 0) == (g.side > 0)) }
+        cands[#cands + 1] = { t = t, s = s, side = (C ~= nil or not g.side or (lat >= 0) == (g.side > 0)) }
     end
     Heapify(cands)
     local nEval, maxEval = 0, (T and T.MAX_EVAL) or 80
@@ -1181,11 +1362,19 @@ local function FlankTarget(frame, g, groupValue)
             if T and g.cx then
                 local eta = math.min(Dist(g.cx, g.cz, t.x, t.z) * 1.3, T.REACT_DIST or 1e9) / GroupSpeed(g)   -- (x1.3: the flank detour)
                 local def = DefenceInTime(frame, t.x, t.z, eta)
-                s = s / (1 + def / V)
-                if V < (T.RATIO or 1.3) * def then s = s * (T.LOW or 0.05) end
-                for _, o in ipairs(groups) do
-                    if o ~= g and o.target and Dist(t.x, t.z, o.target.x, o.target.z) < (T.OTHER_R or 1500) then s = s * (T.NEAR_OTHER or 0.3); break end
+                local V, joint = V, false                                  -- WAR: with whatever else will be there
+                if M.WAR then
+                    V = V + M.WarThere(frame, g, t.x, t.z, eta, true)
+                    joint = M.WAR.OnObjective(t.x, t.z)
+                    if joint then V = math.max(V, M.WAR.Objective().joint) end
                 end
+                s = s / (1 + def / V)
+                if V < M._Ratio(g) * def then s = s * (T.LOW or 0.05) end
+                -- WAY (n60: 40 Tigers lost 36k going down the middle into the army our Banishers were fighting): the worst enemy army on the straight way there counts WAY times too
+                if C and C.WAY and CFG.JOIN_SAFE then s = s / (1 + C.WAY * PathThreat(frame, g.cx, g.cz, t.x, t.z) / V) end
+                if not joint then for _, o in ipairs(groups) do              -- (the squads spread out, except on the shared objective)
+                    if o ~= g and o.target and Dist(t.x, t.z, o.target.x, o.target.z) < (T.OTHER_R or 1500) then s = s * (T.NEAR_OTHER or 0.3); break end
+                end end
                 for _, a in ipairs(g.avoidPts or {}) do
                     if frame < a.untilF and Dist(t.x, t.z, a.x, a.z) < (T.AVOID_R or 1200) then s = s * (T.AVOID_W or 0.1); break end
                 end
@@ -1259,6 +1448,53 @@ end
 -- A unit a behaviour holds (o.isHeld: kite's step back) is left alone, except by `force` (commit / escape orders).
 local claimSpec, claimSpecF = {}, 0
 local CLAIM_SKIP_F, CLAIM_SKIP_EPS = 45, 100
+-- MOMENTUM: the group's heading turns at most TURN_DEG_S a second; the point is rotated about the group's core by what is left of the turn
+-- (a field of M, not a local: the main chunk is at Lua's 200-local limit -- "main function has more than 200 local variables", real game 2026-12-22)
+M.MomentumPoint = function(frame, g, x, z)
+    local Mo = CFG.MOMENTUM
+    local dx, dz = x - g.cx, z - g.cz
+    local d = math.sqrt(dx * dx + dz * dz)
+    if d < (Mo.MIN_D or 200) then return x, z end
+    local a = math.atan2(dz, dx)
+    if g.momF ~= frame then
+        g.momF = frame
+        if not g.head or frame - (g.headF or -1e9) > 300 then
+            g.head, g.headF, g.momRot = a, frame, 0
+        else
+            local dt = math.min(2, math.max(1 / 30, (frame - g.headF) / 30))
+            local diff = (a - g.head + math.pi) % (2 * math.pi) - math.pi
+            local maxT = math.rad(Mo.TURN_DEG_S or 45) * dt
+            local turn = math.max(-maxT, math.min(maxT, diff))
+            if math.abs(diff) > maxT then g.momLimited = (g.momLimited or 0) + 1 end
+            g.head, g.headF = g.head + turn, frame
+            g.momRot = turn - diff                          -- the point's angle a goes to a + momRot = the new heading
+        end
+    end
+    local r = g.momRot or 0
+    if r ~= 0 then
+        local c, s = math.cos(r), math.sin(r)
+        dx, dz = dx * c - dz * s, dx * s + dz * c
+        x, z = MM.Clamp(g.cx + dx, g.cz + dz, CFG.MARGIN)
+    end
+    -- off buildings: the nearest clear point on a ring round it
+    local R = Mo.CLEAR_R or 70
+    local function Clear(px, pz)
+        for _, u in ipairs(Spring.GetUnitsInCylinder(px, pz, R) or {}) do
+            local ud = UnitDefs[Spring.GetUnitDefID(u) or -1]
+            if ud and (ud.isBuilding or (ud.speed or 0) == 0) then return false end
+        end
+        return true
+    end
+    if not Clear(x, z) then
+        for k = 0, 7 do
+            local an = k * math.pi / 4
+            local px, pz = MM.Clamp(x + math.cos(an) * 2 * R, z + math.sin(an) * 2 * R, CFG.MARGIN)
+            if Clear(px, pz) then g.momCleared = (g.momCleared or 0) + 1; return px, pz end
+        end
+    end
+    return x, z
+end
+
 local function Claim(frame, uid, cmd, x, z, targetID, force)
     if not force and isHeld(uid, frame) then return end
     if cmd == CMD_FIGHT and CFG.NO_FIGHT then                     -- NO_FIGHT: a fast attack group's units only go in or pull back
@@ -1280,6 +1516,10 @@ local function Claim(frame, uid, cmd, x, z, targetID, force)
             end
             cmd, targetID = CMD_MOVE, nil
         end
+    end
+    if CFG.MOMENTUM and cmd == CMD_MOVE and x then
+        local g = byId[unitGroup[uid]]
+        if g and not g.slow and g.state == "attack" and g.cx then x, z = M.MomentumPoint(frame, g, x, z) end
     end
     -- (one spec table per unit, refilled: a fresh table per claim was most of click_army's garbage -- 2026-11-25 speed pass.  A spec the broker
     -- still holds for the unit's frame is never refilled: a new table then.)
@@ -1318,6 +1558,7 @@ end
 
 -- GROUP_SCOUT: one scout per fast attack group, kept ahead of it
 local gsDefs, gsOwner = nil, {}     -- scout defIDs; scout uid -> group id
+M._gsPoint = {}                      -- GROUP_SCOUT POINT: point-man uid -> group id (a module field: the main chunk is at 200 locals)
 local function GroupScouts(frame)
     local GS = CFG.GROUP_SCOUT
     if not GS then return end
@@ -1327,6 +1568,14 @@ local function GroupScouts(frame)
     end
     if #gsDefs == 0 then return end
     local HT = HUMAN_TAKEOVER
+    for uid, gid in pairs(M._gsPoint) do                       -- a point man whose group ended / got a scout / picked another goes back
+        local g = byId[gid]
+        if not (g and g.pointUid == uid and g.state == "attack" and not g.scoutUid) or not Alive(uid) then
+            M._gsPoint[uid] = nil
+            if g and g.pointUid == uid then g.pointUid = nil end
+            if Alive(uid) and ARMY.RoleOf(uid) == "GROUP_SCOUT" then ARMY.Release(uid) end
+        end
+    end
     for uid, gid in pairs(gsOwner) do                       -- a scout whose group ended (or that died) goes back
         local g = byId[gid]
         if not (g and g.scoutUid == uid and g.state == "attack") or not Alive(uid) then
@@ -1367,8 +1616,42 @@ local function GroupScouts(frame)
                 if frame - (g.gsPF or -99999) >= 60 then g.gsPx, g.gsPz, g.gsPF = g.cx, g.cz, frame end
                 local d = math.sqrt(ux * ux + uz * uz)
                 if d > 1 then ux, uz = ux / d, uz / d else ux, uz = 0, 0 end
-                local px, pz = MM.Clamp(g.cx + ux * (GS.AHEAD or 350), g.cz + uz * (GS.AHEAD or 350), CFG.MARGIN)
+                local ahead = GS.AHEAD or 350
+                -- PROBE (2026-12-16, user: "Rascals give vision range so make the destinations based on what the rescales see.  The raids seem to be
+                -- pulling back from 'phantoms' ... use one unit to check what is actually there, and use that to decide to dive or probe other
+                -- spots"): the scout goes out toward the group's target (or the one its hold waits on), up to PROBE_D ahead of the group
+                local pt = GS.PROBE and (g.target or (g.hold and { x = g.hold.tx, z = g.hold.tz }))
+                if pt and pt.x then
+                    local dx, dz = pt.x - g.cx, pt.z - g.cz
+                    local dd = math.sqrt(dx * dx + dz * dz)
+                    if dd > 1 then ux, uz, ahead = dx / dd, dz / dd, math.min(dd, GS.PROBE_D or 1500) end
+                end
+                local px, pz = MM.Clamp(g.cx + ux * ahead, g.cz + uz * ahead, CFG.MARGIN)
                 ARMY.Claim(ARMY.PRIO.RAID, g.scoutUid, { role = "GROUP_SCOUT", cmd = CMD_MOVE, x = px, z = pz }, frame)
+            elseif GS.POINT and (g.target or g.hold) and g.cx then
+                -- POINT (user: "or just have 1 gator travel further ahead if a scout died so you know if it is safe to commit"): no scout -- the
+                -- group's fastest member goes POINT ahead toward the target (kept while it lives and is in the group)
+                if g.pointUid and not (Alive(g.pointUid) and unitGroup[g.pointUid] == g.id) then g.pointUid = nil end
+                if not g.pointUid then
+                    local best, bs
+                    for uid, gid in pairs(unitGroup) do
+                        if gid == g.id and Alive(uid) then
+                            local ud = UnitDefs[Spring.GetUnitDefID(uid) or -1]
+                            local sp = ud and ud.speed or 0
+                            if not bs or sp > bs or (sp == bs and uid < best) then best, bs = uid, sp end
+                        end
+                    end
+                    g.pointUid = best
+                    if best then M._gsPoint[best] = g.id end
+                end
+                local pt = g.target or { x = g.hold.tx, z = g.hold.tz }
+                if g.pointUid and pt.x then
+                    local dx, dz = pt.x - g.cx, pt.z - g.cz
+                    local dd = math.max(1, math.sqrt(dx * dx + dz * dz))
+                    local a = math.min(dd, GS.POINT)
+                    local px, pz = MM.Clamp(g.cx + dx / dd * a, g.cz + dz / dd * a, CFG.MARGIN)
+                    ARMY.Claim(ARMY.PRIO.RAID, g.pointUid, { role = "GROUP_SCOUT", cmd = CMD_MOVE, x = px, z = pz }, frame)
+                end
             end
         end
     end
@@ -1382,8 +1665,10 @@ local function Members()
     local HT = HUMAN_TAKEOVER                                            -- (the person's units are not ours to group; nil = no takeover)
     local htOwned = HT and HT.owned or {}
     for uid, defID in pairs(combat) do
+        -- (M.excludeFn, 2026-12-16: units another owner always takes -- the contest module's Brutes / Pounders -- are never collected; t1g_48g
+        --  launched each new Brute as a one-unit group that the contest claimed the same tick: "group spent after 0s", 8 times in 20 s)
         if Alive(uid) and not htOwned[uid] and not guards[uid] and not muster[uid] and not scouts[uid]
-           and not responding[uid] and (CFG.DIRECT or not squad[uid]) then
+           and not responding[uid] and (CFG.DIRECT or not squad[uid]) and not (M.excludeFn and M.excludeFn(uid, defID)) then
             local role = ARMY.RoleOf(uid)
             -- DIRECT: a hurt squad (role RETREAT, squad[uid]) stays in the list so the squad_retreat behaviour can release it
             if role == nil or role == "BLOB" or role == "LINE" or (CFG.DIRECT and role == "RETREAT" and squad[uid]) then
@@ -1473,7 +1758,7 @@ end
 -- Fast groups are the MAX_GROUPS; the slow group is the one more, so at most MAX_GROUPS + 1 are out.
 local function FastCount()
     local n = 0
-    for _, g in ipairs(groups) do if not g.slow and g.state ~= "proxy" and not g.dive then n = n + 1 end end
+    for _, g in ipairs(groups) do if not g.slow and not g.big and g.state ~= "proxy" and not g.dive then n = n + 1 end end
     return n
 end
 
@@ -1534,7 +1819,11 @@ local function EndGroup(frame, g, reason, n)
     Log(frame, "group #%d end (%s): %d of peak %d left after %ds | totals kills=%d bp=%d value=%d lost=%d units/%d",
         g.id, reason, n, g.peakN, math.floor((frame - g.startF) / 30),
         totals.kills, totals.killBP, totals.killValue, totals.lostUnits, totals.lostValue)
+    if CFG.MOMENTUM and (g.momLimited or g.momCleared) then
+        Log(frame, "group #%d momentum: %d turns limited, %d move points moved off a building", g.id, g.momLimited or 0, g.momCleared or 0)
+    end
     g.state, g.fallFrame, g.target = "fall", frame, nil
+    if M.WAR then M.WAR.Drop("raid:" .. g.id) end
     groupEnds[#groupEnds + 1] = { f = frame, killed = g.killV or 0, lost = g.lostV or 0, reason = reason }
     if #groupEnds > 50 then table.remove(groupEnds, 1) end
     -- NO_FALL: no walk back to the stage -- the survivors are free units where they stand (the max-wait / next launch takes them from there)
@@ -1653,6 +1942,16 @@ local function LegPoint(frame, cx, cz, tx, tz, groupValue, skipUid, units)
         local px, pz = MM.Clamp(cx + rx * step, cz + rz * step, CFG.MARGIN)
         local cost = SteerValueNear(frame, px, pz, CFG.ENEMY_NEAR_R, skipUid)
                      + math.abs(ang) * CFG.FLANK_PENALTY * groupValue
+        -- LAB_AVOID (2026-12-16, user: "try and give them better pathing around enemy labs"): a leg point within R of a known enemy lab costs
+        -- up to W x the group's value (more the closer), so the raids bend round the labs (units come out of them) to the eco beyond
+        local LA = CFG.LAB_AVOID
+        if LA then
+            local R = LA.R or 1400
+            for _, rec in ipairs(EnemyLabs(frame)) do
+                local dl = Dist(px, pz, rec.x, rec.z)
+                if dl < R then cost = cost + (LA.W or 1.0) * groupValue * (1 - dl / R) end
+            end
+        end
         if not bestCost or cost < bestCost then bx, bz, bestCost = px, pz, cost end
     end
     return bx, bz
@@ -2279,6 +2578,29 @@ local function Engage(frame, g, list, cx, cz, fightV)
         return true
     end
     if g.engage == "commit" then
+        -- TIME_DEF.COMMIT_BAIL (2026-12-16, user: "The idea is just better dive logic not to never do it ... less dives and more surviving on the
+        -- enemy side"; game t1g_43b: 13 groups committed into the enemy base and lost 404 units for ~1.4k killed): a committed group whose core
+        -- has fallen under BAIL x the defence that is on it now drops the commit, avoids the spot, and HOLD_LOW / HOLD_FWD take it back to a
+        -- forward hold point (no escape home)
+        local TD = CFG.TIME_DEF
+        if TD and TD.COMMIT_BAIL and frame - (g.bailCheckF or -99999) >= 60 then
+            g.bailCheckF = frame
+            local def = DefenceInTime(frame, cx, cz, 0, TD.SEEN_ONLY)
+            if fightV < TD.COMMIT_BAIL * def then
+                g.engage = nil
+                g.avoidPts = g.avoidPts or {}
+                g.avoidPts[#g.avoidPts + 1] = { x = cx, z = cz, untilF = frame + (TD.AVOID_S or 60) * 30 }
+                if g.target then
+                    g.hold = g.hold or { x = cx, z = cz, f = frame, tx = g.target.x, tz = g.target.z, fwd = TD.HOLD_FWD and true or nil, mf = -99999 }
+                    g.hold.mf = -99999
+                end
+                g.holdCheckF = nil
+                CancelSetTargets(g)
+                Log(frame, "group #%d BAILS from its commit at (%d,%d): defence %d vs core %d (under %.1fx) -- back to a hold point", g.id, cx, cz, def,
+                    fightV, TD.COMMIT_BAIL)
+                return nil
+            end
+        end
         local t = BPNear(frame, cx, cz, CFG.COMMIT_KEEP_R)
         if t then CommitOrders(frame, g, list, t); return true end
         g.engage = nil
@@ -2286,6 +2608,24 @@ local function Engage(frame, g, list, cx, cz, fightV)
         return nil
     end
     local T, sectors = LocalThreat(frame, cx, cz, CFG.ENGAGE_R, CFG.SECTOR_MIN_FRAC * fightV)
+    -- AVOID_ARMY (2026-12-16, user: t1g_48g 8:08 "stears into units we know are there since we just saw them, if they just attack the other
+    -- direction they can keep getting raiding done but the go directly into enemy units and die for nothing"): with no build power to commit
+    -- to, nothing stopped a group walking on into an army it could see (ESCAPE_RATIO 99 -- and the escape sends it home, which is wrong too).
+    -- An enemy army SEEN (last SEEN_F frames) within R worth more than FRAC x the core: its centre becomes an avoid point for AVOID_S, and a
+    -- target within TARGET_R of it is dropped -- the next pick (FlankTarget's avoid weight) takes eco elsewhere; the group keeps raiding.
+    local TA = CFG.TIME_DEF and CFG.TIME_DEF.AVOID_ARMY
+    if TA and not g.dive and frame - (g.avArmyF or -99999) >= (TA.EVERY or 60) then
+        local av, ax, az = M._SeenArmy(frame, cx, cz, TA.R or 1600)   -- (a module field: ESC is declared below Engage)
+        if av > (TA.FRAC or 0.7) * fightV then
+            g.avArmyF = frame
+            g.avoidPts = g.avoidPts or {}
+            g.avoidPts[#g.avoidPts + 1] = { x = ax, z = az, untilF = frame + (TA.AVOID_S or 60) * 30 }
+            local dropped = g.target and Dist(g.target.x, g.target.z, ax, az) < (TA.TARGET_R or 1800)
+            if dropped then g.target, g.flankFor, g.flankTgt = nil, nil, nil end
+            Log(frame, "group #%d steers AWAY from an enemy army %d it can see at (%d,%d), %dm off (core %d)%s", g.id, av, ax, az, Dist(cx, cz, ax, az), fightV,
+                dropped and " -- target dropped, picking eco elsewhere" or "")
+        end
+    end
     local loss = RecentLoss(g, frame)
     local lossFrac = loss / math.max(1, fightV + loss)
     local surrounded = sectors >= CFG.SURROUND_SECTORS and T >= CFG.SURROUND_MIN_FRAC * fightV
@@ -2294,8 +2634,9 @@ local function Engage(frame, g, list, cx, cz, fightV)
     local t = BPNear(frame, cx, cz, CFG.COMMIT_R)
     if t and CFG.TIME_DEF and CFG.TIME_DEF.COMMIT_WIN then
         local TD = CFG.TIME_DEF
-        local def = DefenceInTime(frame, cx, cz, 0)
-        if fightV < (TD.RATIO or 1.3) * def then
+        local def = DefenceInTime(frame, cx, cz, 0, TD.SEEN_ONLY)
+        if M.WAR then fightV = fightV + M.WarThere(frame, g, t.x, t.z, 0) end
+        if fightV < M._Ratio(g) * def then
             -- it cannot win here: no commit -- the spot is avoided and the group turns away (the target pick / HOLD_LOW take it from here)
             g.avoidPts = g.avoidPts or {}
             g.avoidPts[#g.avoidPts + 1] = { x = t.x, z = t.z, untilF = frame + (TD.AVOID_S or 60) * 30 }
@@ -2303,7 +2644,7 @@ local function Engage(frame, g, list, cx, cz, fightV)
             if frame - (g.noCommitLogF or -99999) >= 300 then
                 g.noCommitLogF = frame
                 Log(frame, "group #%d does NOT commit at (%d,%d): defence %d vs core %d (needs %.1fx) -- turns away", g.id, t.x, t.z, def, fightV,
-                    TD.RATIO or 1.3)
+                    M._Ratio(g))
             end
             return nil
         end
@@ -2439,14 +2780,65 @@ end
 local function IsEcoDef(d) return d and (d.speed or 0) == 0 and not (d.weapons and #d.weapons > 0) end
 function ESC.Sweep(frame, g, core, cx, cz)
     local R = CFG.SWEEP_R
+    local SW = CFG.SWEEP_PLUS            -- (2026-12-16) { ARMY_FIRST = 0.3, CON_W = 10, LINE = true, GAP = 45 }
     local eco = {}
+    local armyNear = 0
     for _, eid in ipairs(Spring.GetUnitsInCylinder(cx, cz, R, Spring.ENEMY_UNITS or -4) or {}) do
-        local d = UnitDefs[Spring.GetUnitDefID(eid) or -1]
-        if IsEcoDef(d) then
+        local edid = Spring.GetUnitDefID(eid)
+        local d = UnitDefs[edid or -1]
+        -- SWEEP_PLUS (2026-12-16, user: "At 8:30 it finds eco, you want to spread the gators out in a line at this point so they can all shoot, and
+        -- target cons first eco second, you want to kill army first but only if there is not much responding"): mobile builders (cons) are swept
+        -- too, CON_W x their value; armed enemy ground units in sight are summed
+        local isCon = SW and d and (d.speed or 0) > 0 and d.isBuilder and not d.canFly and not (d.weapons and #d.weapons > 0)
+        if SW and d and (d.weapons and #d.weapons > 0) and not d.canFly and (d.speed or 0) > 0 then armyNear = armyNear + Value(edid) end
+        if IsEcoDef(d) or isCon then
             local ex, _, ez = Spring.GetUnitPosition(eid)
             local hp = Spring.GetUnitHealth(eid)
-            if ex and hp and hp > 0 then eco[#eco + 1] = { id = eid, x = ex, z = ez, hp = hp, s = Value(Spring.GetUnitDefID(eid)) / math.max(50, hp), got = 0 } end
+            if ex and hp and hp > 0 then eco[#eco + 1] = { id = eid, x = ex, z = ez, hp = hp, s = Value(edid) / math.max(50, hp) * (isCon and (SW.CON_W or 10) or 1), got = 0 } end
         end
+    end
+    -- the army in sight within ARMY_R (wider than the eco radius: a sweep must turn away BEFORE it is in contact): its value and centre
+    local armyX, armyZ, armyFar = nil, nil, 0
+    if SW and SW.FIGHT_MAX then
+        local sx, sz, sv = 0, 0, 0
+        for _, eid in ipairs(Spring.GetUnitsInCylinder(cx, cz, SW.ARMY_R or 1600, Spring.ENEMY_UNITS or -4) or {}) do
+            local edid = Spring.GetUnitDefID(eid)
+            local d = UnitDefs[edid or -1]
+            if d and (d.weapons and #d.weapons > 0) and not d.canFly and (d.speed or 0) > 0 then
+                local ax, _, az = Spring.GetUnitPosition(eid)
+                if ax then local v = Value(edid); sx, sz, sv = sx + ax * v, sz + az * v, sv + v end
+            end
+        end
+        if sv > 0 then armyX, armyZ, armyFar = sx / sv, sz / sv, sv end
+    end
+    -- AVOID (2026-12-16, user: t1g_48g 8:08 "a raid group that could get gaming winning damge done but stears into units we know are there since we
+    -- just saw them, if they just attack the other direction they can keep getting raiding done"): an army in sight worth more than FIGHT_MAX x
+    -- the core is not fought: the sweep goes on over eco at least AVOID_R from it (and away from it); none left -> no sweep
+    if SW and SW.FIGHT_MAX and armyX and armyFar > SW.FIGHT_MAX * (g.coreValue or 1) then
+        local keep = {}
+        for _, e in ipairs(eco) do
+            if Dist(e.x, e.z, armyX, armyZ) >= (SW.AVOID_R or 1000) then e.s = e.s * math.min(2, Dist(e.x, e.z, armyX, armyZ) / 1500); keep[#keep + 1] = e end
+        end
+        if #keep == 0 then
+            if g.sweep then Log(frame, "group #%d sweep over: enemy army %d in sight (core %d) covers all the eco near", g.id, armyFar, g.coreValue or 0) end
+            g.sweep = nil
+            return false
+        end
+        if g.sweep and g.sweep.wp and Dist(g.sweep.wp.x, g.sweep.wp.z, armyX, armyZ) < (SW.AVOID_R or 1000) then g.sweep.wp = nil end
+        if frame - (g.avLogF or -99999) >= 300 then
+            g.avLogF = frame
+            Log(frame, "group #%d sweeps AWAY from an enemy army %d (core %d) at (%d,%d): %d eco left clear of it", g.id, armyFar, g.coreValue or 0, armyX, armyZ, #keep)
+        end
+        eco = keep
+        armyNear = 0          -- (not fought: below)
+    end
+    -- ARMY_FIRST: enemy army in sight worth ARMY_FIRST x the core -> no sweep (focus fire and the engage take it first)
+    if SW and armyNear >= (SW.ARMY_FIRST or 0.3) * (g.coreValue or 1) then
+        if g.sweep and frame - (g.sweep.armyLogF or -99999) >= 300 then
+            g.sweep.armyLogF = frame
+            Log(frame, "group #%d sweep paused: enemy army %d in sight (core %d) -- the army first", g.id, armyNear, g.coreValue or 0)
+        end
+        return false
     end
     if #eco == 0 then
         if g.sweep then Log(frame, "group #%d sweep over: no eco left within %d (%d s)", g.id, R, math.floor((frame - g.sweep.f0) / 30)) end
@@ -2480,8 +2872,25 @@ function ESC.Sweep(frame, g, core, cx, cz)
     -- MOVE through, and shoot eco on the way
     local until_ = frame + 60
     table.sort(eco, function(a, b) return a.s > b.s end)
+    -- SWEEP_PLUS LINE: the core spreads on a line across the way to the waypoint (every gun gets a lane), GAP apart
+    local lineXZ = nil
+    if SW and SW.LINE and #core > 1 then
+        local dx, dz = wp.px - cx, wp.pz - cz
+        local dd = math.max(1, math.sqrt(dx * dx + dz * dz))
+        local ux, uz = dx / dd, dz / dd
+        local px, pz = -uz, ux
+        local ord = {}
+        for i, u in ipairs(core) do ord[i] = { u = u, l = (u.x - cx) * px + (u.z - cz) * pz } end
+        table.sort(ord, function(a, b) if a.l ~= b.l then return a.l < b.l end return a.u.uid < b.u.uid end)
+        lineXZ = {}
+        for i, o in ipairs(ord) do
+            local off = (i - (#ord + 1) / 2) * (SW.GAP or 45)
+            lineXZ[o.u.uid] = { MM.Clamp(wp.px + px * off, wp.pz + pz * off, CFG.MARGIN) }
+        end
+    end
     for _, u in ipairs(core) do
-        Claim(frame, u.uid, CMD_MOVE, wp.px, wp.pz, nil, true)
+        local lx = lineXZ and lineXZ[u.uid]
+        if lx then Claim(frame, u.uid, CMD_MOVE, lx[1], lx[2], nil, true) else Claim(frame, u.uid, CMD_MOVE, wp.px, wp.pz, nil, true) end
         sweepUntil[u.uid] = until_
         if CFG.SWEEP_FOCUS then
             local r = (UQ.max_weapon_range(u.defID) or 0) * 0.95
@@ -2524,6 +2933,13 @@ function ESC.Of(g, frame)
 end
 -- SAFE_ROUTE (unit_runtime): bar_framework/safe_route.lua; long marches head for its next corner
 function M.SetRouter(sr) ESC.router = sr end
+-- (SAFE_ROUTE.BIG_ONLY: only the big groups on their way to a cluster are routed)
+function M.SetBigRouter(sr) ESC.bigRouter = sr end
+function ESC.BigRoute(frame, g, cx, cz, tx, tz, v)
+    local sr = ESC.bigRouter
+    if sr and Dist(cx, cz, tx, tz) > sr.CFG.ROUTE_MIN then return sr.Next(frame, cx, cz, tx, tz, "ground", v, "big" .. g.id) end
+    return tx, tz, false
+end
 function ESC.Route(frame, key, cx, cz, tx, tz, v)
     local sr = ESC.router
     if sr and Dist(cx, cz, tx, tz) > sr.CFG.ROUTE_MIN then return sr.Next(frame, cx, cz, tx, tz, "ground", v, key) end
@@ -2670,6 +3086,220 @@ function ESC.Update(frame, g, core, cx, cz, tx, tz, fightV, a)
     end
 end
 
+-- TIME_DEF.HOLD_FWD (2026-12-16, user: "It makes units but does nothing with them just afks them in base.  You want to keep them on the enemy
+-- side while keeping them alive, just don't dive and kite away ... You can never do nothing with army it at the very least needs to be
+-- testing/threating the enemy"): a HOLD_LOW group masses at the most FORWARD safe point on the way from its target to our home -- walking from
+-- START out of the target toward home in STEPs, the first point where the enemy armed ground value within R (mobile units by their range) is
+-- at most SAFE x the core -- not at a point stepped back from wherever the group happens to be (which was home for a group formed there).
+-- While it holds, the point is measured again every RECHECK frames, so it steps back as an enemy army comes on (kiting) and forward when it
+-- goes.  Returns x, z (nil: no safe point at all, the old rule decides).  { R = 1500, SAFE = 0.5, START = 900, STEP = 300, RECHECK = 60, MOVE_MIN = 250 }
+function ESC.HoldPoint(frame, g, fightV, tx, tz, cur)
+    local H = CFG.TIME_DEF and CFG.TIME_DEF.HOLD_FWD
+    if not H then return nil end
+    local hx, hz = MM.Home()
+    -- ANCHOR_GROUP (2026-12-16, [RETREAT] in t1g_48a: a group deep behind the enemy base -- 1.21 of the way -- got its hold point on OUR side
+    -- of its target, 115 units sent back across their base): the line runs from the target back through the GROUP (on to home only when the
+    -- group is on the home side of the target), so a group kites away from its target where it is
+    local homeSide = true
+    if H.ANCHOR_GROUP and g.cx and Dist(g.cx, g.cz, tx, tz) > 300 then
+        local dgT, dhT = Dist(g.cx, g.cz, hx, hz), Dist(tx, tz, hx, hz)
+        if dgT > dhT then
+            homeSide = false
+            local ux, uz = (g.cx - tx), (g.cz - tz)
+            local dd = math.max(1, math.sqrt(ux * ux + uz * uz))
+            local L = dd + (H.BEHIND or 2500)
+            hx, hz = MM.Clamp(tx + ux / dd * L, tz + uz / dd * L, CFG.MARGIN)
+        end
+    end
+    local D = Dist(tx, tz, hx, hz)
+    if D < 1 then return nil end
+    local R, safe = H.R or 1500, (H.SAFE or 0.5) * fightV
+    local defs = Defenders(frame)
+    local step, start = H.STEP or 300, math.min(H.START or 900, D)
+    -- OUT_R (2026-12-16, tracking_log #24, game t1g_47a: groups formed at home massed on our spawn 57-150 s): the point is never inside our eco
+    -- -- at least OUT_R past the eco footprint's radius from the base, on the way to the target
+    if homeSide and H.OUT_R and MM.Base and MM.BaseRadius then
+        local bx, bz = MM.Base()
+        if bx then D = math.min(D, math.max(start, Dist(tx, tz, bx, bz) - ((MM.BaseRadius() or 0) + H.OUT_R))) end
+    end
+    local function At(d)
+        local f = d / D
+        return MM.Clamp(tx + (hx - tx) * f, tz + (hz - tz) * f, CFG.MARGIN)
+    end
+    local function Safe(d)
+        local px, pz = At(d)
+        local near = 0
+        -- ARRIVE_S (2026-12-16, user: "The local advantage needs to consider how fast enemy reinforcements will arrive"): an enemy mobile unit counts
+        -- when it can be in range of the point within ARRIVE_S seconds at its own speed (else: within R + its range); statics within R + their range
+        local arr = H.ARRIVE_S
+        for i = 1, #defs do
+            local e = defs[i]
+            local dd = Dist(e.x, e.z, px, pz)
+            local hit
+            if e.mobile and CFG.TIME_DEF.SEEN_ONLY and frame - (e.seenF or -1e9) > (CFG.TIME_DEF.SEEN_F or 45) then hit = false   -- (SEEN_ONLY: no kite from memory)
+            elseif e.mobile and arr then hit = (dd - e.r) / e.sp <= arr else hit = dd <= R + (e.mobile and e.r or 0) end
+            if hit then near = near + e.v; if near > safe then return false end end
+        end
+        return true
+    end
+    -- UP_MAX (game t1g_44a: the point jumped 5-7k between the enemy base and ours as their army came and went -- the group walked the map
+    -- back and forth): from the current point `cur` (its distance from the target) it steps up at most UP_MAX per call while the way is
+    -- safe, and kites back only to the first safe point behind it
+    local s = cur and math.max(start, math.min(D, cur)) or nil
+    if not s then
+        local d = start
+        while d <= D do
+            if Safe(d) then return At(d) end
+            d = d + step
+        end
+        return nil
+    end
+    if Safe(s) then
+        local d, lim = s, math.max(start, s - (H.UP_MAX or 200))
+        local blocked = false
+        while d - step >= lim - 1e-6 do
+            if Safe(d - step) then d = d - step else blocked = true; break end
+        end
+        if not blocked and d > lim and Safe(lim) then d = lim end
+        return At(d)
+    end
+    local d = s + step
+    while d <= D do
+        if Safe(d) then return At(d) end
+        d = d + step
+    end
+    return nil
+end
+
+-- AVOID_ARMY: armed enemy ground units SEEN in the last TIME_DEF SEEN_F frames within r of (x, z) -> value, centre (value-weighted)
+function M._SeenArmy(frame, x, z, r)
+    local sf = (CFG.TIME_DEF and CFG.TIME_DEF.SEEN_F) or 45
+    local v, sx, sz = 0, 0, 0
+    local r2 = r * r
+    for _, rec in ipairs(EI.ArmedRecords()) do
+        local c = rec.c
+        if c.mobile and c.armed and not c.air and not c.scout and c.hitsGnd ~= false and frame - rec.frame <= sf
+           and (rec.x - x) ^ 2 + (rec.z - z) ^ 2 <= r2 then
+            local w = c.value or 0
+            v, sx, sz = v + w, sx + rec.x * w, sz + rec.z * w
+        end
+    end
+    if v <= 0 then return 0 end
+    return v, sx / v, sz / v
+end
+
+-- SOFT_SWITCH: the best FlankBase target (value x distance from the labs, over 1 + distance / NEAR_SCALE) whose defence in time the core beats
+-- by TIME_DEF RATIO; the MAX_EVAL best are tried.  -> a CopyTarget record (with .def) or nil
+function ESC.SoftTarget(frame, g, fightV, cx, cz)
+    local F, T = CFG.FLANK_DIVE, CFG.TIME_DEF
+    if not F then return nil end
+    local list = {}
+    local C = M._Clump(g)
+    local near = C and (C.DIST or 3000) or F.NEAR_SCALE
+    for _, b in ipairs(C and M._ClumpBase(frame, C.R or 600) or FlankBase(frame, F)) do
+        local s = b.base
+        if near then s = s / (1 + Dist(cx, cz, b.t.x, b.t.z) / near) end
+        list[#list + 1] = { t = b.t, s = s }
+    end
+    table.sort(list, function(a, b) if a.s ~= b.s then return a.s > b.s end return (a.t.uid or 0) < (b.t.uid or 0) end)
+    for i = 1, math.min(#list, T.MAX_EVAL or 40) do
+        local t = list[i].t
+        local dT = Dist(cx, cz, t.x, t.z)
+        local def = DefenceInTime(frame, t.x, t.z, math.min(dT * 1.3, T.REACT_DIST or 1e9) / GroupSpeed(g))
+        local avoid = false
+        for _, a in ipairs(g.avoidPts or {}) do if frame < a.untilF and Dist(t.x, t.z, a.x, a.z) < (T.AVOID_R or 1200) then avoid = true; break end end
+        if not avoid and fightV >= M._Ratio(g) * def then
+            local r = CopyTarget(t); r.def = def
+            return r
+        end
+    end
+    return nil
+end
+
+-- HOLD_FWD INTERCEPT: the nearest cluster (800) of fresh (5 s) armed enemy ground units on OUR half of the map worth at most maxV -> x, z
+function ESC.Intruder(frame, x, z, maxV)
+    if not (MM.Forward and MM.Dist) then return nil end
+    local half = 0.5 * (MM.Dist() or 1e9)
+    local pts = {}
+    for _, rec in ipairs(EI.ArmedRecords()) do
+        local c = rec.c
+        if c.mobile and not c.air and c.armed and not c.scout and c.hitsGnd ~= false and frame - rec.frame <= 150 and MM.Forward(rec.x, rec.z) < half then
+            pts[#pts + 1] = rec
+        end
+    end
+    local best, bd
+    for _, p in ipairs(pts) do
+        local v = 0
+        for _, q in ipairs(pts) do if (q.x - p.x) ^ 2 + (q.z - p.z) ^ 2 <= 640000 then v = v + (q.c.value or 0) end end
+        local d = Dist(x, z, p.x, p.z)
+        if v <= maxV and (not bd or d < bd) then best, bd = p, d end
+    end
+    if best then return best.x, best.z end
+    return nil
+end
+
+-- HOLD_FWD ENGAGE_R: the centre of the fresh (3 s) armed enemy ground units within r of (x, z) when they are worth more than 0 and at most maxV
+function ESC.WeakFoe(frame, x, z, r, maxV)
+    local v, sx, sz, n = 0, 0, 0, 0
+    local r2 = r * r
+    for _, rec in ipairs(EI.ArmedRecords()) do
+        local c = rec.c
+        if c.mobile and not c.air and c.armed and not c.scout and c.hitsGnd ~= false and frame - rec.frame <= 90
+           and (rec.x - x) ^ 2 + (rec.z - z) ^ 2 <= r2 then
+            v, sx, sz, n = v + (c.value or 0), sx + rec.x, sz + rec.z, n + 1
+            if v > maxV then return nil end
+        end
+    end
+    if n == 0 then return nil end
+    return sx / n, sz / n, v
+end
+
+-- CMDR_PINCER (2026-12-16, user, with a sketch of two arcs round the commander: "spread out on two arcs around the commander to mimize the
+-- effectiveness of d guns and maximiz flanking damge ... keep the units at the front of the arc pushing it forward.  You want few units in a line
+-- vector from the com so d gun can't kill much and to attack from all sides as soon as you can"): every core unit gets its OWN bearing round the
+-- commander -- SPAN degrees centred on the side the group comes from, spaced evenly, given in the units' own bearing order so the two halves
+-- wrap left and right without crossing -- and walks there on a spiral: each order turns it at most STEP_DEG round the commander while closing
+-- in, ending on a ring at RING x its weapon range.  Every unit SET_TARGETs the commander; MOVE orders only.
+-- { SPAN = 300, STEP_DEG = 35, RING = 0.85, OUT = 350 }
+function ESC.Pincer(frame, g, core, cx, cz)
+    local P = CFG.CMDR_PINCER
+    local t = g.target
+    if not (t and t.x and #core > 0) then return false end
+    local kx, kz = t.x, t.z
+    local a0 = math.atan2(cz - kz, cx - kx)
+    local span = math.rad(P.SPAN or 300)
+    local list = {}
+    for _, u in ipairs(core) do
+        local a = math.atan2(u.z - kz, u.x - kx) - a0
+        while a > math.pi do a = a - 2 * math.pi end
+        while a < -math.pi do a = a + 2 * math.pi end
+        list[#list + 1] = { u = u, a = a }
+    end
+    table.sort(list, function(p, q) if p.a ~= q.a then return p.a < q.a end return p.u.uid < q.u.uid end)
+    local n = #list
+    local step = math.rad(P.STEP_DEG or 35)
+    for i, e in ipairs(list) do
+        local u = e.u
+        local want = (n == 1) and 0 or (-span / 2 + span * (i - 1) / (n - 1))     -- this unit's bearing (relative to a0)
+        local d = UnitDefs[u.defID]
+        local R = (P.RING or 0.85) * ((d and d.maxWeaponRange) or 300)
+        local dist = Dist(u.x, u.z, kx, kz)
+        local da = want - e.a
+        if da > step then da = step elseif da < -step then da = -step end
+        local a = a0 + e.a + da
+        -- still turning round: stay OUT outside the ring (or where it is, if nearer), then close to the ring once on its bearing
+        local r = (math.abs(want - e.a) > step) and math.max(R + (P.OUT or 350), math.min(dist, R + 2 * (P.OUT or 350)) - 150) or R
+        local px, pz = MM.Clamp(kx + math.cos(a) * r, kz + math.sin(a) * r, CFG.MARGIN)
+        Claim(frame, u.uid, CMD_MOVE, px, pz, nil, true)
+        if t.uid and noAtkSet[u.uid] ~= t.uid then Spring.GiveOrderToUnit(u.uid, CMD_SET_TARGET, { t.uid }, {}); noAtkSet[u.uid] = t.uid end
+    end
+    if frame - (g.pinLogF or -99999) >= 300 then
+        g.pinLogF = frame
+        Log(frame, "group #%d PINCER on the commander at (%d,%d): %d units on %d-degree arcs (ring %.2f x range)", g.id, kx, kz, n, P.SPAN or 300, P.RING or 0.85)
+    end
+    return true
+end
+
 local function UpdateAttackBody(frame, g, list)
     -- SURVIVE: a badly hurt unit with an armed enemy near leaves for the hurt-squad retreat (UpdateSquads moves it home and releases it at SQUAD_RELEASE hp / calm)
     if CFG.SURVIVE and not g.slow then
@@ -2714,6 +3344,7 @@ local function UpdateAttackBody(frame, g, list)
     -- what the group can fight with right now (FORWARD_CORE: the core, not units still walking in)
     local fightV = CFG.FORWARD_CORE and SumValue(core) or g.value
     g.coreValue = fightV
+    if M.WAR then fightV = fightV + M.WarPost(frame, g, fightV) end      -- WAR: every choice below counts what fights beside the group
     if g.slow then
         g.heavy, g.escort = 0, 0
         for _, u in ipairs(list) do
@@ -2724,6 +3355,7 @@ local function UpdateAttackBody(frame, g, list)
 
     -- the enemy commander, when it is out in the open, beats everything and pulls every group
     local cmdr = CommanderTarget(frame, fightV, g.target and g.target.commander)
+    if cmdr and M._Clump(g) and Dist(cx, cz, cmdr.x, cmdr.z) > (M._Clump(g).CMDR_R or 1800) then cmdr = nil end
     if cmdr then
         if g.target and g.target.commander then
             g.target.x, g.target.z, g.target.picked = cmdr.x, cmdr.z, frame     -- it walks: follow it
@@ -2736,6 +3368,9 @@ local function UpdateAttackBody(frame, g, list)
         g.target = nil
         Log(frame, "group #%d: the commander is no longer open, picking another target", g.id)
     end
+
+    -- CMDR_PINCER: the open commander is surrounded on two arcs (ESC.Pincer)
+    if CFG.CMDR_PINCER and g.target and g.target.commander and ESC.Pincer(frame, g, core, cx, cz) then return end
 
     -- ESCORT / RESERVE / AA_PACE: what army_groups says about this group's support
     local sup = (CFG.ESCORT or CFG.RESERVE or CFG.AA_PACE) and ESC.Of(g, frame) or nil
@@ -2762,8 +3397,9 @@ local function UpdateAttackBody(frame, g, list)
             g.tdCheckF = frame
             local dT = Dist(cx, cz, g.target.x, g.target.z)
             if dT > (T.COMMIT_R or 700) then
-                local def = DefenceInTime(frame, g.target.x, g.target.z, math.min(dT, T.REACT_DIST or 1e9) / GroupSpeed(g))
-                if fightV < (T.RATIO or 1.3) * def then
+                local def = DefenceInTime(frame, g.target.x, g.target.z, math.min(dT, T.REACT_DIST or 1e9) / GroupSpeed(g), T.SEEN_ONLY)
+                local war = M.WAR and M.WarWait(frame, g, core, cx, cz, fightV, def, dT)
+                if war == "no" or (not war and fightV < M._Ratio(g) * def) then
                     g.avoidPts = g.avoidPts or {}
                     g.avoidPts[#g.avoidPts + 1] = { x = g.target.x, z = g.target.z, untilF = frame + (T.AVOID_S or 60) * 30 }
                     Log(frame, "group #%d turns away from (%d,%d): defence in time %d vs core %d (%dm out) -- a softer target", g.id,
@@ -2778,6 +3414,13 @@ local function UpdateAttackBody(frame, g, list)
     local recs = EI.Records()
     if g.target and (not recs[g.target.uid] or (frame - g.target.picked > CFG.TARGET_REPICK and not (CFG.DIRECT_DIVE and not g.target.commander))) then
         g.target = nil
+    end
+    -- WAR: a new shared objective: every group still on its way elsewhere chooses again, once (it is worth OBJ_W to each of them)
+    local obj = M.WAR and M.WAR.Objective()
+    if obj and g.objF ~= obj.f then
+        g.objF = obj.f
+        if g.target and not g.target.commander and not M.WAR.OnObjective(g.target.x, g.target.z)
+            and Dist(cx, cz, g.target.x, g.target.z) > ((CFG.TIME_DEF and CFG.TIME_DEF.COMMIT_R) or 700) then g.target = nil end
     end
     if g.target and focus and not g.target.commander and Dist(g.target.x, g.target.z, focus.x, focus.z) > (focus.r or 1200) then
         g.target = nil                                                   -- a new goal focus: re-pick inside it
@@ -2800,9 +3443,49 @@ local function UpdateAttackBody(frame, g, list)
         if g.target and frame - (g.holdCheckF or -99999) >= (T.RECHECK or 90) then
             g.holdCheckF = frame
             local dT = Dist(cx, cz, g.target.x, g.target.z)
-            local def = DefenceInTime(frame, g.target.x, g.target.z, math.min(dT * 1.3, T.REACT_DIST or 1e9) / GroupSpeed(g))
-            local need = (T.RATIO or 1.3) * def
-            if fightV < need then
+            local def = DefenceInTime(frame, g.target.x, g.target.z, math.min(dT * 1.3, T.REACT_DIST or 1e9) / GroupSpeed(g), T.SEEN_ONLY)
+            -- HOLD_S (user 2026-11-24: "never waiting more than 20 seconds to group up units"; games n79-n89: Tiger groups held 66-315 s for the enemy's whole army)
+            local BC = M._Clump(g)
+            if BC and BC.HOLD_S and g.hold and frame - g.hold.f >= BC.HOLD_S * 30 then
+                g.boldF = frame + (BC.BOLD_S or 60) * 30
+                Log(frame, "group #%d held %ds: it goes whatever the odds (defence in time %d vs core %d)", g.id, math.floor((frame - g.hold.f) / 30), def, fightV)
+            end
+            local need = M._Ratio(g) * def
+            if M.WAR then fightV = fightV + M.WarThere(frame, g, g.target.x, g.target.z, dT / GroupSpeed(g)) end
+            local airShort, ag = AirGateShort(frame)
+            -- SOFT_SWITCH (2026-12-16, user: "What are those raid groups doing at 10:52.  They effectivly stand still for +20 seconds"; game t1g_47a:
+            -- groups massed 12-150 s for a target they could not take): before holding, the best target the group CAN take now (2x the defence in
+            -- time, FlankBase order, the first MAX_EVAL) becomes its target -- it holds only when there is none
+            if fightV < need and not airShort and T.SOFT_SWITCH and not g.hold then
+                local st = ESC.SoftTarget(frame, g, fightV, cx, cz)
+                if st then
+                    Log(frame, "group #%d switches to a target it can take: %s at (%d,%d), defence in time %d vs core %d (was (%d,%d) needing %d)", g.id,
+                        st.defID and UnitDefs[st.defID] and UnitDefs[st.defID].name or "?", st.x, st.z, st.def or 0, fightV, g.target.x, g.target.z, need)
+                    g.target, g.flankFor, g.flankTgt = st, nil, nil
+                    st.picked = frame
+                    need = 0
+                end
+            end
+            -- HOLD_ONCE (2026-12-23, game n91 15:15: a group at x 8,000 took a hold point 3,000 behind it, walked there and set out again): a big group that has set out holds no more
+            if (fightV < need or airShort) and not (BC and BC.HOLD_ONCE and g.wentF and not g.hold) then
+                if g.hold and airShort and not g.hold.air then
+                    g.hold.air = true
+                    Log(frame, "group #%d keeps massing: enemy air-to-ground %d seen, fighters %d (AIR_GATE)", g.id, ag, airGate.fighterV or 0)
+                end
+                local fx, fz = nil, nil
+                if not g.hold and T.HOLD_FWD then fx, fz = ESC.HoldPoint(frame, g, fightV, g.target.x, g.target.z, Dist(cx, cz, g.target.x, g.target.z)) end
+                if fx then
+                    g.hold = { x = fx, z = fz, f = frame, air = airShort or nil, tx = g.target.x, tz = g.target.z, fwd = true, mf = frame }
+                    Log(frame, "group #%d MASSES FORWARD at (%d,%d), %dm from (%d,%d): defence in time %d vs core %d (needs %d)%s", g.id, fx, fz,
+                        Dist(fx, fz, g.target.x, g.target.z), g.target.x, g.target.z, def, fightV, need,
+                        airShort and string.format("; enemy air-to-ground %d vs fighters %d (AIR_GATE)", ag, airGate.fighterV or 0) or "")
+                end
+                if not g.hold and T.HOLD_FWD and T.HOLD_FWD.FALLBACK_D then
+                    -- (no safe point at all: it holds where it stands -- the recheck kites it back FALLBACK_D at a time -- never the old walk home)
+                    g.hold = { x = cx, z = cz, f = frame, air = airShort or nil, tx = g.target.x, tz = g.target.z, fwd = true, mf = frame }
+                    Log(frame, "group #%d MASSES where it stands (%d,%d): no safe point toward (%d,%d); defence in time %d vs core %d", g.id, cx, cz,
+                        g.target.x, g.target.z, def, fightV)
+                end
                 if not g.hold then
                     local hx, hz = MM.Home()
                     local dh = math.max(1, Dist(cx, cz, hx, hz))
@@ -2817,9 +3500,10 @@ local function UpdateAttackBody(frame, g, list)
                         end
                         if near <= (T.HOLD_SAFE or 0.3) * fightV then break end
                     end
-                    g.hold = { x = px, z = pz, f = frame }
-                    Log(frame, "group #%d MASSES at (%d,%d): best target (%d,%d) defence in time %d vs core %d (needs %d)", g.id, px, pz,
-                        g.target.x, g.target.z, def, fightV, need)
+                    g.hold = { x = px, z = pz, f = frame, air = airShort or nil }
+                    Log(frame, "group #%d MASSES at (%d,%d): best target (%d,%d) defence in time %d vs core %d (needs %d)%s", g.id, px, pz,
+                        g.target.x, g.target.z, def, fightV, need,
+                        airShort and string.format("; enemy air-to-ground %d vs fighters %d (AIR_GATE)", ag, airGate.fighterV or 0) or "")
                 end
             elseif g.hold then
                 Log(frame, "group #%d GOES after %ds of massing: core %d vs %d needed at (%d,%d)", g.id, math.floor((frame - g.hold.f) / 30), fightV,
@@ -2827,12 +3511,94 @@ local function UpdateAttackBody(frame, g, list)
                 g.hold = nil
             end
         end
+        -- HOLD_FWD: the forward hold point is measured again while the group holds (it kites back from an enemy army, steps up when it goes)
+        local H = T.HOLD_FWD
+        if g.hold and g.hold.fwd and H and frame - (g.hold.mf or -99999) >= (H.RECHECK or 60) then
+            g.hold.mf = frame
+            if g.target then g.hold.tx, g.hold.tz = g.target.x, g.target.z end
+            local nx, nz = ESC.HoldPoint(frame, g, fightV, g.hold.tx, g.hold.tz, Dist(g.hold.x, g.hold.z, g.hold.tx, g.hold.tz))
+            if not nx then
+                -- nowhere is safe: (FALLBACK_D, 2026-12-16 -- it was all the way home, "KITES BACK to (3058,6431)" in t1g_48a) a short step
+                -- back from where it stands, away from its target
+                local fd = H.FALLBACK_D
+                if fd then
+                    local ux, uz = cx - g.hold.tx, cz - g.hold.tz
+                    local dd = math.max(1, math.sqrt(ux * ux + uz * uz))
+                    nx, nz = MM.Clamp(cx + ux / dd * fd, cz + uz / dd * fd, CFG.MARGIN)
+                else
+                    local hx, hz = MM.Home(); nx, nz = hx, hz
+                end
+            end
+            local moved = Dist(nx, nz, g.hold.x, g.hold.z)
+            if moved >= (H.MOVE_MIN or 250) then
+                local back = Dist(nx, nz, g.hold.tx, g.hold.tz) > Dist(g.hold.x, g.hold.z, g.hold.tx, g.hold.tz)
+                if frame - (g.hold.logF or -99999) >= 300 then
+                    g.hold.logF = frame
+                    Log(frame, "group #%d hold %s %dm to (%d,%d) (%dm from its target; core %d)", g.id, back and "KITES BACK" or "steps up", moved, nx, nz,
+                        Dist(nx, nz, g.hold.tx, g.hold.tz), fightV)
+                end
+                g.hold.x, g.hold.z = nx, nz
+            end
+        end
+        -- HOLD_MERGE (2026-12-16, user: "Gators still very afk they do almost nothing for the whole game"; t1g_48c 7:46: seven groups of 400-800
+        -- each held for the same nano -- 4.6k together against 678 of defence): a holding group merges into the biggest other fast attack group
+        -- within HOLD_MERGE (its units join it; the group ends) instead of waiting alone
+        if g.hold and T.HOLD_MERGE then
+            local big, bv
+            for _, o in ipairs(groups) do
+                if o ~= g and o.state == "attack" and not o.slow and (o.big or false) == (g.big or false) and o.cx and Dist(o.cx, o.cz, cx, cz) <= T.HOLD_MERGE
+                   and (o.coreValue or o.value or 0) >= fightV and (not bv or (o.coreValue or 0) > bv) then big, bv = o, o.coreValue or 0 end
+            end
+            if big then
+                local n0 = 0
+                for _, u in ipairs(list) do M._JoinGroup(frame, big, u); n0 = n0 + 1 end   -- (JoinGroup is defined further down)
+                Log(frame, "group #%d (%d units, core %d) MERGES into group #%d (core %d) instead of holding", g.id, n0, fightV, big.id, bv)
+                g.hold = nil
+                return EndGroup(frame, g, "merged", 0)
+            end
+        end
         if g.hold then
-            for i, u in ipairs(core) do local x, z = RingPos(i - 1, g.hold.x, g.hold.z); Claim(frame, u.uid, CMD_MOVE, x, z) end
+            -- HOLD_FWD.ENGAGE_R (2026-12-16, user: "make sure it does not blindly gather make sure it consideres where enemy units are and attacks ...
+            -- the gather needs to be responsive not just units go here blindly"): armed enemy ground units seen in the last 3 s within ENGAGE_R of
+            -- the holding group, worth at most 1 / RATIO of its core (the 2x local rule), are attacked -- the core MOVEs onto their centre and
+            -- focus-fires -- instead of standing on the ring; the hold point stays.
+            -- (2026-12-16 fix: was `H and H.ENGAGE_R and ESC.WeakFoe(...)` -- `a and f()` keeps one return value, so ez was nil and the MOVE
+            -- errored at Dist / the claim (click_army.lua:563 / 1340, every game): the engage-a-weak-foe rule never ran)
+            local ex, ez
+            if H and H.ENGAGE_R then ex, ez = ESC.WeakFoe(frame, cx, cz, H.ENGAGE_R, fightV / (T.RATIO or 2)) end
+            -- INTERCEPT (2026-12-16, tracking_log #24, user: "they should really be going out to intercept raids as the come in"): no weak enemy
+            -- near the hold -- the nearest enemy raid on OUR half of the map worth at most 1 / INTERCEPT x the core is gone after
+            if not ex and H and H.INTERCEPT then
+                ex, ez = ESC.Intruder(frame, cx, cz, fightV / H.INTERCEPT)
+                if ex and frame - (g.hold.icLogF or -99999) >= 300 then
+                    g.hold.icLogF = frame
+                    Log(frame, "group #%d INTERCEPTS a raid on our side at (%d,%d), %dm away (core %d)", g.id, ex, ez, Dist(cx, cz, ex, ez), fightV)
+                end
+            end
+            if ex then
+                if frame - (g.hold.engLogF or -99999) >= 300 then
+                    g.hold.engLogF = frame
+                    Log(frame, "group #%d ENGAGES from its hold: enemy units at (%d,%d), %dm away (core %d)", g.id, ex, ez, Dist(cx, cz, ex, ez), fightV)
+                end
+                for _, u in ipairs(core) do Claim(frame, u.uid, CMD_MOVE, ex, ez) end
+            else
+                for i, u in ipairs(core) do local x, z = RingPos(i - 1, g.hold.x, g.hold.z); Claim(frame, u.uid, CMD_MOVE, x, z) end
+            end
+            if CFG.FOCUS_FIRE then ESC.Focus(frame, g, core) end
             return
         end
     elseif g.hold then
         g.hold = nil
+    end
+
+    -- WAR_WAIT: standing off until the others are in place (not under fire: then the group fights or leaves as ever)
+    if g.warHold and not (g.target and g.target.uid == g.warHold.uid and not g.target.commander) then g.warHold = nil end
+    if g.warHold then
+        if ArmedValueNear(frame, cx, cz, CFG.ENEMY_NEAR_R) <= CFG.WAR_WAIT.FIRE * fightV then
+            for i, u in ipairs(core) do local x, z = RingPos(i - 1, g.warHold.x, g.warHold.z); Claim(frame, u.uid, CMD_MOVE, x, z) end
+            return
+        end
+        g.warHold = nil
     end
 
     local tx, tz
@@ -2982,7 +3748,7 @@ local function UpdateAttackBody(frame, g, list)
             if visible then Claim(frame, u.uid, CMD_ATTACK, tx, tz, g.target.uid)
             else Claim(frame, u.uid, CMD_FIGHT, tx, tz) end
         end
-    elseif CFG.FLANK_DIVE and g.side and g.target and not g.target.commander and g.flankFor ~= g.target.uid then
+    elseif CFG.FLANK_DIVE and g.side and g.target and not g.target.commander and g.flankFor ~= g.target.uid and not M._Clump(g) then
         -- FLANK_DIVE (two stages, 2026-11-24 after game D2: one flank point 45% along left a 5-7k straight "dive" through the middle):
         --   1. out to the side: LAT x the axis off it, ALONG of the way in;
         --   2. along the side to a point BESIDE the target, BESIDE_R from it on its outer side (away from the enemy labs, toward this group's side);
@@ -3054,6 +3820,18 @@ local function UpdateAttackBody(frame, g, list)
         else
             for _, u in ipairs(core) do Claim(frame, u.uid, CMD_MOVE, tx, tz) end
         end
+    elseif M._Clump(g) and g.target and not g.target.commander and Dist(cx, cz, tx, tz) > (M._Clump(g).DIVE or 1500) then
+        -- BIG CLUMP: straight for the cluster, the leg steering bends it round armies on the way; the dive from DIVE away
+        -- (SAFE_ROUTE.BIG_ONLY, 2026-12-23, game n85: 25 Tigers walked up to 24 Banishers in the middle and turned back, again and again, 15:42 to 18:06)
+        g.wentF = g.wentF or frame
+        local vx, vz, routed = ESC.BigRoute(frame, g, cx, cz, tx, tz, fightV)
+        local lx, lz = LegPoint(frame, cx, cz, vx, vz, fightV, g.target.uid, core)
+        for _, u in ipairs(core) do Claim(frame, u.uid, CMD_MOVE, lx, lz) end
+        if frame - (g.flankLogF or -99999) >= 600 then
+            g.flankLogF = frame
+            Log(frame, "group #%d goes %s for the cluster at (%d,%d), %dm from it, core av=%d", g.id, routed and string.format("round by (%d,%d)", vx, vz) or "straight",
+                tx, tz, Dist(cx, cz, tx, tz), fightV)
+        end
     elseif CFG.DIRECT_DIVE and g.target then
         -- DIRECT_DIVE: straight at the target, whatever is on the way
         for _, u in ipairs(core) do Claim(frame, u.uid, CMD_MOVE, tx, tz) end
@@ -3113,8 +3891,85 @@ local function UpdateAttackBody(frame, g, list)
         for _, u in ipairs(core) do Claim(frame, u.uid, CMD_MOVE, lx, lz) end
     end
 end
+-- SPLIT (2026-12-16, user: "It should just group up and split of 2 to each side ... it needs to always split off at least 4 units to either side
+-- after the main attack is 16 units ... keep army value alive just attack around instead of running right into the army labs"): a fast attack
+-- group (not itself a split squad) with at least MAIN + N units per missing side sends N of its fastest units off as a squad on each flank
+-- (side -1 / +1: FLANK_DIVE's side targets); a side squad that ends is replaced, at most once every EVERY frames.  { MAIN = 16, N = 4, EVERY = 300 }
+function ESC.Split(frame, g, list)
+    local S = CFG.SPLIT
+    if not S or g.slow or g.parent or g.state ~= "attack" or g.engage then return list end
+    if frame - (g.splitF or -99999) < (S.EVERY or 300) then return list end
+    local N, MAIN = S.N or 4, S.MAIN or 16
+    local have = {}
+    for _, o in ipairs(groups) do if o.parent == g.id and o.state == "attack" and byId[o.id] == o then have[o.splitSide] = true end end
+    local need = {}
+    for _, sd in ipairs({ -1, 1 }) do if not have[sd] then need[#need + 1] = sd end end
+    if #need == 0 or #list < MAIN + N * #need then return list end
+    g.splitF = frame
+    local order = {}
+    for i, u in ipairs(list) do
+        local d = UnitDefs[u.defID]
+        order[i] = { u = u, sp = (d and d.speed) or 0 }
+    end
+    table.sort(order, function(a, b) if a.sp ~= b.sp then return a.sp > b.sp end return a.u.uid < b.u.uid end)
+    local taken, k = {}, 1
+    for _, sd in ipairs(need) do
+        local sub = {}
+        while #sub < N and k <= #order do
+            local u = order[k].u; k = k + 1
+            if u.uid ~= g.scoutUid then sub[#sub + 1] = u; taken[u.uid] = true end
+        end
+        if #sub > 0 then
+            local c = Launch(frame, sub, false)
+            c.side, c.parent, c.splitSide = sd, g.id, sd
+            Log(frame, "group #%d SPLITS %d units off to side %d as group #%d (%d left in the main group)", g.id, #sub, sd, c.id, #list - k + 1)
+        end
+    end
+    local keep = {}
+    for _, u in ipairs(list) do if not taken[u.uid] then keep[#keep + 1] = u end end
+    return keep
+end
+
 -- (speed refactor 2026-11-25) sub-step timing under unit_runtime's profiler (M.prof, set by unit_runtime when METALBOT_LUAPROF / the flag is on)
+-- DETACH (2026-12-16, user: "at 8:20 it sees 2 cons and keeps the group moving and that is correct but it can split off 2 gators to stay behind
+-- and kill the cons since nothing is defeing them ... only do it max of 2 times"): a moving fast group with enemy cons (unarmed mobile builders)
+-- within R of its core and no armed enemy ground unit within CLEAR_R of them sends its N fastest units off as a new group on them (at most
+-- MAX times a group); the group keeps going.  { N = 2, R = 700, CLEAR_R = 900, MAX = 2 }
+function ESC.Detach(frame, g, list)
+    local D = CFG.DETACH
+    if not D or g.slow or g.parent or g.state ~= "attack" or g.engage or g.hold or (g.detachN or 0) >= (D.MAX or 2) then return list end
+    if not g.cx or #list < (D.N or 2) * 3 then return list end
+    local cons, armed = {}, false
+    for _, eid in ipairs(Spring.GetUnitsInCylinder(g.cx, g.cz, (D.R or 700) + (D.CLEAR_R or 900), Spring.ENEMY_UNITS or -4) or {}) do
+        local d = UnitDefs[Spring.GetUnitDefID(eid) or -1]
+        if d and not d.canFly then
+            local x, _, z = Spring.GetUnitPosition(eid)
+            if x then
+                if d.weapons and #d.weapons > 0 then armed = true; break
+                elseif d.isBuilder and (d.speed or 0) > 0 and Dist(x, z, g.cx, g.cz) <= (D.R or 700) then cons[#cons + 1] = { id = eid, x = x, z = z } end
+            end
+        end
+    end
+    if armed or #cons == 0 then return list end
+    local order = {}
+    for i, u in ipairs(list) do local d = UnitDefs[u.defID]; order[i] = { u = u, sp = (d and d.speed) or 0 } end
+    table.sort(order, function(a, b) if a.sp ~= b.sp then return a.sp > b.sp end return a.u.uid < b.u.uid end)
+    local sub, taken = {}, {}
+    for i = 1, math.min(D.N or 2, #order) do sub[#sub + 1] = order[i].u; taken[order[i].u.uid] = true end
+    local c = Launch(frame, sub, false)
+    c.parent = g.id
+    c.target = { uid = cons[1].id, x = cons[1].x, z = cons[1].z, value = 0, builder = true, mobile = true, picked = frame }
+    g.detachN = (g.detachN or 0) + 1
+    Log(frame, "group #%d DETACHES %d unit(s) as group #%d on %d undefended con(s) at (%d,%d) and keeps going (%d of %d)", g.id, #sub, c.id, #cons,
+        cons[1].x, cons[1].z, g.detachN, D.MAX or 2)
+    local keep = {}
+    for _, u in ipairs(list) do if not taken[u.uid] then keep[#keep + 1] = u end end
+    return keep
+end
+
 local function UpdateAttack(frame, g, list)
+    if CFG.SPLIT then list = ESC.Split(frame, g, list) end
+    if CFG.DETACH and not g.big then list = ESC.Detach(frame, g, list) end
     local P = M.prof
     if not P then return UpdateAttackBody(frame, g, list) end
     local t0, m0 = P.Begin()
@@ -3202,7 +4057,7 @@ end
 local function WeakestAttacker()
     local best
     for _, g in ipairs(groups) do
-        if not g.slow and g.state == "attack" and g.cx and (not best or g.value < best.value) then best = g end
+        if not g.slow and not g.big and g.state == "attack" and g.cx and (not best or g.value < best.value) then best = g end
     end
     return best
 end
@@ -3215,6 +4070,64 @@ local function JoinGroup(frame, g, u)
         if u.slow then g.heavy = (g.heavy or 0) + u.v else g.escort = (g.escort or 0) + u.v end
     end
     if g.cx then Claim(frame, u.uid, CMD_MOVE, g.cx, g.cz) end
+end
+M._JoinGroup = JoinGroup
+
+-- BIG: the free big units (see CFG.BIG); returns the other free units
+function M.BigAlive() return M._bigN or 0 end
+-- a big unit goes out with its group: the defence does not borrow it
+function M.IsBig(defID)
+    local d = CFG.BIG and UnitDefs[defID or -1]
+    return d ~= nil and d ~= false and CFG.BIG.NAMES[d.name] == true
+end
+function M._BigFree(frame, rest, foeKnown)
+    local B = CFG.BIG
+    local keep, big = {}, {}
+    for _, u in ipairs(rest) do
+        local d = UnitDefs[u.defID or Spring.GetUnitDefID(u.uid) or -1]
+        if d and B.NAMES[d.name] then big[#big + 1] = u else keep[#keep + 1] = u end
+    end
+    local out, nOut = {}, 0
+    for _, g in ipairs(groups) do if g.big and g.state == "attack" then out[#out + 1] = g; nOut = nOut + 1 end end
+    local count = {}
+    for _, id in pairs(unitGroup) do count[id] = (count[id] or 0) + 1 end
+    M._bigN = #big
+    for _, g in ipairs(out) do M._bigN = M._bigN + (count[g.id] or 0) end
+    if #big == 0 then M._bigF = nil; return keep end
+    table.sort(out, function(a, b) local ca, cb = count[a.id] or 0, count[b.id] or 0; if ca ~= cb then return ca < cb end return a.id < b.id end)
+    -- the free ones by where they stand: the whole clump joins, or none of it
+    local wait, cells, order = {}, {}, {}
+    for _, u in ipairs(big) do
+        local k = math.floor(u.x / 800) .. ":" .. math.floor(u.z / 800)
+        local c = cells[k]
+        if not c then c = { v = 0, x = 0, z = 0, units = {} }; cells[k] = c; order[#order + 1] = k end
+        c.units[#c.units + 1] = u; c.v, c.x, c.z = c.v + u.v, c.x + u.x, c.z + u.z
+    end
+    table.sort(order)
+    local joined = 0
+    for _, k in ipairs(order) do
+        local c = cells[k]
+        local x, z, to = c.x / #c.units, c.z / #c.units, nil
+        for _, g in ipairs(out) do
+            if g.cx and (count[g.id] or 0) + #c.units <= (B.MAX_N or 40) and PathThreat(frame, x, z, g.cx, g.cz) <= 0.5 * c.v + 150 then to = g; break end
+        end
+        for _, u in ipairs(c.units) do if to then JoinGroup(frame, to, u); joined = joined + 1 else wait[#wait + 1] = u end end
+        if to then count[to.id] = (count[to.id] or 0) + #c.units end
+    end
+    if joined > 0 then Log(frame, "BIG: %d join a big group", joined) end
+    if #wait == 0 then M._bigF = nil; return keep end
+    SendToStage(frame, wait)
+    local at = {}
+    for _, u in ipairs(wait) do if Dist(u.x, u.z, stageX, stageZ) <= CFG.STAGE_JOIN_R then at[#at + 1] = u end end
+    if #at == 0 then M._bigF = nil elseif not M._bigF then M._bigF = frame end
+    if foeKnown and mode ~= "hold" and nOut < (B.MAX or 3)
+       and (#at >= (B.MIN_N or 12) or (#at >= (B.FORM_MIN or 8) and frame - (M._bigF or frame) >= (B.WAIT_S or 45) * 30)) then
+        local g = Launch(frame, at, false)
+        g.big = true
+        M._bigF = nil
+        Log(frame, "BIG group #%d of %d goes out (%d big group(s) out before it)", g.id, #at, nOut)
+    end
+    return keep
 end
 
 -- raid_response CONTACTS (user 2026-10-30): interceptors that met a contact far out are already close to the enemy, so they raid from
@@ -3718,17 +4631,28 @@ function M.Update(frame)
 
     --  holdHome (unit_runtime HOLD_HOME): a ground raid is on the base -- new production is not added to the groups or sent to the stage; it stays where it is (role nil), which
     --  raid_response answers with (units inside a group never respond)
-    if holdHomeFn and holdHomeFn() then rest = {} end
+    if holdHomeFn and holdHomeFn() then
+        local big = {}
+        if CFG.BIG then for _, u in ipairs(rest) do if M.IsBig(u.defID or Spring.GetUnitDefID(u.uid)) then big[#big + 1] = u end end end      -- (the big group forms and goes whatever is on at home)
+        rest = big
+    end
+    if CFG.BIG then rest = M._BigFree(frame, rest, foeKnown) end
 
     --  JOIN_SAFE: free units join the nearest attack group they can reach safely, at once; only the rest go to the stage (a new group)
     if CFG.JOIN_SAFE and #rest > 0 then
         local J = CFG.JOIN_SAFE
         local att = {}
-        for _, g in ipairs(groups) do if g.state == "attack" and g.cx and not g.slow then att[#att + 1] = g end end
+        for _, g in ipairs(groups) do if g.state == "attack" and g.cx and not g.slow and not g.big then att[#att + 1] = g end end
         if J.MIN_GROUPS and FastCount() < J.MIN_GROUPS then att = {} end          -- MIN_GROUPS: the free units make the next group
         if J.MAX_GROUP_AV and FastCount() < CFG.MAX_GROUPS + (CFG.WAVE_OVER_MAX or 0) then  -- MAX_GROUP_AV: a full squad takes no joins (room for a new one)
             local keepAtt = {}
-            for _, g in ipairs(att) do if (g.coreValue or g.value or 0) < J.MAX_GROUP_AV then keepAtt[#keepAtt + 1] = g end end
+            -- MAX_GROUP_S (2026-12-16, user: "make it based on eco size"): the cap is MAX_GROUP_S seconds of our metal income, at least MAX_GROUP_AV
+            local cap = J.MAX_GROUP_AV
+            if J.MAX_GROUP_S then
+                local _, _, _, inc = Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")
+                cap = math.max(cap, (inc or 0) * J.MAX_GROUP_S)
+            end
+            for _, g in ipairs(att) do if (g.coreValue or g.value or 0) < cap then keepAtt[#keepAtt + 1] = g end end
             att = keepAtt
         end
         if #att > 0 then
@@ -3812,6 +4736,39 @@ function M.Update(frame)
             local g = (not u.slow) and WeakestAttacker() or nil
             if not g then toStage[#toStage + 1] = u else JoinGroup(frame, g, u) end
         end
+    end
+    -- FREE_HERE (2026-12-16, [RETREAT] in t1g_48c: free units -- survivors of spent groups, blocked joiners -- walked from 0.5-0.9 of the way back
+    -- to the stage near our spawn before they could raid again, 20-55 at a time): a fast free unit farther than STAGE_JOIN_R from the stage
+    -- joins the nearest attack group within FREE_HERE.JOIN_R, else launches where it stands with the free units within CLUSTER_R of it
+    if CFG.FREE_HERE and mode ~= "hold" and foeKnown then
+        local FH = CFG.FREE_HERE
+        local near, far = {}, {}
+        for _, u in ipairs(toStage) do
+            if u.slow or Dist(u.x, u.z, stageX, stageZ) <= CFG.STAGE_JOIN_R then near[#near + 1] = u else far[#far + 1] = u end
+        end
+        local used = {}
+        for _, u in ipairs(far) do
+            if not used[u.uid] then
+                local bg, bd
+                for _, g in ipairs(groups) do
+                    if g.state == "attack" and not g.slow and not g.big and g.cx then
+                        local d = Dist(u.x, u.z, g.cx, g.cz)
+                        if d <= (FH.JOIN_R or 3000) and (not bd or d < bd) then bg, bd = g, d end
+                    end
+                end
+                if bg then JoinGroup(frame, bg, u); used[u.uid] = true
+                else
+                    local cl = { u }
+                    used[u.uid] = true
+                    for _, o in ipairs(far) do
+                        if not used[o.uid] and Dist(o.x, o.z, u.x, u.z) <= (FH.CLUSTER_R or 900) then cl[#cl + 1] = o; used[o.uid] = true end
+                    end
+                    local g = Launch(frame, cl, false)
+                    Log(frame, "group #%d = %d free unit(s) launched where they stand (%d,%d), %dm from the stage", g.id, #cl, u.x, u.z, Dist(u.x, u.z, stageX, stageZ))
+                end
+            end
+        end
+        toStage = near
     end
     SendToStage(frame, toStage)
 
@@ -3935,7 +4892,10 @@ function M.Update(frame)
     end
     -- TIME_DEF FIGHTER_ESCORT: with no air pressure, fighters FIGHT over the attacking group deepest toward the enemy where the air threat is low
     local deep
-    if CFG.TIME_DEF and CFG.TIME_DEF.FIGHTER_ESCORT and not hot then
+    -- (FIGHTER_ESCORT = "air_seen": only once enemy air-to-ground units have been seen, AIR_GATE's memory)
+    local escOn = CFG.TIME_DEF and CFG.TIME_DEF.FIGHTER_ESCORT
+    if escOn == "air_seen" then escOn = M.AirGroundKnown(frame) > 0 end
+    if escOn and not hot then
         local fx2, fz2 = MM.Foe()
         for _, g in ipairs(groups) do
             if g.state == "attack" and g.cx and g.target and EI.ThreatAt(frame, g.cx, g.cz, "air") < (CFG.TIME_DEF.ESCORT_AA_MAX or 300)

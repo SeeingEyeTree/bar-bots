@@ -734,7 +734,7 @@ def render_team_script(game_type: str, map_name: str, save_replay: bool, host_po
         f"    RecordDemo={1 if save_replay else 0};\n    GameStartDelay=0;\n"
         "    NoHelperAIs=0;\n\n"
         "    [MODOPTIONS]\n    {\n"
-        f"        deathmode={os.environ.get('METALBOT_DEATHMODE', 'com')};\n        maxunits=3000;\n"
+        f"        deathmode={os.environ.get('METALBOT_DEATHMODE', 'com')};\n        maxunits={os.environ.get('METALBOT_MAXUNITS', '3000')};\n"
         f"        maxspeed={max_speed:g};\n        minspeed=1;\n"
         # 2026-12-11: the leader gets the whole side's storage.  In a real N-player team each player has 1000 storage (BAR's
         # game_team_resources sets max(1000, startmetalstorage, commander storage) at GameStart), N x 1000 in all.  After the merge the
@@ -921,7 +921,7 @@ def render_script(game_type: str, map_name: str, save_replay: bool, host_port: i
         f"    RecordDemo={1 if save_replay else 0};\n    GameStartDelay=0;\n"
         "    NoHelperAIs=0;\n\n"
         "    [MODOPTIONS]\n    {\n"
-        f"        deathmode={os.environ.get('METALBOT_DEATHMODE', 'com')};\n        maxunits=3000;\n"
+        f"        deathmode={os.environ.get('METALBOT_DEATHMODE', 'com')};\n        maxunits={os.environ.get('METALBOT_MAXUNITS', '3000')};\n"
         f"        maxspeed={max_speed:g};\n        minspeed=1;\n"
         + bt.tweakdefs_modoption() +
         "        allowuserwidgets=1;\n        allowunitcontrolwidgets=1;\n"

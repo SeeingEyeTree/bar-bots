@@ -17,6 +17,8 @@
 --   dgun.lua        enemy D-gun shots tracked (10 Hz, A.Dodge): units in a shot's path step aside just enough
 -- Ownership: the army's units are tasks.Reserve("army:<role>") from UnitCreated (so the planner, labs.lua, logistics and reclaim leave them).
 -- Rows: "[ARMY] ..." (army_report.py).
+-- MODULES (2026-12-15, DUEL_v2): cfg.army.MODULES = { "intel", "model", ... } runs only those modules (each New(A) is A[name]; files
+-- in spots/army/ not in the default list are loaded on demand).  Unset = the default list (BANSHEE_DROP), built as before.
 --
 --   local AR = VFS.Include("LuaUI/Widgets/bar_framework/spots/army/army.lua")
 --   AR.Configure(cfg.army, name)  ;  local A = AR.New(S)  ;  A.Init(f)  ;  A.Tick(f) (2 Hz)  ;  A.Fast(f) (6 Hz)
@@ -35,15 +37,28 @@ M.CFG = {
     FLEE_R    = 1000,    -- an enemy commander's death blast (AoE 700 + margin): our aircraft this close fly straight on ...
     FLEE_TO   = 1500,    -- ... this far ...
     FLEE_S    = 3,       -- ... for this long
+    -- WAR (2026-12-25; true, or a table of bar_framework/war_state.lua's M.CFG keys): the shared state (A.war, nil = off).  The lanes, strikes, drop and
+    -- Tick pairs post what they do; lanes, strikes, the drop and the Ticks prefer bases the others are attacking, and Centurions near a commander count
+    -- everything else fighting it.  A NEW ARMY MODULE posts and asks too (tests/check_war_state.py).
+    WAR       = false,
+    WAR_DEF_R = 900,     -- (enemy ground value this close to a base defends it)
 }
 
 -- the kinds the army owns from birth, wherever they come from
-M.ARMY_KINDS = { gunship = true, gunship2 = true, fig = true, fig2 = true, abductor = true, cent = true, pawn = true, tick = true, scout = true }
+M.ARMY_KINDS = { gunship = true, gunship2 = true, fig = true, fig2 = true, abductor = true, cent = true, pawn = true, tick = true, scout = true,
+                 rascal = true, incisor = true, pounder = true, wolverine = true, brute = true }        -- (the DUEL_v2 vehicles)
+M.USE = NAMES
 
 function M.Configure(cfg, name)
     cfg = cfg or {}
     BC.Apply("spots.army", M.CFG, cfg.core, name)
-    for _, n in ipairs(NAMES) do
+    if cfg.MODULES then
+        M.USE = cfg.MODULES
+        for _, n in ipairs(M.USE) do
+            if not M.MODS[n] then M.MODS[n] = VFS.Include("LuaUI/Widgets/bar_framework/spots/army/" .. n .. ".lua") end
+        end
+    end
+    for _, n in ipairs(M.USE) do
         local m = M.MODS[n]
         if m.CFG then BC.Apply("spots.army." .. n, m.CFG, cfg[n], name) end
     end
@@ -132,9 +147,37 @@ function M.New(S)
         return d and ((d.metalCost or 0) + (d.energyCost or 0) / 60) or 0
     end
 
+    -- WAR: post a group's operation (units = a list); the value of one enemy place to a module because the others go there (1 = nobody, or WAR off)
+    function A.Post(key, owner, domain, phase, units, tx, tz, strike)
+        if not A.war then return end
+        local x, z, n, v, sp, set = 0, 0, 0, 0, nil, {}
+        for _, u in ipairs(units) do
+            local ux, uz = A.Pos(u)
+            local def = Spring.GetUnitDefID(u)
+            if ux and def then
+                x, z, n, v, set[u] = x + ux, z + uz, n + 1, v + A.Value(def), true
+                local s = UnitDefs[def].speed or 60
+                if not sp or s < sp then sp = s end
+            end
+        end
+        if n == 0 then A.war.Drop(key); return end
+        A.war.Post(key, { owner = owner, domain = domain, phase = phase, strike = strike, x = x / n, z = z / n, tx = tx, tz = tz, value = v, speed = sp, units = set }, S.frame)
+    end
+    function A.Pull(x, z, domain, notKey) return A.war and A.war.Pull(x, z, domain, notKey) or 1 end
+
     local mods = {}
     function A.Init(f)
         A.ally = Spring.GetMyAllyTeamID()
+        if M.USE ~= NAMES then              -- an explicit module list (DUEL_v2): intel first, model is a library (no New)
+            A.intel = M.MODS.intel.New(A); mods[#mods + 1] = A.intel
+            for _, n in ipairs(M.USE) do
+                local m = M.MODS[n]
+                if n ~= "intel" and n ~= "model" and m and m.New then A[n] = m.New(A); mods[#mods + 1] = A[n] end
+            end
+            A.model.Dump(A)
+            A.Log(string.format("init %s team %d ally %d modules %s", A.Clock(f), S.team, A.ally, table.concat(M.USE, ",")))
+            return
+        end
         A.intel = M.MODS.intel.New(A);       mods[#mods + 1] = A.intel
         A.prod  = M.MODS.production.New(A);  mods[#mods + 1] = A.prod
         A.gun   = M.MODS.gunships.New(A);    mods[#mods + 1] = A.gun
@@ -143,6 +186,23 @@ function M.New(S)
         A.drop  = M.MODS.drop.New(A);        mods[#mods + 1] = A.drop
         A.air   = M.MODS.air.New(A);         mods[#mods + 1] = A.air
         A.dgun  = M.MODS.dgun.New(A);        mods[#mods + 1] = A.dgun
+        if C.WAR and S.WG then
+            local W = VFS.Include("LuaUI/Widgets/bar_framework/war_state.lua").Get(S.WG)
+            A.war = W.Setup{ teamID = S.team, cfg = type(C.WAR) == "table" and C.WAR or nil }
+            -- what is worth taking: the known bases; what holds one: the enemy ground army and guns round it, its commanders at their cost
+            W.Candidates("army", function()
+                local out = {}
+                for _, b in ipairs(A.intel.Bases()) do if b.value > 0 then out[#out + 1] = { x = b.x, z = b.z, value = b.value } end end
+                return out
+            end)
+            W.SetDefence(function(_, x, z)
+                local v = 0
+                for _, r in pairs(A.intel.rec) do
+                    if r.x and not r.prior and (r.armed or r.kind == "com") and not (r.st and r.st.onlyAA) and D(r.x, r.z, x, z) < C.WAR_DEF_R then v = v + A.Value(r.def) end
+                end
+                return v
+            end)
+        end
         A.model.Dump(A)
         A.Log(string.format("init %s team %d ally %d", A.Clock(f), S.team, A.ally))
     end
@@ -271,7 +331,8 @@ function M.New(S)
 
     local function row(f)
         local parts = {}
-        for _, k in ipairs({ "gunship", "tick", "cent", "pawn", "gunship2", "fig", "fig2", "abductor", "scout", "rez" }) do
+        for _, k in ipairs({ "gunship", "tick", "cent", "pawn", "gunship2", "fig", "fig2", "abductor", "scout", "rez",
+                             "rascal", "incisor", "pounder", "wolverine", "brute" }) do
             local a, m, l, kl = A.Count(k), A.made[k] or 0, A.lost[k] or 0, A.kills[k] or 0
             if m > 0 or a > 0 then parts[#parts + 1] = string.format("%s %d/%d/%d k%d v%.0f", k, a, m, l, kl, A.killV[k] or 0) end
         end
@@ -294,6 +355,10 @@ function M.New(S)
     end
 
     function A.Tick(f)
+        if A.war and f % 30 < 15 then
+            local ok, err = pcall(A.war.Step, f)          -- (before every module: they ask it)
+            if not ok then Spring.Echo("[LUAERR] army war_state: " .. tostring(err)) end
+        end
         each("Tick", f)
         if f % C.ROW_EVERY < 15 then row(f) end
         if f % 1800 < 15 then ledger(f) end

@@ -1,0 +1,14 @@
+rounds with an enemy tank near, before the game is decided: 218 in 12 games
+AUC: there now 0.67 | + arrivals 20 s 0.70 | + Shurikens near 0.76 | + Shurikens beyond their AA 0.81 | + fighters near 0.71 | + all 0.80
+  ground with 20 s 0.00-0.35: 4+ more Shurikens   0% of   0, killed/lost 0.0 | neither  23% of  26, killed/lost 0.3 | 4+ fewer   0% of  13, killed/lost 0.0
+  ground with 20 s 0.35-0.7: 4+ more Shurikens  50% of   4, killed/lost 2.1 | neither  25% of  58, killed/lost 0.6 | 4+ fewer   0% of  23, killed/lost 0.2
+  ground with 20 s 0.70-1.43: 4+ more Shurikens  83% of  30, killed/lost 2.8 | neither  48% of 128, killed/lost 1.0 | 4+ fewer  10% of  30, killed/lost 0.4
+  ground with 20 s 1.43-: 4+ more Shurikens  94% of  36, killed/lost 6.3 | neither  65% of  84, killed/lost 1.9 | 4+ fewer  50% of   4, killed/lost 0.5
+--- closing out: share of their eco killed in the NEXT minute, 6:00 on, every side of every game
+  ground army 0.8-1.5 x theirs: fighters under 1 x:  6.6% of their eco a minute (n 25, 11 games) | fighters 1-2.5 x:  4.2% of their eco a minute (n 27, 11 games) | fighters 2.5 x +:  0.7% of their eco a minute (n 4, 4 games)
+  ground army 1.5-3 x theirs: fighters under 1 x:  5.4% of their eco a minute (n 10, 7 games) | fighters 1-2.5 x:  6.9% of their eco a minute (n 17, 11 games) | fighters 2.5 x +: 24.1% of their eco a minute (n 19, 9 games)
+  ground army 3.0- x theirs: fighters under 1 x:  3.3% of their eco a minute (n 1, 1 games) | fighters 1-2.5 x:  8.3% of their eco a minute (n 2, 2 games) | fighters 2.5 x +: 48.5% of their eco a minute (n 9, 5 games)
+--- their AA, 8:00 on, before decided: looks 104 | T1-AA units they have 10 (median) | their eco with no AA in 900: 11% | tanks with none: 41% | most AA at one place 7 | eco our Shurikens are enough for: 42%
+   with 0-10 Shurikens: enough for 15% of their eco (n 47)
+   with 10-20 Shurikens: enough for 57% of their eco (n 40)
+   with 20-99 Shurikens: enough for 81% of their eco (n 17)

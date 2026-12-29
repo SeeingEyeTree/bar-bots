@@ -196,6 +196,7 @@ function M.New(A)
         for _, u in ipairs(sq.members) do G.inSq[u] = nil; A.Forget(u) end
         for _, it in ipairs(sq.plan.list) do if G.targeted[it.u] == sq.id then G.targeted[it.u] = nil end end
         G.squads[sq.id] = nil
+        if A.war then A.war.Drop("strike:" .. sq.id) end
     end
 
     -- the best strike for these free units of one kind, or nil
@@ -227,7 +228,8 @@ function M.New(A)
                 local v = 0
                 for _, o in ipairs(items) do if not G.targeted[o.u] and D(o.x, o.z, it.x, it.z) < C.CLUSTER_R then v = v + o.value end end
                 local d = D(sx, sz, it.x, it.z)
-                if not nearOnly or d < nearOnly then cands[#cands + 1] = { it = it, v = v, d = d, sc = v / (1 + d / C.DIST_SCALE) } end
+                if not nearOnly or d < nearOnly then cands[#cands + 1] = { it = it, v = v, d = d,
+                    sc = v / (1 + d / C.DIST_SCALE) * A.Pull(it.x, it.z, "air") } end      -- (WAR: rather where the lanes / the drop go in)
             end
         end
         table.sort(cands, function(a, b) return a.sc > b.sc end)
@@ -287,6 +289,7 @@ function M.New(A)
                     if p and not spend and n < nmin0 and (p.dmg > 0 or (comNear and not C.IGNORE_COMS[kind])) then p = nil end
                     if p and (spend and p.value > 0 or not spend and p.losses <= (C.LOSS_CAP[kind] or 0.5) and p.value >= (C.VALUE_BAR[kind] or 2) * math.max(p.cost, MD.CFG.MIN_COST)) then
                         local sc = (spend and p.value or (p.value - (C.VALUE_BAR[kind] or 2) * p.cost)) / (p.t + c.d / sp + C.SQUAD_T0) / (1 + n * C.N_PENALTY)
+                        sc = sc * A.Pull(cx, cz, "air")
                         if not bs or sc > bs then
                             local aa = 0
                             for _, t in ipairs(threats) do if t.st and t.st.cls == "aa" then aa = aa + 1 end end
@@ -341,6 +344,7 @@ function M.New(A)
         end
         sq.members = alive
         if #alive == 0 then endSquad(sq, "no units"); return end
+        A.Post("strike:" .. sq.id, "gunships", "air", sq.state == "attack" and "fight" or "go", alive, sq.ax, sq.az, true)
         -- abort: far more damage than predicted
         local taken = 0
         for _, u in ipairs(sq.all) do

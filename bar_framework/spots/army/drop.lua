@@ -182,7 +182,7 @@ function M.New(A)
                 local route, rc = bestRoute(x, z, dx, dz)
                 local tmax = (R.t and A.Valid(R.t)) and select(2, A.HpFrac(R.t)) or 1170
                 if route and isLand(dx, dz) and rc < C.ROUTE_DMG_MAX * tmax then
-                    local sc = v / (1 + rc / 300) / (1 + D(x, z, dx, dz) / C.DIST_SCALE)
+                    local sc = v / (1 + rc / 300) / (1 + D(x, z, dx, dz) / C.DIST_SCALE) * A.Pull(main.x, main.z, "drop", "drop")      -- (WAR: with the lanes / strikes)
                     if not bs or sc > bs then best, bs = { key = key, main = main, x = dx, z = dz, route = route, rc = rc, v = v }, sc end
                 end
             end
@@ -367,6 +367,11 @@ function M.New(A)
             end
         end
         if R.com and A.Valid(R.com) then measure(R.com, f) end
+        -- WAR: where the commander goes and when it is there, for the lanes and the strikes
+        if A.war then
+            local phase = (R.st == "fly" and "go") or (R.st == "fight" and "fight") or (R.st == "load" and "form") or nil
+            if phase and R.com and R.base then A.Post("drop", "drop", "ground", phase, { R.com }, R.base.main.x, R.base.main.z, true) else A.war.Drop("drop") end
+        end
 
         if R.st == "wait" then
             if not R.t or R.comsLost >= C.MAX_COMS_LOST or f < (R.cool or 0) then return end

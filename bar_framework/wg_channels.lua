@@ -27,7 +27,7 @@ M.SCHEMA = {
         homeX = "number", homeZ = "number", foeX = "number", foeZ = "number", axisX = "number", axisZ = "number",
         foeDist = "number", threats = "table", raid = "table", airLosses = "number", intel = "table",
         scoutWant = "number", ringRadarWant = "number", callScouts = "number",
-        armyCount = "number", armyValue = "number", armyGround = "number", armyAir = "number", squadHave = "number", squadWant = "number", squadMade = "number", garrisonHave = "number", garrisonWant = "number", garrisonMade = "number", avOwnRate = "number", avEnemyRate = "number", avProjRatio = "number",
+        armyCount = "number", armyValue = "number", armyOwedS = "number", armyGround = "number", armyAir = "number", squadHave = "number", squadWant = "number", squadMade = "number", garrisonHave = "number", garrisonWant = "number", garrisonMade = "number", avOwnRate = "number", avEnemyRate = "number", avProjRatio = "number",
         trade = "table", airKills = "number", airLost = "number", hunt = "boolean", airAlarm = "table", airRaid = "table", raidAir = "table", supportHold = "table", blobs = "table",
         anchors = "table",
         pushTrade = "table",   -- death_ledger.Trade("PUSH", 180): { killed, lost } over the last 3 min (needs/portfolio.lua: heavy's results)     -- defence/anchor.lua (ANCHORS): { [guard key] = anchors alive } (needs/guard.lua's `have`)
@@ -43,6 +43,7 @@ M.SCHEMA = {
     AntiNuke    = { kind = "table", fields = { saviorWant = "number", points = "number" } },
     UQSnap      = { kind = "table", open = true },                  -- { [teamID] = per-frame unit snapshot } (unit_query.lua, C5)
     EcoLedger   = { kind = "table", open = true },                  -- { consumers = { [name] = {capacity, energyPerMetal} } } (eco_ledger.lua)
+    GlobalLedger = { kind = "table", open = true },                 -- banks, float, unit cap, every nano / lab (global_ledger.lua)
     SinkLabs    = { kind = "table" },                               -- { [labID] = {id, x, z, ready, decoys, decoyMax, unit, spot} } (metal_sink.lua)
     DecoyLabs   = { kind = "table" },                               -- { [labID] = {id, x, z, ready, decoys, decoyMax, line = true[, sink = true]} } decoy T2 bot labs: the line's (line_decoy.lua) or the sink's (metal_sink.lua SINK_DECOY_LABS)
     SinkPlan    = { kind = "table", fields = { rate = "number", perLab = "number", jobs = "number", decoyLabs = "boolean", capReserve = "number" } },   -- metal_sink.lua: one decoy's metal/s on the sink unit, decoys per sink lab, sink labs in flight, the sink owns the decoy labs, unit-cap slots kept for the sink unit
@@ -57,6 +58,7 @@ M.SCHEMA = {
     ArmyShareRequest = { kind = "number" },                         -- army share 0..1 a person set (stance_panel.lua); nil = the bot's own rule
     RezLab      = { kind = "table", fields = { id = "number" } },   -- the line's finished rez lab (rez_lab.lua); lab_rules' "rez-lab" want owns its queue
     ScoutNet    = { kind = "table", open = true },                  -- scout_net.lua API: RequestScout / SacrificeScout / Picture ... (CORE)
+    WarState    = { kind = "table", open = true },                  -- war_state.lua instance (WS.Get(WG)): our forces by place, the operations board, the shared objective
     ArmyGroups  = { kind = "table", open = true },                  -- army_groups.lua API: Groups / Owns / Wants / SpamWanted (the army-group records and their support elements)
     SpamLab     = { kind = "table", fields = { id = "number" } },   -- the line's finished spam lab (spam_lab.lua); lab_rules' "spam-lab" want owns its queue
     ScoutLabs   = { kind = "table", open = true },                  -- { air = id, ground = id } the finished scout labs (scout_lab.lua); lab_rules' "scout-lab" want owns their queues

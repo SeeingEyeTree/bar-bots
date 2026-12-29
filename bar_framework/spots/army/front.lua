@@ -246,7 +246,7 @@ function M.New(A)
             local key = "b" .. math.floor(b.x / 500) .. math.floor(b.z / 500)
             if (#b.labs + #b.bp + #b.eco + #b.def) > 0 and not (C.MOVE_THROUGH and L.visited[key])
                 and (not C.SIDES or not L.side or pass == 2 or sideOf(b.x, b.z) == L.side) then
-                local d = D(x, z, b.x, b.z)
+                local d = D(x, z, b.x, b.z) / A.Pull(b.x, b.z, "ground")      -- (WAR: rather the base the others are attacking)
                 if not bd or d < bd then best, bd = { x = b.x, z = b.z, key = key }, d end
             end
         end
@@ -367,6 +367,11 @@ function M.New(A)
                 local ccount = 0
                 if kite and kite.kind == "com" then
                     for _, o in ipairs(here) do local ox, oz = A.Pos(o); if ox and D(ox, oz, kite.x, kite.z) < C.CENT_COM_R then ccount = ccount + 1 end end
+                    -- WAR: whatever else is on that commander (the drop, a strike, the other lane, our guns) counts as Centurions of its value
+                    if A.war then
+                        local v = A.war.Allies(f, { key = "lane:" .. L.i, x = kite.x, z = kite.z, eta = 0, mine = function(o) return L.cents[o] end })
+                        ccount = ccount + v / math.max(1, A.Value(Spring.GetUnitDefID(c)))
+                    end
                 end
                 if F.kiteUntil[c] and F.kiteUntil[c] > f then
                     -- stepping back from a D-gun (Fast)
@@ -508,6 +513,7 @@ function M.New(A)
             end
         end
         L.here, L.cx, L.cz, L.nArr = here, cx, cz, nArr
+        A.Post("lane:" .. L.i, "front", "ground", L.state == "push" and (L.commit and "fight" or "go") or "form", here, L.tx, L.tz, true)
     end
 
     -- enemy armed ground units that got past the Centurions: on our half, or near our buildings

@@ -149,7 +149,12 @@ M.list = {
       function(s) return s.defence and s.defence.needUnits end },
     { "def_covered",     "bool",   "every threat is covered by built units with room to spare (margin >= BURST_MARGIN) and no unit is needed", "",
       function(s) return s.defence and s.defence.covered end },
+    { "def_incoming_short", "bool", "armed enemies on their half heading our way (area_defence THREATS OUTBOUND) outweigh the ground army at home", "",
+      function(s) return s.defence and s.defence.incomingShort == true end },
     { "def_cover_s",     "number", "seconds def_covered has held", "s", function(s) return s.defence and s.defence.coverS end },
+    -- macro ECO_WINDOW (2026-12-15): every threat covered for a while, nothing heading our way, no air raid -- the con labs build at high priority
+    { "eco_window",      "bool",   "the macro's eco window is open (threats covered, nothing incoming, no air raid; ECO_WINDOW)", "",
+      function(s) local w = s.ecoWindow; return w ~= nil and w.on == true and (s.frame or 0) - (w.frame or -1e9) <= 90 end },
     { "hunt",            "bool",   "the game is won; bombers hunt the commander", "", function(s) return s.hunt end },
     -- goal_system ACT (2026-11-23, CORE_T1G): the goal's posture and whether its bomb wave / mass army is ready.  nil without GOALS.ACT.
     { "goal_posture",    "string", "the goal system's posture: raid | fortify | bomb | mass", "", function(s) return s.goal and s.goal.posture end },

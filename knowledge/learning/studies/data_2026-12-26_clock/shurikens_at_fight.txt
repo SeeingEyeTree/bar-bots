@@ -1,0 +1,16 @@
+u_DEF     side 0 looks  42 | Shurikens owned  7.0, within 1500 of the biggest fight  0.3 ( 4%) | none there 92% of looks | median 5798 away
+u_DEF     side 1 looks  30 | Shurikens owned  9.3, within 1500 of the biggest fight  1.4 (15%) | none there 56% of looks | median 2569 away
+u_NEEDS   side 0 looks 101 | Shurikens owned 10.0, within 1500 of the biggest fight  1.9 (19%) | none there 69% of looks | median 2828 away
+u_NEEDS   side 1 looks  53 | Shurikens owned 12.6, within 1500 of the biggest fight  3.6 (28%) | none there 43% of looks | median 2008 away
+u_UPG     side 0 looks 103 | Shurikens owned 19.4, within 1500 of the biggest fight  8.6 (44%) | none there 21% of looks | median 1307 away
+u_UPG     side 1 looks   1 | Shurikens owned  6.0, within 1500 of the biggest fight  5.0 (83%) | none there  0% of looks | median  740 away
+u_mirror  side 0 looks  94 | Shurikens owned 19.6, within 1500 of the biggest fight  3.2 (16%) | none there 47% of looks | median 2916 away
+u_mirror  side 1 looks  81 | Shurikens owned 12.3, within 1500 of the biggest fight  3.2 (26%) | none there 38% of looks | median 2038 away
+v_BLZ1    side 0 looks  90 | Shurikens owned 12.4, within 1500 of the biggest fight  4.5 (36%) | none there 37% of looks | median 2132 away
+v_BLZ1    side 1 looks   9 | Shurikens owned  6.6, within 1500 of the biggest fight  1.9 (28%) | none there 44% of looks | median 2276 away
+v_BLZ2    side 0 looks  90 | Shurikens owned 20.8, within 1500 of the biggest fight  7.7 (36%) | none there 23% of looks | median 2029 away
+v_BLZ2    side 1 looks  10 | Shurikens owned  7.2, within 1500 of the biggest fight  3.7 (51%) | none there 40% of looks | median  547 away
+v_UPG2    side 0 looks  72 | Shurikens owned  9.2, within 1500 of the biggest fight  3.7 (40%) | none there 38% of looks | median 1376 away
+v_UPG2    side 1 looks  70 | Shurikens owned  8.6, within 1500 of the biggest fight  0.4 ( 4%) | none there 87% of looks | median 3019 away
+v_UPG3    side 0 looks  87 | Shurikens owned 17.1, within 1500 of the biggest fight  3.1 (18%) | none there 55% of looks | median 2660 away
+v_UPG3    side 1 looks  36 | Shurikens owned  9.8, within 1500 of the biggest fight  3.2 (32%) | none there 41% of looks | median 2275 away

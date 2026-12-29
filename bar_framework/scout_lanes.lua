@@ -315,8 +315,9 @@ function M.Plan(frame, scoutIDs, metalIncome)
     if mode == "find" and foeFound and (metalIncome or 0) >= M.PICKET_MIN_INCOME then
         mode = "picket"
         sectorOf = {}
-        Spring.Echo(string.format("[SP] foe located, switching to picket ring r=%d (%d%% of %d)",
-            math.floor(MM.Dist() * M.PICKET_RADIUS), math.floor(M.PICKET_RADIUS * 100), MM.Dist()))
+        local fx, fz = MM.Foe()
+        Spring.Echo(string.format("[SP] %d:%02d foe located at %d,%d, switching to picket ring r=%d (%d%% of %d)", math.floor(frame / 1800),
+            math.floor(frame / 30) % 60, fx or -1, fz or -1, math.floor(MM.Dist() * M.PICKET_RADIUS), math.floor(M.PICKET_RADIUS * 100), MM.Dist()))
     end
 
     local out = {}

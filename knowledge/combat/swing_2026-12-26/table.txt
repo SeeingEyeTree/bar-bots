@@ -1,0 +1,81 @@
+fine_0
+  0 AA,  3 Shurikens (2.5 v 5.0k)                n  6 | won   0% | ours left   0%, theirs left  51% | Shurikens lost  2.0 | most stunned at once  11%
+  0 AA,  5 Shurikens (2.5 v 5.0k)                n  6 | won  16% | ours left  15%, theirs left  35% | Shurikens lost  0.2 | most stunned at once  34%
+  0 AA,  7 Shurikens (2.5 v 5.0k)                n  6 | won  66% | ours left  32%, theirs left  23% | Shurikens lost  0.2 | most stunned at once  44%
+fine_aa
+  2 AA,  5 Shurikens (2.5 v 4.9k)                n  6 | won   0% | ours left   0%, theirs left  52% | Shurikens lost  3.8 | most stunned at once  17%
+  2 AA,  8 Shurikens (2.5 v 4.9k)                n  6 | won  50% | ours left  23%, theirs left  30% | Shurikens lost  5.2 | most stunned at once  36%
+  2 AA, 12 Shurikens (2.5 v 4.9k)                n  6 | won  66% | ours left  34%, theirs left  20% | Shurikens lost  5.7 | most stunned at once  45%
+  4 AA,  5 Shurikens (2.5 v 5.0k)                n  6 | won   0% | ours left   0%, theirs left  59% | Shurikens lost  5.0 | most stunned at once   8%
+  4 AA,  8 Shurikens (2.5 v 5.0k)                n  6 | won   0% | ours left   1%, theirs left  56% | Shurikens lost  7.8 | most stunned at once  20%
+  4 AA, 12 Shurikens (2.5 v 5.0k)                n  6 | won  66% | ours left  32%, theirs left  26% | Shurikens lost  6.0 | most stunned at once  51%
+  6 AA,  5 Shurikens (2.5 v 5.0k)                n  6 | won   0% | ours left   0%, theirs left  65% | Shurikens lost  5.0 | most stunned at once   3%
+  6 AA,  8 Shurikens (2.5 v 5.0k)                n  6 | won   0% | ours left   0%, theirs left  65% | Shurikens lost  8.0 | most stunned at once   7%
+  6 AA, 12 Shurikens (2.5 v 5.0k)                n  6 | won  33% | ours left  23%, theirs left  34% | Shurikens lost  8.5 | most stunned at once  50%
+grid
+  0 AA,  0 Shurikens (2.5 v 5.0k)                n  4 | won   0% | ours left   0%, theirs left  50% | Shurikens lost  0.0 | most stunned at once   0%
+  0 AA, 10 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  42%, theirs left  10% | Shurikens lost  0.2 | most stunned at once  44%
+  0 AA, 15 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  47%, theirs left   2% | Shurikens lost  0.0 | most stunned at once  55%
+  0 AA, 20 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  47%, theirs left   4% | Shurikens lost  0.0 | most stunned at once  57%
+  0 AA, 25 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  48%, theirs left   2% | Shurikens lost  0.0 | most stunned at once  52%
+  0 AA, 30 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  54%, theirs left   2% | Shurikens lost  0.0 | most stunned at once  62%
+  0 AA, 40 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  48%, theirs left   2% | Shurikens lost  0.0 | most stunned at once  67%
+  2 AA,  0 Shurikens (2.5 v 4.9k)                n  4 | won   0% | ours left   0%, theirs left  53% | Shurikens lost  0.0 | most stunned at once   0%
+  2 AA, 10 Shurikens (2.5 v 4.9k)                n  4 | won 100% | ours left  37%, theirs left  15% | Shurikens lost  4.0 | most stunned at once  44%
+  2 AA, 15 Shurikens (2.5 v 4.9k)                n  4 | won 100% | ours left  45%, theirs left   9% | Shurikens lost  2.8 | most stunned at once  46%
+  2 AA, 20 Shurikens (2.5 v 4.9k)                n  4 | won 100% | ours left  47%, theirs left   6% | Shurikens lost  3.2 | most stunned at once  55%
+  2 AA, 25 Shurikens (2.5 v 4.9k)                n  4 | won 100% | ours left  50%, theirs left   6% | Shurikens lost  3.0 | most stunned at once  54%
+  2 AA, 30 Shurikens (2.5 v 4.9k)                n  4 | won 100% | ours left  51%, theirs left   3% | Shurikens lost  5.0 | most stunned at once  57%
+  2 AA, 40 Shurikens (2.5 v 4.9k)                n  4 | won 100% | ours left  50%, theirs left  11% | Shurikens lost  4.8 | most stunned at once  61%
+  4 AA,  0 Shurikens (2.5 v 5.0k)                n  4 | won   0% | ours left   0%, theirs left  58% | Shurikens lost  0.0 | most stunned at once   0%
+  4 AA, 10 Shurikens (2.5 v 5.0k)                n  4 | won   0% | ours left   0%, theirs left  58% | Shurikens lost  8.5 | most stunned at once  25%
+  4 AA, 15 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  37%, theirs left  25% | Shurikens lost  5.8 | most stunned at once  53%
+  4 AA, 20 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  45%, theirs left  15% | Shurikens lost  4.5 | most stunned at once  58%
+  4 AA, 25 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  47%, theirs left  13% | Shurikens lost  5.8 | most stunned at once  60%
+  4 AA, 30 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  47%, theirs left  13% | Shurikens lost  5.5 | most stunned at once  59%
+  4 AA, 40 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  49%, theirs left  10% | Shurikens lost  8.0 | most stunned at once  66%
+  6 AA,  0 Shurikens (2.5 v 5.0k)                n  4 | won   0% | ours left   0%, theirs left  64% | Shurikens lost  0.0 | most stunned at once   0%
+  6 AA, 10 Shurikens (2.5 v 5.0k)                n  4 | won   0% | ours left   0%, theirs left  63% | Shurikens lost  9.8 | most stunned at once  22%
+  6 AA, 15 Shurikens (2.5 v 5.0k)                n  4 | won  75% | ours left  37%, theirs left  28% | Shurikens lost  5.2 | most stunned at once  55%
+  6 AA, 20 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  42%, theirs left  22% | Shurikens lost  8.0 | most stunned at once  55%
+  6 AA, 25 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  45%, theirs left  19% | Shurikens lost  7.0 | most stunned at once  62%
+  6 AA, 30 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  47%, theirs left  20% | Shurikens lost  6.8 | most stunned at once  67%
+  6 AA, 40 Shurikens (2.5 v 5.0k)                n  4 | won 100% | ours left  49%, theirs left  18% | Shurikens lost  7.2 | most stunned at once  66%
+even
+  0 AA,  0 Shurikens (2.5 v 2.5k)                n  4 | won  75% | ours left  11%, theirs left   9% | Shurikens lost  0.0 | most stunned at once   0%
+  0 AA,  5 Shurikens (2.5 v 2.5k)                n  4 | won 100% | ours left  51%, theirs left   0% | Shurikens lost  0.0 | most stunned at once  34%
+  0 AA, 10 Shurikens (2.5 v 2.5k)                n  4 | won 100% | ours left  59%, theirs left   0% | Shurikens lost  0.0 | most stunned at once  43%
+  0 AA, 15 Shurikens (2.5 v 2.5k)                n  4 | won 100% | ours left  62%, theirs left   0% | Shurikens lost  0.0 | most stunned at once  48%
+  0 AA, 20 Shurikens (2.5 v 2.5k)                n  4 | won 100% | ours left  63%, theirs left   0% | Shurikens lost  0.0 | most stunned at once  57%
+  2 AA,  0 Shurikens (2.5 v 2.4k)                n  4 | won 100% | ours left  37%, theirs left  12% | Shurikens lost  0.0 | most stunned at once   0%
+  2 AA,  5 Shurikens (2.5 v 2.4k)                n  4 | won 100% | ours left  51%, theirs left  12% | Shurikens lost  3.0 | most stunned at once  36%
+  2 AA, 10 Shurikens (2.5 v 2.4k)                n  4 | won 100% | ours left  67%, theirs left  12% | Shurikens lost  3.2 | most stunned at once  46%
+  2 AA, 15 Shurikens (2.5 v 2.4k)                n  4 | won 100% | ours left  71%, theirs left  12% | Shurikens lost  2.2 | most stunned at once  48%
+  2 AA, 20 Shurikens (2.5 v 2.4k)                n  4 | won 100% | ours left  79%, theirs left  12% | Shurikens lost  2.8 | most stunned at once  50%
+triple
+  0 AA,  0 Shurikens (2.5 v 7.5k)                n  4 | won   0% | ours left   0%, theirs left  64% | Shurikens lost  0.0 | most stunned at once   0%
+  0 AA, 10 Shurikens (2.5 v 7.5k)                n  4 | won   0% | ours left   0%, theirs left  64% | Shurikens lost  8.5 | most stunned at once  28%
+  0 AA, 20 Shurikens (2.5 v 7.5k)                n  4 | won  75% | ours left  38%, theirs left  33% | Shurikens lost  1.5 | most stunned at once  63%
+  0 AA, 30 Shurikens (2.5 v 7.5k)                n  4 | won  75% | ours left  41%, theirs left  30% | Shurikens lost  0.2 | most stunned at once  66%
+  0 AA, 40 Shurikens (2.5 v 7.5k)                n  4 | won  75% | ours left  38%, theirs left  33% | Shurikens lost  1.0 | most stunned at once  73%
+  6 AA,  0 Shurikens (2.5 v 7.5k)                n  4 | won   0% | ours left   0%, theirs left  61% | Shurikens lost  0.0 | most stunned at once   0%
+  6 AA, 10 Shurikens (2.5 v 7.5k)                n  4 | won   0% | ours left   0%, theirs left  70% | Shurikens lost  6.8 | most stunned at once  22%
+  6 AA, 20 Shurikens (2.5 v 7.5k)                n  4 | won   0% | ours left  25%, theirs left  48% | Shurikens lost  7.8 | most stunned at once  54%
+  6 AA, 30 Shurikens (2.5 v 7.5k)                n  4 | won  25% | ours left  30%, theirs left  40% | Shurikens lost  5.2 | most stunned at once  56%
+  6 AA, 40 Shurikens (2.5 v 7.5k)                n  4 | won  25% | ours left  35%, theirs left  39% | Shurikens lost  9.0 | most stunned at once  63%
+timing: the Shurikens go in when the grounds are this far apart (700 in the grid)
+  0 AA, 20 Shurikens (2.5 v 5.0k) gap  400       n  4 | won 100% | ours left  44%, theirs left   6% | Shurikens lost  0.0 | most stunned at once  54%
+  0 AA, 20 Shurikens (2.5 v 5.0k) gap 1500       n  4 | won 100% | ours left  57%, theirs left   0% | Shurikens lost  0.0 | most stunned at once  66%
+  0 AA, 30 Shurikens (2.5 v 5.0k) gap  400       n  4 | won 100% | ours left  47%, theirs left   1% | Shurikens lost  0.0 | most stunned at once  57%
+  0 AA, 30 Shurikens (2.5 v 5.0k) gap 1500       n  4 | won 100% | ours left  61%, theirs left   1% | Shurikens lost  0.0 | most stunned at once  73%
+  4 AA, 20 Shurikens (2.5 v 5.0k) gap  400       n  4 | won 100% | ours left  44%, theirs left  17% | Shurikens lost  4.8 | most stunned at once  56%
+  4 AA, 20 Shurikens (2.5 v 5.0k) gap 1500       n  4 | won 100% | ours left  51%, theirs left  13% | Shurikens lost  5.0 | most stunned at once  63%
+  4 AA, 30 Shurikens (2.5 v 5.0k) gap  400       n  4 | won 100% | ours left  47%, theirs left  13% | Shurikens lost  5.5 | most stunned at once  53%
+  4 AA, 30 Shurikens (2.5 v 5.0k) gap 1500       n  4 | won 100% | ours left  68%, theirs left  14% | Shurikens lost  5.0 | most stunned at once  74%
+ladder: more ground instead of Shurikens
+  0 AA,  0 Shurikens (3.3 v 5.0k)                n  4 | won   0% | ours left   0%, theirs left  44% | Shurikens lost  0.0 | most stunned at once   0%
+  4 AA,  0 Shurikens (3.3 v 5.0k)                n  4 | won   0% | ours left   0%, theirs left  49% | Shurikens lost  0.0 | most stunned at once   0%
+  0 AA,  0 Shurikens (4.0 v 5.0k)                n  4 | won   0% | ours left   0%, theirs left  31% | Shurikens lost  0.0 | most stunned at once   0%
+  4 AA,  0 Shurikens (4.0 v 5.0k)                n  4 | won   0% | ours left   0%, theirs left  44% | Shurikens lost  0.0 | most stunned at once   0%
+  0 AA,  0 Shurikens (5.0 v 5.0k)                n  4 | won  25% | ours left   7%, theirs left  18% | Shurikens lost  0.0 | most stunned at once   0%
+  4 AA,  0 Shurikens (5.0 v 5.0k)                n  4 | won  75% | ours left  23%, theirs left  12% | Shurikens lost  0.0 | most stunned at once   0%

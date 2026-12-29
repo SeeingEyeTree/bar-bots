@@ -21,7 +21,13 @@ local P = {
     -- Metal extraction.  "squares": the engine rule -- each extractor owns the 16-elmo metal-map squares within its
     -- extractRange (a square goes to the deepest extractor, ties to the oldest) and yields extractsMetal x metal x
     -- squares.  "constant": a fixed m/s per type (MEX_CONST).
+    -- "spots" (2026-12-10, metal-spot maps; eco_sim.py --map <maps/duel_maps.json name> sets it with SPOTS): a mex yields extractsMetal x the
+    -- spot's metal when it stands within SPOT_R of a spot no deeper extractor holds, else nothing.  Spots are published as the BAR
+    -- resource-spot game rules params (mex_count, mex_x<i> ...).
     MEX_MODE      = "squares",
+    SPOTS         = nil,     -- { {x, z, metal}, ... } (eco_sim.py --map)
+    SPOT_R        = 64,
+    MAP_NAME      = "Full Metal Plate 1.7",
     METAL_PER_SQUARE = 592.5, -- [UMAP] metalAtStart (GetMetalAmount).  cormex: 0.001 x 592.5 x 4 squares (extractRange 24) = 2.37
     MEX_CONST     = { cormex = 2.37, cormoho = 9.48 },   -- knowledge/economy_numbers.md (user, FMP)
     -- Reach: a builder works on a target when 2D distance <= buildDistance + target radius (+ RANGE_PAD).
@@ -33,6 +39,11 @@ local P = {
     START_MOVE_FRAMES = 15,  -- a standing mobile unit loses this many frames before it moves (take-off, turn, accelerate)
     ARRIVE_FRAMES = 15,      -- ... and this many after it arrives before it builds (decelerate, hover)
     FACTORY_EXIT  = 80,      -- elmos a finished unit is put in front of its factory
+    -- PAD_EXIT (2026-12-21, spine upgrades; game_mechanics 2.5: "Units have to physically walk out of the factory before the next one starts"):
+    -- a lab starts its next unit only once the last one has left its pad, estimated as (half the lab's depth + the unit's radius) / the unit's
+    -- speed + PAD_START_FRAMES.  Not calibrated against the engine yet.  false = off (the next unit starts at once, as before).
+    PAD_EXIT      = false,
+    PAD_START_FRAMES = 15,
     SELFD_FRAMES  = 150,     -- self-destruct countdown when the def has none (5 s)
     -- BAR Builder Priority gadget (luarules/gadgets/unit_builder_priority.lua): every non-commander builder is LOW
     -- priority (stock widget unit_builder_priority.lua); low-priority builders are switched fully on or off in a stable

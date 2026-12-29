@@ -306,6 +306,7 @@ M.GRID_INTERRUPTS = {
 -- Callers add M.BalanceInterrupts() to their interrupt list; all are lowest priority, below
 -- every stall interrupt, and never preempt.  `res` may carry smoothed values
 -- (metalIncomeS / metalPullS / energyIncomeS / energyPullS); the raw ones are the fallback.
+M.FOREIGN_IDLE = false  -- a builder whose first order is a stock widget's GUARD / PATROL / FIGHT / foreign REPAIR counts as idle (Update)
 M.SINGLE_ORDER_GRACE = 0 -- frames a single-builder session waits after an order before judging the builder idle (0 = off)
 M.BALANCE_HORIZON = 30   -- seconds
 M.BALANCE_BP_U    = 0.8  -- both resources under this utilization -> build nano (BP)
@@ -915,6 +916,18 @@ function M.Update(state, frame, resources)
 
     local cmds   = Spring.GetUnitCommands(builderID, 1)
     local isBusy = cmds and #cmds > 0
+    -- FOREIGN_IDLE (2026-12-15, real games only): BAR's stock idle-builder widgets give a builder that is idle for a moment a GUARD / REPAIR / FIGHT
+    -- order; read as "busy", the session never gave its next item (t1g_18a: the nano columns' air lab con held "40,25" for minutes).  A first
+    -- order of GUARD / PATROL / FIGHT, or a REPAIR of something that is not one of this session's frames, counts as idle: the next order replaces it.
+    if isBusy and M.FOREIGN_IDLE then
+        local c = cmds[1]
+        local id = c and c.id
+        if id == 25 or id == 15 or id == 16 then isBusy = false
+        elseif id == CMD_REPAIR then
+            local tgt = c.params and c.params[1]
+            if not (tgt and state.itemByFrame and state.itemByFrame[tgt]) and not (state.currentTask and state.currentTask.frameID == tgt) then isBusy = false end
+        end
+    end
 
     -- SINGLE_ORDER_GRACE (2026-10-08, 0 = off): an order takes ~20+ frames to show in the builder's queue, and this
     -- runs every 10, so a builder that was JUST ordered read as idle and got a second, different order (the user saw
@@ -1341,7 +1354,7 @@ local function FindClaimable(state, builderID, frame, res)
                 if not bx then return item end   -- no position: keep strict order
                 -- The opening runs in blueprint order, full stop.  Reordering it by
                 -- distance puts builders on each other's sites and boxes them in.
-                if (item.idx or 0) <= OPENING_ITEMS then return item end
+                if (item.idx or 0) <= OPENING_ITEMS and not state.noOpening then return item end   -- (state.noOpening: nearest first from item 1)
                 if InBuildRange(bDefID, bx, bz, item) then return item end
                 if seen < CLAIM_LOOKAHEAD then
                     local dx, dz = item.wx - bx, item.wz - bz
@@ -1648,6 +1661,29 @@ local function ServiceBuilder(state, builderID, frame, res)
             DropClaim(state, item, "pending")
             return false
         end
+        -- PLACE-AND-GO (state.placeGo = n, 2026-12-21, slot_spine AIR_BUILD; the bands' rule, line_crew PLACE_NANOS): a builder that flies (or
+        -- any, with state.placeGoAll) leaves a frame it placed to the nanos once n finished nanos reach it for every frame already left to
+        -- them nearby, and places its next item at once -- its own build power is small; placing frames is what it is for.
+        if state.placeGo and (state.placeGoAll or (UnitDefs[Spring.GetUnitDefID(builderID) or -1] or {}).canFly) and not item.placeGoTried then
+            item.placeGoTried = true
+            local nanos = NanosInRange(item.wx, item.wz, builderID)
+            local wip = 0
+            for i = 1, #state.queue do
+                local o = state.queue[i]
+                if o ~= item and o.status == "released" and o.frameID and math.abs(o.wx - item.wx) <= 400 and math.abs(o.wz - item.wz) <= 400 then wip = wip + 1 end
+            end
+            if #nanos >= state.placeGo * (wip + 1) then
+                local took = 0
+                for i = 1, #nanos do
+                    if NANO.Assist(NANO.PRIO.HANDOFF, nanos[i], item.frameID) then took = took + 1 end
+                end
+                if took > 0 then
+                    state.placeGoN = (state.placeGoN or 0) + 1
+                    DropClaim(state, item, "released")
+                    return false
+                end
+            end
+        end
         -- Handing a frame over only works if someone can actually finish it.
         -- While stalling, no build power is applied to ANY frame, assigned nanos
         -- included, and an unworked frame decays away.
@@ -1870,6 +1906,7 @@ function M.AddBuilder(state, unitID)
 end
 
 function M.RemoveBuilder(state, unitID)
+    if state.helpOf then state.helpOf[unitID] = nil end
     if not state.distributed or not unitID then return false end
     local item = state.claimOf[unitID]
     if item then
@@ -1946,6 +1983,57 @@ function M.OnUnitDestroyed(state, unitID)
     end
 end
 
+-- M.TEAM_BUILD (2026-12-15, user: "Don't build a nano with one con have ~3 build the same one"; game t1g_33a: 52 spine nanos took over 45 s, one
+-- con a frame): in a distributed session a free builder first HELPS an item another builder of the session is on (REPAIR its frame; waits by
+-- it until the frame is up, at most TEAM_WAIT frames) while that item has fewer than TEAM_BUILD builders, and only then claims a new item.
+-- nil / 1 = off.  Set by macro_runtime PLACER_TEAM_BUILD.
+M.TEAM_BUILD = nil
+local TEAM_WAIT, TEAM_REACH = 15 * 30, 700
+local function TeamHelp(state, bid, frame)
+    local T = M.TEAM_BUILD
+    if not T or T <= 1 then return false end
+    state.helpOf = state.helpOf or {}
+    local h = state.helpOf[bid]
+    if h then
+        local it = h.item
+        if it.status ~= "built" and it.status ~= "skipped" and it.claimedBy then
+            if it.frameID and Spring.GetUnitDefID(it.frameID) and Spring.GetUnitIsBeingBuilt(it.frameID) then
+                if h.frameID ~= it.frameID then
+                    h.frameID = it.frameID
+                    Spring.GiveOrderToUnit(bid, CMD_REPAIR, { it.frameID }, {})
+                end
+                return true
+            elseif not it.frameID and frame - h.since <= TEAM_WAIT then
+                return true                                  -- (the item's builder is walking to it: wait for the frame)
+            end
+        end
+        state.helpOf[bid] = nil
+    end
+    local bDefID = Spring.GetUnitDefID(bid)
+    local bx, _, bz = Spring.GetUnitPosition(bid)
+    if not (bDefID and bx) then return false end
+    local count = {}
+    for _, hh in pairs(state.helpOf) do count[hh.item] = (count[hh.item] or 0) + 1 end
+    local best, bd
+    for _, it in ipairs(state.queue) do
+        if it.claimedBy and it.claimedBy ~= bid and it.act ~= "reclaim" and it.status ~= "built" and it.status ~= "skipped"
+           and 1 + (count[it] or 0) < T and CanBuild(bDefID, it.defID) then
+            local dx, dz = it.wx - bx, it.wz - bz
+            local d2 = dx * dx + dz * dz
+            if d2 <= TEAM_REACH * TEAM_REACH and (not bd or d2 < bd) then best, bd = it, d2 end
+        end
+    end
+    if not best then return false end
+    state.helpOf[bid] = { item = best, since = frame }
+    if best.frameID and Spring.GetUnitDefID(best.frameID) and Spring.GetUnitIsBeingBuilt(best.frameID) then
+        state.helpOf[bid].frameID = best.frameID
+        Spring.GiveOrderToUnit(bid, CMD_REPAIR, { best.frameID }, {})
+    else
+        Spring.GiveOrderToUnit(bid, CMD_MOVE, { best.wx, Spring.GetGroundHeight(best.wx, best.wz) or 0, best.wz }, {})
+    end
+    return true
+end
+
 function M.UpdateDistributed(state, frame, resources)
     state.lastFrame = frame
 
@@ -1972,13 +2060,18 @@ function M.UpdateDistributed(state, frame, resources)
             -- promote it straight to "claimed" instead of re-searching and
             -- re-issuing -- no new order needed, just start tracking its progress.
             local nextItem = state.shiftNext[bid]
-            if nextItem and nextItem.reservedBy == bid and nextItem.status == "pending" then
+            -- The builder can start it before this tick (OnUnitCreated: "started", nobody's claim).  It is still this builder's: it used to fall
+            -- through to a fresh, unqueued order for the item after it, which threw the new frame away (2026-12-22: the opening lost its second
+            -- mex or wind in 1 game of 4; tests/test_placer_promote.lua).
+            local up = nextItem and nextItem.status == "started" and nextItem.frameID and Spring.GetUnitDefID(nextItem.frameID)
+            if nextItem and nextItem.reservedBy == bid and (nextItem.status == "pending" or up) then
                 state.shiftNext[bid]   = nil
                 nextItem.reservedBy    = nil
                 nextItem.claimedBy     = bid
                 nextItem.orderFrame    = frame
-                nextItem.status        = "claimed"
+                nextItem.status        = up and "started" or "claimed"
                 state.claimOf[bid]     = nextItem
+                if up then state.promotedUp = (state.promotedUp or 0) + 1 end
                 if DEBUG then
                     Spring.Echo(string.format("[BP] promoted shift-queued item#%d %s for builder %d",
                         nextItem.idx or 0, tostring(nextItem.n), bid))
@@ -1991,8 +2084,10 @@ function M.UpdateDistributed(state, frame, resources)
             else
                 if nextItem and nextItem.reservedBy == bid then nextItem.reservedBy = nil end
                 state.shiftNext[bid] = nil
-                local item = FindClaimable(state, bid, frame, resources)
-                if item then IssueDistTask(state, bid, item, frame) end
+                if not TeamHelp(state, bid, frame) then
+                    local item = FindClaimable(state, bid, frame, resources)
+                    if item then IssueDistTask(state, bid, item, frame) end
+                end
             end
         end
     end

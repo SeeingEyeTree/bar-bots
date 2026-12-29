@@ -95,6 +95,7 @@ function M.Install(X)
         local C = T.CFG
         local SP = T.spineOn and T.spineMod
         if not (SP and SP.ConWanted and SP.AdoptCon) or S.given >= (C.LANE_CON_TO_SPINE or 0) then return end
+        if SP.IsOpen and not SP.IsOpen() then return end      -- (2026-12-15: only to an OPEN spine -- cons handed to a shut one stood idle)
         local wanted = SP.ConWanted()
         -- (the forward spine, slot_spine GRID: also when it just wants builders -- floating metal, a job with none: any done line con that can
         -- place its vehicle plant / nanos)

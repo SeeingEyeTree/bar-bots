@@ -22,6 +22,8 @@ M.UNITS = {
     { n = "corlevlr", cat = "heavy", q = 1, behaviors = { "range_kite" } },
     { n = "corcan",   cat = "heavy", q = 2 },
     { n = "corshiva", cat = "heavy", q = 3 },
+    -- artillery beside the Shivas (user 2026-12-23: "5 shiva 1 Catapult ... deal lots of damage to an area but don't kill anything"); asked for only by needs.lua SHIVA
+    { n = "corcat",   cat = "siege", q = 1 },
     -- dragons (2026-11-27: the sink's job moves into the spine -- user: "The spine can just make bot labs t2 air and dragons itself")
     { n = "corcrwh",  cat = "dragon", q = 1, behaviors = { "dragon_raid", "dragon_defend" } },
     { n = "cordecom", cat = "decoy",  q = 1 },     -- decoy commanders: build power that guards (assists) the Dragon labs (lab_rules SPINE_DECOYS)

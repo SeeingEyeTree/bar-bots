@@ -28,6 +28,8 @@ M.DEFAULT_OFF = {
     SPY   = true,   -- spy_bomb / crush
     BEH   = true,   -- named no-op behaviours (gator_raid / brute_raid) head counts
     RKITE = true,   -- range_kite steps
+    FLDX  = true,   -- fields.lua: one row per field square that becomes a nano (2026-12-20)
+    BT2D  = true,   -- band_t2.lua: a row every 10 s for the first working T2 areas (items, frames, the area's own nanos, the con, banks) (2026-12-21)
 }
 
 local on = {}

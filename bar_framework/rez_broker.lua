@@ -56,7 +56,16 @@ M.CFG = {
     FRIEND_LEASH   = 1.6,    -- x REPAIR_RADIUS: a friend that walks further than this is dropped
     RESURRECT      = false,  -- user 2026-10-31: reclaim only for now.  true: an armed wreck is RESURRECTED while the metal bank is above RESURRECT_BANK ...
     RESURRECT_BANK = 0.50,
+    -- FLOAT { ON_S, OFF_S, MIN } (user 2026-12-23: "have rez bots reclaim insted of rez if metal is not floatin ... better to reclaim a t1 unit and make a t2 one"; false = off):
+    -- raise wrecks only while metal floats: from a bank of ON_S seconds of our income (at least MIN) until it is under OFF_S seconds.  It replaces the three RESURRECT_* rules
+    -- here and is asked by contest.lua (M.Floating).  Seconds, not a share of the storage: storage grows to 250k
+    FLOAT          = false,
     RESURRECT_KEEP = 0.35,   -- ... and a resurrect already under way goes back to reclaim below this share
+    -- RESURRECT_FRONT (2026-12-16, user: "need rez bots to rez units on the enemy side or reclaim only if eco can spend extra m ... reclaim to full
+    -- power eco but then rez units on the enemy side to build units closer to the front"): a resurrectable wreck at least this share of the way
+    -- from our home to the enemy (map_model Forward / Dist) is RESURRECTED whatever the bank (with RESURRECT on; the bank rule above stays for
+    -- the rest).  false = off.
+    RESURRECT_FRONT = false,
     SPREAD_FRIENDS = true,   -- another bot is already repairing this friend: prefer a different one
     QUEUE          = true,   -- keep the next wreck / friend queued behind the current one (two jobs deep)
     RECLAIM_MIN    = 15,     -- metal left in a wreck before it is worth the walk
@@ -73,6 +82,9 @@ M.CFG = {
     BLIP_FRESH     = 300,    -- a moving radar dot counts as an enemy for this long
     OWN_FRAC       = 0.5,    -- wrecks are allowed on our half ...
     ARMY_REACH     = 1200,   -- ... or within this of one of our ground combat units (the reclaim is in the fight, and on the enemy side it counts double)
+    -- FRONT { CLEAR, MEND_R } (user 2026-12-24: "it also made rez bots but did not send them forward ... it can reclaim if we control the area or just repair damaged units on the front"; false = off):
+    -- the bots follow the raiders' body too; a wreck no further on than that body with no enemy known within CLEAR is ours to eat; a damaged raider within MEND_R is repaired though it moves
+    FRONT          = false,
     EVADE_R        = 500,    -- an enemy that can hit ground this close: walk away from it (urgent)
     EVADE_STEP     = 500,
     FOLLOW_K       = 800,    -- follow score = group value / (distance to its fight + FOLLOW_K)
@@ -114,6 +126,7 @@ local healedSeen = {}         -- [unit] = true once it has gained hp from us (he
 function M.Init(o)
     RC, MM, ARMY, EI, UQ = o.RC, o.MM, o.ARMY, o.EI, o.UQ
     M.homeFn = o.home
+    M.extraFn, M.frontFn = o.extra, o.front
     combat = o.combat or {}
     for k, v in pairs(o.cfg or {}) do M.CFG[k] = v end
     state, wreckBusy, friendBusy, stats, lastLog = {}, {}, {}, { switches = 0 }, -1e9
@@ -161,6 +174,27 @@ local function BankFrac()
     return 0
 end
 
+-- nil without FLOAT
+local fl = { f = -1, on = false }
+function M.Floating()
+    local F = Cfg("FLOAT")
+    if not F then return nil end
+    local frame = Spring.GetGameFrame()
+    if frame - fl.f >= 30 or fl.f < 0 then
+        fl.f = frame
+        local cur, _, _, inc = Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")
+        cur, inc = cur or 0, inc or 0
+        local on
+        if fl.on then on = cur > (F.OFF_S or 4) * inc else on = cur > math.max(F.MIN or 1500, (F.ON_S or 10) * inc) end
+        if on ~= fl.on then
+            fl.on = on
+            Spring.Echo(string.format("[RB] %d:%02d metal %s (%.0f banked, %.0f/s): rez bots %s wrecks", math.floor(frame / 1800), math.floor(frame / 30) % 60,
+                on and "floats" or "is short", cur, inc, on and "RAISE" or "RECLAIM"))
+        end
+    end
+    return fl.on
+end
+
 local function MaxUnits() return Game and Game.maxUnits or 32000 end
 
 local function Forward(x, z) return (MM.Forward and MM.Forward(x, z)) or 0 end
@@ -192,6 +226,7 @@ end
 -- does not push a rez bot away.  The same rule is applied to every move point and repair target, and to EVADE.
 
 local enemyGrid, armyGrid = {}, {}   -- this pass: cell -> { {x, z}... }
+local extra, frontAt = {}, nil       -- FRONT: the raiders (uid -> defID), and how far on their body stands
 local CELL = 500
 
 local function Key(cx, cz) return cx * 100003 + cz end
@@ -240,6 +275,15 @@ local function BuildGrids()
             if x then GridAdd(armyGrid, x, z) end
         end
     end
+    extra, frontAt = Cfg("FRONT") and M.extraFn and M.extraFn() or {}, nil
+    for uid in pairs(extra) do
+        local x, _, z = Spring.GetUnitPosition(uid)
+        if x then GridAdd(armyGrid, x, z) end
+    end
+    if Cfg("FRONT") and M.frontFn then
+        local x, z, n = M.frontFn()
+        if x and (n or 0) >= 3 then frontAt = Forward(x, z) end
+    end
 end
 
 -- no known enemy unit within ENEMY_CLEAR of (x, z)
@@ -253,6 +297,7 @@ local function Allowed(x, z)
     if not Clear(x, z) then return false end
     if not (MM.Forward and MM.Dist) then return true end
     if Forward(x, z) <= Cfg("OWN_FRAC") * (MM.Dist() or 0) then return true end
+    if frontAt and Forward(x, z) <= frontAt and GridNear(enemyGrid, x, z, Cfg("FRONT").CLEAR or 1000) == nil then return true end
     return GridNear(armyGrid, x, z, Cfg("ARMY_REACH")) ~= nil
 end
 
@@ -316,8 +361,13 @@ local function PickWreck(x, z, exclude)
     return best
 end
 
+local function FrontWreck(w)
+    local F = Cfg("RESURRECT_FRONT")
+    return F and w.x and MM.Dist and Forward(w.x, w.z) >= F * MM.Dist() or false
+end
 local function WreckCmd(w)
-    if Cfg("RESURRECT") and w.rez and BankFrac() > Cfg("RESURRECT_BANK") then return CMD_RESURRECT end
+    if Cfg("FLOAT") then return Cfg("RESURRECT") and w.rez and M.Floating() and CMD_RESURRECT or CMD_RECLAIM end
+    if Cfg("RESURRECT") and w.rez and (BankFrac() > Cfg("RESURRECT_BANK") or FrontWreck(w)) then return CMD_RESURRECT end
     return CMD_RECLAIM
 end
 
@@ -361,7 +411,9 @@ local WRECK = {
     end,
     refresh = function(bot, st)
         local t = st.target
-        if t.cmd == CMD_RESURRECT and BankFrac() < Cfg("RESURRECT_KEEP") then t.cmd = CMD_RECLAIM end   -- bank ran down: reclaim instead
+        if Cfg("FLOAT") then
+            if t.cmd == CMD_RESURRECT and not M.Floating() then t.cmd = CMD_RECLAIM end
+        elseif t.cmd == CMD_RESURRECT and BankFrac() < Cfg("RESURRECT_KEEP") and not (wreckByID[t.fid] and FrontWreck(wreckByID[t.fid])) then t.cmd = CMD_RECLAIM end   -- bank ran down: reclaim instead
         -- KPF 48: still walking to it and a wreck turned up on the way: take that one first, this one queued behind it
         if (Cfg("NEAR_R") or 0) > 0 or (Cfg("DETOUR") or 0) > 0 then
             local fx, fz = FeatureXZ(t.fid)
@@ -395,7 +447,7 @@ local WRECK = {
 
 -- a friend worth repairing from this bot: not air (rez_crew), not chased, where a rez bot may go
 local function Repairable(fid)
-    if IsAir(fid) or not Still(fid) then return false end
+    if IsAir(fid) or not Still(fid) and not extra[fid] then return false end
     local x, _, z = Spring.GetUnitPosition(fid)
     return x ~= nil and Allowed(x, z)
 end
@@ -409,7 +461,9 @@ local function FriendValid(bot, fid)
     local d2 = Dist2(fx, fz, bot.x, bot.z)
     if d2 > (RC.REPAIR_RADIUS * Cfg("FRIEND_LEASH")) ^ 2 then return false end
     -- no chase: a friend on the move that is out of build reach is let go
-    if not Still(fid) and d2 > (BuildRange(bot.uid) + Cfg("REPAIR_REACH")) ^ 2 then return false end
+    local reach = BuildRange(bot.uid) + Cfg("REPAIR_REACH")
+    if extra[fid] then reach = math.max(reach, Cfg("FRONT").MEND_R or 500) end
+    if not Still(fid) and d2 > reach ^ 2 then return false end
     return true
 end
 
@@ -849,9 +903,9 @@ function M.Update(frame, frontX, frontZ)
         local parts = {}
         for name, n in pairs(counts) do parts[#parts + 1] = name .. "=" .. n end
         table.sort(parts)
-        Spring.Echo(string.format("[RB] %d:%02d rez bots=%d %s switches=%d onway=%d queued=%d want=%d reclaim=%.0f (%d wrecks) repair=%.0f groups=%d patients=%d healed=%.0fhp (%.0fm, %d units; push %.0fhp %.0fm)",
+        Spring.Echo(string.format("[RB] %d:%02d rez bots=%d %s switches=%d onway=%d queued=%d want=%d reclaim=%.0f (%d wrecks; %.0f seen in all) repair=%.0f groups=%d patients=%d healed=%.0fhp (%.0fm, %d units; push %.0fhp %.0fm)",
             math.floor(frame / 1800), math.floor(frame / 30) % 60, #ids, table.concat(parts, " "), stats.switches, stats.onway or 0, queued,
-            demand.want, reclaim, #wrecks, repair, #follow.groups, (function() local n = 0; for _ in pairs(patients) do n = n + 1 end; return n end)(),
+            demand.want, reclaim, #wrecks, (function() local m = 0; for _, w in ipairs(allWrecks) do m = m + w.metal end; return m end)(), repair, #follow.groups, (function() local n = 0; for _ in pairs(patients) do n = n + 1 end; return n end)(),
             healed.hp, healed.metal, healed.units, healed.pushHp, healed.pushMetal))
     end
 end

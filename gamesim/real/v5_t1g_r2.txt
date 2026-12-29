@@ -1,0 +1,120 @@
+Write dir : C:\Users\malco\AppData\Local\Temp\bottest_20261213_145124_26380  (single client)
+Map       : Full Metal Plate 1.7
+Bot 0     : CORE_v5  (3 files)
+Bot 1     : CORE_T1G  (3 files)
+Speed     : 2-1000x, holding the order round trip near 30 frames
+Core      : 6 (mask 64)
+  [T0] lab_controller.lua -> "Lab Controller T0"
+  [T0] macro_controller.lua -> "Macro Controller T0"
+  [T0] unit_controller.lua -> "Unit Controller T0"
+  [T1] lab_controller.lua -> "Lab Controller T1"
+  [T1] macro_controller.lua -> "Macro Controller T1"
+  [T1] unit_controller.lua -> "Unit Controller T1"
+  WARNING: BAR stock widgets not found in the game archive: cmd_guard_transport_factory.lua, cmd_transport_preserve_commands.lua, unit_load_own_moving.lua
+  BAR stock automation widgets: 19 x 2 teams
+  BAR display widgets disabled: 194
+  PID 23336; running for up to 1125s.
+
+  run  0s  run  2s  run  4s  run  6s  run  8s  run  10s  run  12s  run  14s  run  16s  run  18s  run  20s  run  22s  run  24s  run  26s  run  28s  run  30s  run  32s  run  34s  run  36s  run  38s  run  40s  run  42s  run  44s  run  46s  run  48s  run  50s  run  52s  run  54s  run  56s  run  58s  run  60s  run  62s  run  64s  run  66s  run  68s  run  70s  run  72s  run  74s  run  76s  run  78s  run  80s  run  82s  run  84s  run  86s  run  88s  run  90s  run  92s  run  94s  run  96s  run  98s  run  100s  run  102s  run  104s  run  106s  run  108s  run  110s  run  112s  run  114s  run  116s  run  118s  run  120s  run  122s  run  124s  run  126s  run  128s  run  130s  run  132s  run  134s  run  136s  run  138s  run  140s  run  142s  run  144s  run  146s  run  148s  run  150s  run  152s  run  154s  run  156s  run  158s  run  160s  run  162s  run  164s  run  166s  run  168s  run  170s  run  172s  run  174s  run  176s  run  178s  run  180s  run  182s  run  184s  run  186s  run  188s  run  190s  run  192s  run  194s  run  196s  run  198s  run  200s  run  202s  run  204s  run  206s  run  208s  run  210s  run  212s  run  214s  run  216s  run  218s  run  220s  run  222s  run  224s  run  226s  run  228s  run  230s  run  232s  run  234s  run  236s  run  238s  run  240s  run  242s  run  244s  run  246s  run  248s  run  250s  run  252s  run  254s  run  256s  run  258s  run  260s  run  262s  run  264s  run  266s  run  268s  run  270s  run  272s  run  274s  run  276s  run  278s  run  280s  run  282s  run  284s  run  286s  run  288s  run  290s  run  292s  run  294s  run  296s  run  298s  run  300s  run  302s  run  304s  run  306s  run  308s  run  310s  run  312s  run  314s  run  316s  run  318s  run  320s  run  322s  run  324s  run  326s  run  328s  run  330s  run  332s  run  334s  run  336s  run  338s  run  340s  run  342s  run  344s  run  346s  run  348s  run  350s  run  352s  run  354s  run  356s  run  358s  run  360s  run  362s  run  364s  run  366s  run  368s  run  370s  run  372s  run  374s  run  376s  run  378s  run  380s  run  382s  run  384s  run  386s  run  388s  run  390s  run  392s  run  394s  run  396s  run  398s  run  400s  run  402s  run  404s  run  406s  run  408s  run  410s  run  412s  run  414s  run  416s  run  418s  run  420s  run  422s  run  424s  run  426s  run  428s  run  430s  run  432s  run  434s  run  436s  run  438s  run  440s  run  442s  run  444s  run  446s  run  448s  run  450s  run  452s  run  454s  run  456s  run  458s  run  460s  run  462s  run  464s  run  466s  run  468s  run  470s  run  472s  run  474s  run  476s  run  478s  run  480s  run  482s  run  484s  run  486s  run  488s  run  490s  run  492s  run  494s  run  496s  run  498s  run  500s  run  502s  run  504s  run  506s  run  508s  run  510s  run  512s  run  514s  run  516s  run  518s  run  520s  run  522s  run  524s  run  526s  run  528s  run  530s  run  532s  run  534s  run  536s  run  538s  run  540s  run  542s  run  544s  run  546s  run  548s  run  550s  run  552s  run  554s  run  556s  run  558s  run  560s  run  562s  run  564s  run  566s  run  568s  run  570s  run  572s  run  574s  run  576s  run  578s  run  580s  run  582s  run  584s  run  586s  run  588s  run  590s  run  592s  run  594s  run  596s  run  598s  run  600s  run  602s  run  604s  run  606s  run  608s  run  610s  run  612s  run  614s  run  616s  run  618s  run  620s  run  622s  run  624s  run  626s  run  628s  run  630s  run  632s  run  634s  run  636s  run  638s  run  640s  run  642s  run  644s  run  646s  run  648s  run  650s  run  652s  run  654s  run  656s  run  658s  run  660s  run  662s  run  664s  run  666s  run  668s  run  670s  run  672s  run  674s  run  676s  run  678s  run  680s  run  682s  run  684s  run  686s  run  688s  run  690s  run  692s  run  694s  run  696s  run  698s  run  700s  run  702s  run  704s  run  706s  run  708s  run  710s  run  712s  run  714s  run  716s  run  718s  run  720s  run  722s  run  724s  run  726s  run  728s  run  730s  run  732s  run  734s  run  736s  run  738s  run  740s  run  742s  run  744s  run  746s  run  748s  run  750s  run  752s  run  754s  run  756s  run  758s  run  760s  run  762s  run  764s  run  766s  run  768s  run  770s  run  772s  run  774s  run  776s  run  778s  run  780s  run  782s  run  784s  run  786s  run  788s  run  790s  run  792s  run  794s  run  796s  run  798s  run  800s  run  802s  run  804s  run  806s  run  808s  run  810s  run  812s  run  814s  run  816s  run  818s  run  820s  run  822s  run  824s  run  826s  run  828s  run  830s  run  832s  run  834s  run  836s  run  838s  run  840s  run  842s  run  844s  run  846s  run  848s  run  850s  run  852s  run  854s  run  856s  run  858s  run  860s  run  862s  run  864s  run  866s  run  868s  run  870s  run  872s  run  874s  run  876s  run  878s  run  880s  run  882s  run  884s  run  886s  run  888s  run  890s  run  892s  run  894s
+Exited after 896s.
+
+============================================================
+RESULTS
+============================================================
+Result  : DRAW  [phi_tied]
+
+Non-commander units built (cumulative):
+  Team 0 (CORE_v5): 4754
+  Team 1 (CORE_T1G): 4965
+
+End score (frames 36000/36000, frame):
+  Team 0: score   447122 = army 170386 (905 units) + eco 276736 (metal income 4612.3/s)
+  Team 1: score   394696 = army 189524 (1184 units) + eco 205172 (metal income 3419.5/s)
+
+State value phi (bot_score.py v4, report only) at frames 7200, 10800, 14400, 18000:
+  Team 0:    3,953     9,309    17,433    32,398
+  Team 1:    3,473     9,330    15,423    17,436
+
+Order latency (game frames, 30 = 1 game-second; opening = first 4 min):
+  Team 0: opening 11  median 1  worst 29
+
+Game speed (auto): min 0.4x  median 2.5x  max 55.9x
+
+Sanity check (1 game-minute):
+  [PASS] Team 0 (CORE_v5): 8 built  8 alive at 1 min
+  [PASS] Team 1 (CORE_T1G): 9 built  9 alive at 1 min
+
+Lua errors detected (2):
+  [t=00:00:19.951180][f=-000001] LuaUI: bound F11 to the widget selector
+  [t=00:00:19.951158][f=-000001] LuaUI: bound F11 to the widget selector
+
+Metal income over time:
+  Team 0 (CORE_v5):
+      9.0 min  metal_inc=231.89  energy_inc=3712.5  metal_stored=74
+     11.0 min  metal_inc=414.38  energy_inc=5609.0  metal_stored=93
+     13.0 min  metal_inc=663.23  energy_inc=9120.0  metal_stored=138
+     15.0 min  metal_inc=1111.16  energy_inc=14535.0  metal_stored=2459
+     17.0 min  metal_inc=2001.80  energy_inc=27057.5  metal_stored=19289
+     19.0 min  metal_inc=3293.84  energy_inc=45907.5  metal_stored=1826
+  Team 1 (CORE_T1G):
+      9.0 min  metal_inc=298.25  energy_inc=4283.0  metal_stored=81
+     11.0 min  metal_inc=586.20  energy_inc=7484.5  metal_stored=139
+     13.0 min  metal_inc=974.39  energy_inc=12325.5  metal_stored=1183
+     15.0 min  metal_inc=1406.57  energy_inc=18756.0  metal_stored=423
+     17.0 min  metal_inc=2237.51  energy_inc=28822.5  metal_stored=962
+     19.0 min  metal_inc=3251.40  energy_inc=40789.0  metal_stored=117262
+
+Army value over time (P0 view):
+  Team 0 (CORE_v5):
+     12.0 min  mv= 107338  alive=951
+     14.0 min  mv= 168956  alive=1463
+     16.0 min  mv= 295702  alive=2105
+     18.0 min  mv= 534228  alive=2794
+     20.0 min  mv= 827379  alive=2988
+  Team 1 (CORE_T1G):
+     12.0 min  mv= 112915  alive=1092
+     14.0 min  mv= 213185  alive=1587
+     16.0 min  mv= 378085  alive=2306
+     18.0 min  mv= 582611  alive=2999
+     20.0 min  mv= 690460  alive=2999
+
+Combat losses (top units by metal lost):
+  Team 0 (CORE_v5):
+    corfus                118x  (424800 metal lost)
+    cormoho               658x  (421120 metal lost)
+    corgator             2088x  (250560 metal lost)
+    cornanotc            1046x  (240580 metal lost)
+    corraid               482x  (113270 metal lost)
+    corcrwh                16x  ( 81600 metal lost)
+  Team 1 (CORE_T1G):
+    corfus                 90x  (324000 metal lost)
+    cormoho               492x  (314880 metal lost)
+    corgator             2438x  (292560 metal lost)
+    cornanotc             846x  (194580 metal lost)
+    corraid               718x  (168730 metal lost)
+    corlevlr              390x  ( 85800 metal lost)
+
+--- Widget load + key events (last 20) ---
+[t=00:14:48.144273][f=0036519] [STATS] destroyed frame=36519 team=1 def=cornanotc mv=230 attacker_team=-1 attacker_def=-
+[t=00:14:48.207879][f=0036521] [STATS] destroyed frame=36521 team=1 def=corraid mv=235 attacker_team=-1 attacker_def=-
+[t=00:14:48.241855][f=0036522] [STATS] destroyed frame=36522 team=1 def=corgator mv=120 attacker_team=-1 attacker_def=-
+[t=00:14:48.242302][f=0036522] [STATS] destroyed frame=36522 team=1 def=corgator mv=120 attacker_team=-1 attacker_def=-
+[t=00:14:48.274195][f=0036523] [STATS] destroyed frame=36523 team=1 def=corgator mv=120 attacker_team=-1 attacker_def=-
+[t=00:14:48.274646][f=0036523] [STATS] destroyed frame=36523 team=1 def=corgator mv=120 attacker_team=-1 attacker_def=-
+[t=00:14:48.340038][f=0036525] [STATS] destroyed frame=36525 team=1 def=corraid mv=235 attacker_team=-1 attacker_def=-
+[t=00:14:48.340673][f=0036525] [STATS] destroyed frame=36525 team=1 def=corraid mv=235 attacker_team=-1 attacker_def=-
+[t=00:14:48.375118][f=0036526] [STATS] destroyed frame=36526 team=1 def=corlevlr mv=220 attacker_team=-1 attacker_def=-
+[t=00:14:48.407339][f=0036527] [STATS] destroyed frame=36527 team=1 def=cornanotc mv=230 attacker_team=-1 attacker_def=-
+[t=00:14:48.441116][f=0036528] [STATS] destroyed frame=36528 team=1 def=corca mv=115 attacker_team=-1 attacker_def=-
+[t=00:14:48.642714][f=0036534] [STATS] destroyed frame=36534 team=1 def=corgator mv=120 attacker_team=-1 attacker_def=-
+[t=00:14:49.016237][f=0036541] [STATS] destroyed frame=36541 team=1 def=corraid mv=235 attacker_team=-1 attacker_def=-
+[t=00:14:49.022924][f=0036543] [STATS] destroyed frame=36543 team=1 def=corgator mv=120 attacker_team=-1 attacker_def=-
+[t=00:14:49.040809][f=0036544] [STATS] destroyed frame=36544 team=1 def=corraid mv=235 attacker_team=-1 attacker_def=-
+[t=00:14:49.041248][f=0036544] [STATS] destroyed frame=36544 team=1 def=corgator mv=120 attacker_team=-1 attacker_def=-
+[t=00:14:49.044771][f=0036546] [STATS] destroyed frame=36546 team=1 def=corlevlr mv=220 attacker_team=-1 attacker_def=-
+[t=00:14:49.140373][f=0036551] [STATS] destroyed frame=36551 team=1 def=cornanotc mv=230 attacker_team=-1 attacker_def=-
+[t=00:14:51.352438][f=0036623] [NetProto::~CNetProtocol] [LocalConnection::Statistics]
+[t=00:14:53.379115][f=0036623] CloseConnection: client connection closed
+============================================================
+
+Result saved to: gamesim/real/v5_t1g_r2.json

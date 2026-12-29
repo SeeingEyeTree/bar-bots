@@ -6,6 +6,8 @@
 --
 -- Driven by ecosim/runner.lua: W.Init(P, defs), then per frame W.ApplyOrders(frame) and every P.STEP frames W.Step().
 -- Engine callins go out through W.callin(name, ...), set by the runner.
+-- game_sim (ecosim/game_runner.lua) sets the W.on* / W.exec* / W.can* / W.isStunned hooks below; eco_sim leaves them nil, so its
+-- games are unchanged (gamesim/order_check.py).
 
 local W = {}
 local P
@@ -277,6 +279,7 @@ local function MexSquares(u)
 end
 
 local function MexYield(u)
+    if P.MEX_MODE == "spots" then return (u.d.extractsMetal or 0) * (u.spotMetal or 0) end
     if P.MEX_MODE == "constant" then
         return P.MEX_CONST[u.d.name] or (u.d.extractsMetal or 0) * 2370
     end
@@ -293,7 +296,27 @@ local function RecalcMexTeam(t)
     T.mexInc = s
 end
 
+-- spots mode: the nearest spot within SPOT_R; a deeper extractor takes it from a shallower one (the shallower one then yields nothing)
+local function SpotClaim(u)
+    W.spotOwner = W.spotOwner or {}
+    local best, bd = nil, (P.SPOT_R or 64) ^ 2
+    for i, s in ipairs(P.SPOTS or {}) do
+        local dx, dz = s[1] - u.x, s[2] - u.z
+        local d2 = dx * dx + dz * dz
+        if d2 <= bd then best, bd = i, d2 end
+    end
+    u.spotMetal = 0
+    if not best then return end
+    local o = W.spotOwner[best]
+    local ou = o and W.units[o]
+    if ou and (ou.d.extractsMetal or 0) >= (u.d.extractsMetal or 0) then return end
+    if ou then ou.spotMetal = 0; ou.spotIdx = nil; RecalcMexTeam(ou.team) end
+    W.spotOwner[best] = u.id
+    u.spotIdx, u.spotMetal = best, P.SPOTS[best][3] or 0
+end
+
 local function MexClaim(u)
+    if P.MEX_MODE == "spots" then return SpotClaim(u) end
     if P.MEX_MODE == "constant" then return end
     u.mexSq = MexSquares(u)
     local own = W.mexOwner
@@ -314,6 +337,11 @@ local function MexClaim(u)
 end
 
 local function MexRelease(u)
+    if P.MEX_MODE == "spots" then
+        if u.spotIdx and W.spotOwner and W.spotOwner[u.spotIdx] == u.id then W.spotOwner[u.spotIdx] = nil end
+        u.spotIdx, u.spotMetal = nil, 0
+        return
+    end
     if not u.mexSq then return end
     local own = W.mexOwner
     local freed = {}
@@ -356,6 +384,7 @@ local function TeamList(t)
     return T.list
 end
 W.TeamList = TeamList
+W.HashMoveUnit = function(u) HashMove(u) end
 
 local function Storages(T)
     T.mStor = P.BASE_M_STORAGE + T.unitStorM
@@ -393,6 +422,7 @@ local function NewUnit(defID, team, x, z, facing, beingBuilt, builderID)
         Occupy(u)          -- a factory has canMove = true in its UnitDef, so it never blocked placement here: things were built on labs (2026-10-30)
     end
     if beingBuilt then W.frames[id] = true; u.fk = HashAdd(W.frameHash, u) end
+    if W.onNew then W.onNew(u) end
     return u
 end
 
@@ -444,6 +474,7 @@ end
 
 function W.Kill(u, reason, attackerID)
     if not W.units[u.id] then return end
+    if W.onKill then W.onKill(u, reason, attackerID) end
     if u.built then UnfinishEcon(u) end
     Unoccupy(u)
     if u.under and not u.built then          -- an unfinished upgrade frame: the mex beneath blocks its square again
@@ -461,7 +492,10 @@ function W.Kill(u, reason, attackerID)
     if u.capFree then T.armyFree = T.armyFree - 1 else T.count = T.count - 1 end
     u.dead = true
     if u.cat ~= "army" then Event("destroyed", { id = u.id, name = u.d.name, reason = reason, x = u.x, z = u.z }) end
+    -- game_sim: the engine's dying unit is still readable during UnitDestroyed (bomb_run credits kills by its position)
+    if W.game or reason == "stress" then W.units[u.id] = u end      -- (stress: a test patch's DestroyUnit)
     W.callin("UnitDestroyed", u.id, u.defID, u.team, attackerID, nil, nil)     -- attackerID: stress_recovery.py kills "as the enemy"
+    if W.game or reason == "stress" then W.units[u.id] = nil end
 end
 
 local function Finish(t)
@@ -532,9 +566,9 @@ W.PStr = PStr
 -- changed nothing (CLAUDE.md "Checking a refactor").
 local orderDump = os.getenv and os.getenv("ECOSIM_ORDER_DUMP")
 local orderDumpFile
-function W.GiveOrder(id, cmd, params, opts)
+function W.GiveOrder(id, cmd, params, opts, team)
     local u = W.units[id]
-    if not u or u.team ~= W.myTeam then return false end
+    if not u or u.team ~= (team or W.myTeam) then return false end
     if orderDump then
         orderDumpFile = orderDumpFile or io.open(orderDump, "w")
         local o = NormOpts(opts)
@@ -607,6 +641,7 @@ local function ApplyOrder(o)
         return
     end
     if STATE_CMDS[cmd] or cmd >= 30000 then
+        if W.onStateCmd then W.onStateCmd(u, cmd, params, opts) end
         if cmd == CMD.ONOFF then u.active = (params[1] or 1) ~= 0 end
         -- BAR builder priority gadget (GameCMD.PRIORITY): {0} low = passive (gets what the stall rule leaves), {1} high = served first
         if cmd == P.CMD_PRIORITY and u.isBuilder and P.PRIORITY and not (u.d.customParams and u.d.customParams.iscommander) then
@@ -716,6 +751,7 @@ local function Pop(u, why)
     table.remove(u.cmds, 1)
     ClearWork(u)
 end
+W.PopCmd = function(u, why) Pop(u, why) end
 
 -- move u toward (x, z), stopping at distance `stop`; returns true when within stop
 local function MoveToward(u, x, z, stop, dt)
@@ -909,6 +945,7 @@ end
 local function ExecLoad(u, c, dt)
     local t = W.units[c.params[1] or -1]
     if (u.d.transportCapacity or 0) <= 0 or u.cargo or not t or t.carriedBy or t.id == u.id then Pop(u, "cannot load"); return end
+    if W.canLoad and not W.canLoad(u, t) then Pop(u, "cannot load"); return end
     if not MoveToward(u, t.x, t.z, 24, dt) then u.state = "move"; return end
     Unoccupy(t)
     ClearWork(t)
@@ -961,6 +998,7 @@ local function ExecUnit(u, dt)
         return
     end
     local id = c.id
+    if W.execCombat and W.execCombat(u, c, dt) then return end
     if id < 0 then
         if not u.isBuilder then Pop(u); return end
         ExecBuild(u, c, dt)
@@ -998,6 +1036,7 @@ local function ExecFactory(u, dt)
         f = nil
     end
     if not f then
+        if u.padUntil and W.frame < u.padUntil then u.state = "pad"; u.work = nil; return end   -- (PAD_EXIT: the last unit is still on the pad)
         if AtCap(u.team) then u.state = "cap"; return end
         local def = W.defs[-c.id]
         if not def then table.remove(fq, 1); return end
@@ -1084,7 +1123,7 @@ function W.Step(nframes)
     local demands = {}
     for i = 1, #ids do
         local u = units[ids[i]]
-        if u and u.built and not u.carriedBy then         -- a unit in a transport does nothing
+        if u and u.built and not u.carriedBy and not (W.isStunned and W.isStunned(u)) then   -- a unit in a transport (or stunned) does nothing
             if u.fq then ExecFactory(u, dt)
             elseif #u.cmds > 0 or not u.idleNotified then ExecUnit(u, dt) end
             -- engine idle behaviour of static builders (maneuver move state): a nano whose orders give it nothing
@@ -1266,6 +1305,12 @@ function W.Step(nframes)
                     if fac then
                         if fac.fq[1] and -fac.fq[1].id == t.defID then table.remove(fac.fq, 1) end
                         fac.fbuild = nil
+                        if P.PAD_EXIT and (t.d.speed or 0) > 0 then      -- (PAD_EXIT: the lab waits while the unit drives off its pad)
+                            local half = 4 * (fac.d.zsize or fac.d.ysize or 12)
+                            fac.padUntil = W.frame + (P.PAD_START_FRAMES or 15) + math.ceil((half + (t.d.radius or 16)) / t.d.speed * 30)
+                            fac.padN = (fac.padN or 0) + 1
+                            fac.padFrames = (fac.padFrames or 0) + (fac.padUntil - W.frame)
+                        end
                         t.x = t.x + P.FACTORY_EXIT
                         HashMove(t)
                         W.callin("UnitFromFactory", t.id, t.defID, t.team, fac.id, fac.defID, false)

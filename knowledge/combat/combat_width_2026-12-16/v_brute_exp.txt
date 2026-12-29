@@ -1,0 +1,1 @@
+fight_st;spread_line:depth=2,gap=70,at=0.9;spread_line:depth=2,gap=70,fixed=1;spread_line:depth=2,gap=40,fixed=1;spread_line:depth=2,gap=110,fixed=1

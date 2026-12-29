@@ -1,6 +1,16 @@
 # knowledge
 
-Game facts and how the bots are built. Dated session logs live in `sessions/`, not here.
+Game facts, what has been learned about how BAR is played, and how the bots are built. Dated session logs live in `sessions/`, not here.
+
+## `learning/` -- what we are learning (read this after `game_mechanics.md`)
+The project's aim is to learn how BAR / RTS is played (CLAUDE.md, "How we work: learning first").
+| File | What |
+|---|---|
+| `learning/README.md` | the method: one point at a time, the eight-part study (with the abstraction step), which tool answers which part (`/study-point` walks it) |
+| `learning/principles.md` | how the game is played -- each principle with its evidence (user / measured / observed / idea) and source |
+| `learning/concepts.md` | abstractions that generalise across units, factions and tiers (combat width, reinforcement horizon) -- candidates for the user to review |
+| `learning/questions.md` | open questions and hypotheses with a status; the user's points are queued here first |
+| `learning/studies/` | one study per point, `<date>_<topic>.md` |
 
 ## Reference (top level)
 | File | What |
@@ -23,12 +33,13 @@ Game facts and how the bots are built. Dated session logs live in `sessions/`, n
 ## `bots/` -- how a bot is put together
 Arena studies in `combat/`: `combat/sead_2026-11-26.md` (EMP + bomber SEAD vs a flak block: 12x wins with micro, plain FIGHT never; `--set sead`).
 
-Design notes for the bots and framework pieces: `supreme_2026-12-10.md` (SUPREME: Supreme Isthmus team bot, 8 commanders, a planner that searches the eco; spawns picked from the map), `unit_types_2026-12-10.md` (unit types + KNN counterparts across factions, order by type; unit_types_editor.html), `core_t1g_air_2026-11-26.md` (T1 raid opener -> T2 air all-in; NC_AIR_PREP, fighter_screen), `goal_system_2026-11-22.md` (tools + the goal-system stub, the arena's tool tests), `v16_2026-10-09.md` (the main bot), `dragon_eco_2026-10-14.md`,
-`scout_rings_2026-10-12.md`, `session_2026-10-12_stance_framework.md` (stances, behaviours, slot spine),
+Design notes for the bots and framework pieces: **`game_phases_t1.md` (the user's T1 rules: early raid / defend, THE WINDOW -- "most things defended and at least one raid on the other side", ~7-8 min -- then raids with Incisors vs the Brute + rez-bot reclaim contest; the Mariposa rez study; fire rate)**, `supreme_2026-12-10.md` (SUPREME: Supreme Isthmus team bot, 8 commanders, a planner that searches the eco; spawns picked from the map), `unit_types_2026-12-10.md` (unit types + KNN counterparts across factions, order by type; unit_types_editor.html), `core_t1g_air_2026-11-26.md` (T1 raid opener -> T2 air all-in; NC_AIR_PREP, fighter_screen), `goal_system_2026-11-22.md` (tools + the goal-system stub, the arena's tool tests), `v16_2026-10-09.md` (the main bot), `dragon_eco_2026-10-14.md`,
+`war_state_2026-12-25.md` (the state every fighting system shares), `scout_rings_2026-10-12.md`, `session_2026-10-12_stance_framework.md` (stances, behaviours, slot spine),
 `session_2026-10-13_raid_bot.md` (RAID_BOT), `core_human_2026-10-25.md` (CORE_HUMAN: a person on the army, the logger fix, a read of a game, the Dragon / sink math, the rez lab).
 
 ## `plans/` -- open work
 **`known_problems_and_features.md` -- the running checklist (2026-11-22 on): known problems, features to implement, things to verify, tooling issues.**
+**`unit_control_rebuild.md` -- unit control rebuilt on the maps: what the user has decided so far (started 2026-12-27, nothing built).**
 `engine_speed_2026-11-25.md` (what slows a headless game: memory-bound main thread, draw in headless; engine rebuild / draw patch / data layout / replay-fork ideas), `support_and_windows_2026-11-02.md`, `tasks_2026-10-16.md`, `plan_mediator_obs_stances_scenarios_2026-10-16.md`, `frontier_crew_todo.md`.
 Fixes are logged in `../tracking_log.md` (problem -> root cause -> the measure that now catches it).
 

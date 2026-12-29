@@ -15,6 +15,7 @@
 --   HD.Update(frame)
 
 local M = {}
+local WG = WG   -- the widget's WG, passed in by Init: a module's bare WG is nil in a real game (2026-12-25)
 
 M.MAX_COST   = 400    -- metal: enemy units dearer than this are not worth a nano's time (it would never finish)
 M.ENTER      = 0.95   -- start an order when the target is inside this share of the build range
@@ -26,6 +27,7 @@ M.SCAN       = 20
 M.LOG_EVERY  = 900
 M.CONS       = true   -- cons reclaim too (not only nanos)
 M.REPAIR     = true
+M.REPAIR_LABS = false -- (2026-12-22, game 20261222_155438: 4 Grunts killed the only lab at 4:55 with nanos in reach of it) a lab under attack is repaired like a con
 M.DEBUG      = false
 M.DECOMMISSION = true -- reclaim our own units listed in WG.DefenceReclaim (area_defence's surplus); the list is empty unless a bot runs AREA_DEFENCE
 M.DECOM_NANOS  = 3
@@ -38,6 +40,7 @@ M.state = S
 function M.Init(o)
     S.team, S.ally, S.NANO = o.teamID, o.allyID, o.NANO
     M.UQ = o.UQ
+    WG = o.WG or WG
     for k, v in pairs(o.cfg or {}) do M[k] = v end
     S.hp, S.conJob, S.started, S.repairs, S.lastLog = {}, {}, 0, 0, -1e9
     if CMD then CMD_RECLAIM = CMD.RECLAIM or 90; CMD_INSERT = CMD.INSERT or 1; CMD_REMOVE = CMD.REMOVE or 2 end
@@ -72,7 +75,7 @@ local function Dist(ax, az, bx, bz) return math.sqrt((ax - bx) ^ 2 + (az - bz) ^
 -- The nearest reclaimable enemy inside `reach` of (x, z), or nil.
 local function NearestEnemy(x, z, reach)
     local best, bd
-    for _, eid in ipairs(Spring.GetUnitsInCylinder(x, z, reach) or {}) do
+    for _, eid in ipairs(Spring.GetUnitsInCylinder(x, z, reach, Spring.ENEMY_UNITS or -4) or {}) do
         if Spring.GetUnitAllyTeam(eid) ~= S.ally and Reclaimable(eid) then
             local ex, _, ez = Spring.GetUnitPosition(eid)
             if ex then
@@ -110,8 +113,9 @@ function M.Update(frame)
     frame_now = frame
     local snap = M.UQ and M.UQ.snapshot(S.team)
     if not snap then return end
-    local nanos, cons = {}, {}
+    local nanos, cons, labs = {}, {}, {}
     for _, uid in ipairs(snap.ids) do
+        if M.REPAIR_LABS and (UnitDefs[snap.defOf[uid]] or {}).isFactory and not Spring.GetUnitIsBeingBuilt(uid) then labs[#labs + 1] = uid end
         local k = Kind(snap.defOf[uid])
         if k ~= "other" and not Spring.GetUnitIsBeingBuilt(uid) then
             if k == "nano" then nanos[#nanos + 1] = uid else cons[#cons + 1] = uid end
@@ -173,6 +177,7 @@ function M.Update(frame)
             if hp < mx and frame - rec.hit <= M.HURT_S * 30 then hurt[#hurt + 1] = { uid = uid, rec = rec, mx = mx } end
         end
         for _, uid in ipairs(cons) do Watch(uid) end
+        for _, uid in ipairs(labs) do Watch(uid) end
         local cm = M.UQ.get_commander and M.UQ.get_commander(S.team)
         if cm then Watch(cm) end
         for uid in pairs(S.hp) do if not Spring.GetUnitDefID(uid) then S.hp[uid] = nil end end

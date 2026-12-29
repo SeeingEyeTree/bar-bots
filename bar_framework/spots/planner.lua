@@ -19,6 +19,11 @@
 -- else: an option is there as soon as some builder can build it.  The pairs are taken best first (one job per builder, one builder per spot).
 -- It also sets S.wants: how many cons / T2 cons / transports / rez bots the labs should make -- from the work waiting for them.
 --
+-- Hooks another module may set on S (2026-12-15, DUEL_v2's spots/duel_eco.lua; unset = the planner as before):
+--   S.PlanFilter(b, info, o) -> false: builder b does not take option o (danger, the commander's leash, no expansion into the dark)
+--   S.RepSite(kind, b, info) -> x, z: where a repeatable option (solar, nano ...) is built, instead of beside the builder / WorkCentre
+--   S.ExtraOptions(opts, frame, taken, cooled): adds options; one with `fixedV` (metal-eq by the horizon) scores V = fixedV - cost
+--
 --   local PL = VFS.Include("LuaUI/Widgets/bar_framework/spots/planner.lua")
 --   local P = PL.New(S)  ;  P.Tick(frame)  ;  P.JobEnded(job)
 local CAT = VFS.Include("LuaUI/Widgets/bar_framework/spots/catalog.lua")
@@ -58,6 +63,7 @@ M.CFG = {
     REZ_MAX      = 12,
     REZ_E_PER    = 15000,   -- tree energy per rez bot worth making
     LOG_EVERY    = 300,     -- frames between [SUP] plan summary rows
+    LAB2_MIN_MEX = false,   -- the T2 lab is an option only once this many mexes stand (DUEL_v2: the replay study goes T2 at ~25 held)
     NO_KINDS     = {},      -- kinds never built, e.g. { maker = true, maker2 = true } (BANSHEE_DROP, user 2026-12-11: "never build a energy
                             -- converter that is a wast of time"); a converter kind listed here also stops setting energy's price floor
 }
@@ -188,10 +194,12 @@ function M.New(S)
         end
         local haveLab2 = (S.count.lab2 or 0) > 0
         local wantLab2 = not haveLab2 and not tk["lab2"] and cooled("lab2")
+        if C.LAB2_MIN_MEX and ((S.builtSpots.t1 or 0) + (S.builtSpots.t2 or 0)) < C.LAB2_MIN_MEX then wantLab2 = false end
         if (S.count.airlab or 0) == 0 and S.openerDone and not tk["airlab"] and cooled("airlab") then
             opts[#opts + 1] = { key = "airlab", kind = "airlab", x = S.base.x, z = S.base.z, near = true, facing = S.LabFacing() }
         end
         local fx, fz = bpCentre()
+        if S.ExtraOptions then S.ExtraOptions(opts, frame, tk, cooled) end
 
         -- the best payback on offer, per metal-eq spent (r) and per build unit (mPerBP): what capacity options are worth
         local r1, mPer1, r2, mPer2 = 0, 0.03, 0, 0.03
@@ -239,6 +247,7 @@ function M.New(S)
         local function evalPair(b, o, def)
             if C.NO_KINDS[o.kind] then return end
             local info = S.units[b]
+            if S.PlanFilter and S.PlanFilter(b, info, o) == false then return end
             local bd = UnitDefs[info.def]
             local reach = (bd.buildDistance or 128)
             local speed = math.max(1, bd.speed or 30)
@@ -295,6 +304,8 @@ function M.New(S)
                 add(b, o, def, t, eta, method, sr * (C.H - t) ^ 2 / 2 - cost, cm, ce, sr * (C.H - t))
             elseif kind == "airlab" then
                 add(b, o, def, t, eta, method, (S.wants and S.wants.trans or 0) > 0 and 5000 or 0, cm, ce, 50)
+            elseif o.fixedV then
+                add(b, o, def, t, eta, method, o.fixedV - cost, cm, ce, nil)
             end
         end
 
@@ -332,9 +343,12 @@ function M.New(S)
                         o = { key = "fusion:" .. b, kind = "fusion", x = fx, z = fz, rep = true, near = true }
                     elseif kind == "nano" then
                         local wx, wz = S.WorkCentre()
+                        if S.RepSite then local rx, rz = S.RepSite(kind, b, info); if rx then wx, wz = rx, rz end end
                         o = { key = "nano:" .. b, kind = "nano", x = wx, z = wz, rep = true, near = true, capacity = true }
                     elseif not inWater then
-                        o = { key = kind .. ":" .. b, kind = kind, x = info.x, z = info.z, rep = true, near = true }
+                        local rx, rz = info.x, info.z
+                        if S.RepSite then local sx, sz = S.RepSite(kind, b, info); if sx then rx, rz = sx, sz end end
+                        o = { key = kind .. ":" .. b, kind = kind, x = rx, z = rz, rep = true, near = true }
                     end
                     if o then evalPair(b, o, def) end
                 end
@@ -374,6 +388,7 @@ function M.New(S)
                 local q = li and li.built and Spring.GetFactoryCommands(lab, 1)
                 local cmd = type(q) == "table" and q[1]
                 local kind = cmd and cmd.id < 0 and CAT.KindOf(-cmd.id)
+                if kind == "vcon" then kind = "con" end
                 local rate = kind and C.UNIT_RATE[kind]
                 if rate and ((S.wants or {})[kind] or 0) + 1 > 0 then
                     local labBP = UnitDefs[li.def].buildSpeed or 100
@@ -521,9 +536,9 @@ function M.New(S)
             elseif job.key then
                 P.cool[job.key] = S.frame + C.COOL_F
             end
-            if job.spot and (job.kind == "mex2" or job.kind == "geo2") and job.oldUid and job.why == "order dropped" then
+            if job.spot and (job.kind == "mex2" or job.kind == "geo2") and job.oldUid and tostring(job.why):sub(1, 13) == "order dropped" then
                 job.spot.needReclaim = true            -- the T2 one would not go on top of the T1 one: reclaim it first next time
-            elseif job.spot and job.method == "walk" and job.why == "order dropped" then
+            elseif job.spot and job.method == "walk" and tostring(job.why):sub(1, 13) == "order dropped" then
                 -- the engine dropped a walk to this spot: this kind of builder cannot get there on foot (cliffs / water); fly it or let
                 -- another kind of builder try
                 local bdef = Spring.GetUnitDefID(job.builder)

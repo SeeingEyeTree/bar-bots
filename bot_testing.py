@@ -690,6 +690,22 @@ def tweakdefs_modoption() -> str:
         out.append(f"        tweakdefs{'' if i == 0 else i}={enc};\n")
     return "".join(out)
 
+def add_bot_tweakdefs(*bot_dirs) -> list:
+    """A bot that says "Needs METALBOT_TWEAKDEFS=<file>" in its macro_controller.lua gets that tweak without the caller setting it
+    (2026-12-23: 18 games against CORE_T1G_BLITZ ran without it, so that bot had no Blitz).  Returns the files in use."""
+    have = [x.strip() for x in os.environ.get("METALBOT_TWEAKDEFS", "").split(",") if x.strip()]
+    for d in bot_dirs:
+        f = Path(d) / "macro_controller.lua"
+        if f.is_file():
+            for t in re.findall(r"Needs METALBOT_TWEAKDEFS=(\S+?\.lua)", f.read_text(encoding="utf-8", errors="replace")):
+                if t not in have:
+                    have.append(t)
+    if have:
+        os.environ["METALBOT_TWEAKDEFS"] = ",".join(have)
+        print(f"Tweakdefs : {', '.join(have)}")
+    return have
+
+
 def write_script(path: Path, content: str) -> None:
     """Write a Spring start-script with LF line endings (CRLF breaks TdfParser)."""
     path.write_bytes(content.encode("utf-8"))
@@ -769,6 +785,20 @@ def copy_shared_deps(widgets_dir: Path, skip: set) -> None:
             pflag.write_text(prof_spec + chr(10), encoding="utf-8")
         elif pflag.exists():
             pflag.unlink()
+        # METALBOT_VACUUM=<seconds>: the eco test mode -- the macro self-destructs our armed mobile units that long after they finish (macro_runtime)
+        vac_spec = os.environ.get("METALBOT_VACUUM", "").strip()
+        vflag = fw_dst / "metalbot_vacuum.flag"
+        if vac_spec:
+            vflag.write_text(vac_spec + chr(10), encoding="utf-8")
+        elif vflag.exists():
+            vflag.unlink()
+        # METALBOT_BLIND_START=1: the bots do not read the enemy's start position (map_model BLIND; they know the start boxes only)
+        blind_spec = os.environ.get("METALBOT_BLIND_START", "").strip()
+        bflag = fw_dst / "metalbot_blind.flag"
+        if blind_spec:
+            bflag.write_text(blind_spec + chr(10), encoding="utf-8")
+        elif bflag.exists():
+            bflag.unlink()
         log_spec = os.environ.get("METALBOT_LOG", "").strip()
         flag = fw_dst / "metalbot_log.flag"
         if log_spec:
@@ -1022,7 +1052,30 @@ CLOSE_STARTPOS = "3058,6431;9230,5857"
 DEFAULT_STARTPOS = "close"
 
 
+_RANDOM_STARTPOS = None
+
+
+def _random_startpos():
+    """METALBOT_STARTPOS=random (2026-12-21, user: "I want to test vs real people soon so it will be ~random"): each team at a random point of
+    its real start box (REAL_START_BOXES), 400 elmos in from the box edges; METALBOT_SEED=<n> repeats a draw.  Drawn once per process, printed."""
+    global _RANDOM_STARTPOS
+    if _RANDOM_STARTPOS is None:
+        import random
+        seed = os.environ.get("METALBOT_SEED", "").strip()
+        rng = random.Random(int(seed)) if seed else random.Random()
+        parts = []
+        for (l, t, r, b) in REAL_START_BOXES:
+            x = rng.uniform(l * MAP_SIZE + 400, r * MAP_SIZE - 400)
+            z = rng.uniform(t * MAP_SIZE + 400, b * MAP_SIZE - 400)
+            parts.append(f"{x:.0f},{z:.0f}")
+        _RANDOM_STARTPOS = ";".join(parts)
+        print(f"Random start positions: {_RANDOM_STARTPOS}  (METALBOT_STARTPOS=\"{_RANDOM_STARTPOS}\" repeats them)")
+    return _RANDOM_STARTPOS
+
+
 def _startpos_preset(v):
+    if v.lower() == "random":
+        return _random_startpos()
     if v.lower() in ("close", "paintkid"):
         return CLOSE_STARTPOS
     if v.lower() == "far":
@@ -1099,7 +1152,7 @@ def _common_script_body(game_type, map_name, save_replay,
         # maxunits=3000: all testing uses a 3k unit cap (BAR's default is 2k) so a larger
         # economy is worth building. 5k (used until 2026-10-09) made the late game too slow.
         # The tracker's unit_cap field reads it back.
-        f"        deathmode={os.environ.get('METALBOT_DEATHMODE', 'com')};\n        maxunits=3000;\n"
+        f"        deathmode={os.environ.get('METALBOT_DEATHMODE', 'com')};\n        maxunits={os.environ.get('METALBOT_MAXUNITS', '3000')};\n"
         f"        maxspeed={speeds[1]:g};\n        minspeed={speeds[0]:g};\n"
         + tweakdefs_modoption() +
         "        allowuserwidgets=1;\n        allowunitcontrolwidgets=1;\n"
@@ -1273,7 +1326,7 @@ def _parse_tracker(text: str, team: int) -> list:
     return rows
 
 
-BOT_ECHO_TAGS = ("[DTH]", "[DTHS]", "[LT]", "[CB]", "[AUDIT]", "[LN]", "[CFG]", "[LB]", "[NANO]", "[SW]", "[CK]", "[FSM]", "[HG]", "[IDLE]", "[INTERCEPT]", "[UC/", "[COVER]", "[LabCtrl]", "[LUAERR]", "[LED] spend", "[GOAL]", "[BR]", "[OFF]", "[COV]", "[HT]", "[NEED]", "[CP]", "[STRAT]", "[RB]", "[NC]", "[OFF]", "[SLOT]", "[PUSH]", "[GUARD]")   # [LUAERR]: a subsystem error the runtimes contained (unit_runtime NET.Safe; match_summary.py prints them)   # [SW]: the scout wing (bar_framework/scout_wing.lua)
+BOT_ECHO_TAGS = ("[WING]", "[SLOW]", "[BP2]", "[EDGE]", "[DTH]", "[DTHS]", "[LT]", "[CB]", "[AUDIT]", "[LN]", "[CFG]", "[LB]", "[NANO]", "[SW]", "[CK]", "[WAR]", "[MC]", "[FIN]", "[SIEGE]", "[FWDG]", "[FSM]", "[HG]", "[IDLE]", "[INTERCEPT]", "[UC/", "[COVER]", "[LabCtrl]", "[LUAERR]", "[LED] spend", "[GOAL]", "[BR]", "[OFF]", "[COV]", "[HT]", "[NEED]", "[CP]", "[STRAT]", "[RB]", "[NC]", "[OFF]", "[SLOT]", "[PUSH]", "[GUARD]", "[NCBP]", "[GL]", "[EW]", "[RAIDPHASE]", "[FS]", "[LL]", "[CG]", "[PUSH]", "[CONTEST]", "[RETREAT]", "[FLD]", "[STK]", "[STKD]", "[BND]", "[BT2]", "[CAP]", "[SCT]", "[SHD]", "[EP]", "[SP]", "[UPG]")   # [UPG]: the spine's T2 / T3 upgrade jobs (slot_spine GRID.UPGRADE)   # [LUAERR]: a subsystem error the runtimes contained (unit_runtime NET.Safe; match_summary.py prints them)   # [SW]: the scout wing (bar_framework/scout_wing.lua)
 
 
 def _parse_state_dump(text: str, team: int) -> dict:
@@ -1631,6 +1684,7 @@ def run_match(
     both pay the same network latency. server="host": P0 hosts in-process and only P1 pays
     it -- team 1 then acts later on every order (see DEFAULT_SERVER).
     """
+    add_bot_tweakdefs(bot0_dir, *([] if ai1 else [bot1_dir]))
     if server == "single":
         # One process runs both bots (single_client.py); its own governor holds the order round
         # trip near target_lag, up to max_speed.
@@ -2064,6 +2118,7 @@ def main() -> None:
                         "process on the same core")
     p.add_argument("--save-result", metavar="PATH",
                    help="Write result.json to this path after the match")
+    p.add_argument("--no-weakness", action="store_true", help="do not print find_weakness.py's flags after the match")
     SB.add_args(p)
     args = p.parse_args()
     try:
@@ -2079,6 +2134,14 @@ def main() -> None:
         args.map_name = "Supreme Isthmus v2.1" if args.per_side > 1 else MAP_NAME
     if args.log:
         os.environ["METALBOT_LOG"] = args.log
+    # a normal (metal-spot) 1v1 map from maps/duel_maps.json: its usual 1v1 spawns, unless METALBOT_STARTPOS says otherwise (2026-12-10)
+    if not os.environ.get("METALBOT_STARTPOS", "").strip():
+        try:
+            dm = json.loads((REPO_DIR / "maps" / "duel_maps.json").read_text(encoding="utf-8")).get(args.map_name)
+        except (OSError, ValueError):
+            dm = None
+        if dm and dm.get("starts"):
+            os.environ["METALBOT_STARTPOS"] = ";".join(f"{x},{z}" for x, z in dm["starts"][:2])
 
     # A game against INACTIVE_BOT (the pure-eco test, user 2026-10-30) defaults to what the CORE_v4 eco games used: one engine process
     # (--server single), 20 game-minutes, a replay, and METALBOT_DEATHMODE=neverend -- the bot's army walking over and killing the idle
@@ -2133,9 +2196,48 @@ def main() -> None:
 
     print_result(result)
 
-    if args.save_result:
-        save_result(result, Path(args.save_result))
-        print(f"\nResult saved to: {args.save_result}")
+    # (2026-12-15, user: "It would be a lot better if the things that were tracked were actually checked"): every game's result is saved
+    # (game_results/<stamp>_<bot0>_vs_<bot1>/result.json unless --save-result names a path) and find_weakness.py's flags are printed,
+    # so a flagged problem (knowledge/tracking_log.md) is seen after every game.  --no-weakness skips the check.
+    out_path = Path(args.save_result) if args.save_result else (
+        Path(__file__).parent / "game_results"
+        / f"{time.strftime('%Y%m%d_%H%M%S')}_{Path(str(args.bot1)).name}_vs_{Path(str(args.bot2)).name}" / "result.json")
+    try:
+        save_result(result, out_path)
+        print(f"\nResult saved to: {out_path}")
+    except Exception as ex:
+        print(f"\nResult NOT saved ({ex!r})")
+    if not args.no_weakness:
+        print_weakness_flags(out_path)
+
+
+def print_weakness_flags(path: Path, top: int = 5) -> None:
+    """find_weakness.py on the saved result: the top flags per team (severity, title, the first evidence line)."""
+    try:
+        import find_weakness as FW
+        p = path / "result.json" if path.is_dir() else path
+        res = json.loads(p.read_text(encoding="utf-8"))
+        print("\n" + "=" * 60 + "\nWEAKNESS FLAGS (find_weakness.py; read and act on these -- knowledge/tracking_log.md)\n" + "=" * 60)
+        for t, rows in sorted((res.get("bot_echo") or {}).items()):   # a bot module that crashes every step looks like bad play (2026-12-22, early_pair)
+            bad = sorted({m.group(1) for m in (re.search(r"\[LUAERR\] \S+ (\S+)", str(x)) for x in rows) if m})
+            if bad: print(f"  !!! Team {t}: bot module(s) CRASHED: {', '.join(bad)} -- this game does not test them; first: {next(str(x) for x in rows if '[LUAERR]' in str(x))[:200]}")
+        # (2026-12-16: the stats tracker failed to load -- "main function has more than 200 local variables" -- for two games and nothing
+        #  said so: every flag below then reads nothing)
+        kinds = {}
+        for row in res.get("tracker_timeline") or []:
+            kinds.setdefault(row.get("team"), set()).add(row.get("kind"))
+        for t in (0, 1):
+            if not ({"eco", "army"} <= kinds.get(t, set())):
+                print(f"  !!! Team {t}: NO stats-tracker eco / army rows -- metalbot_stats_tracker.lua did not run (check the infolog for 'Failed to load')")
+        for t in (0, 1):
+            _, found, _ = FW.analyse(res, t)
+            print(f"  Team {t} ({res.get(f'bot{t}_name')}): {len(found)} flag(s)")
+            for f in found[:top]:
+                ev = (f.get("evidence") or [""])[0]
+                print(f"    [{f['severity']:>3}] {f['id']}: {f['title']}" + (f"\n          {ev[:160]}" if ev else ""))
+        print(f"  full report: python find_weakness.py {p}")
+    except Exception as ex:
+        print(f"\n(find_weakness failed: {ex!r})")
 
 
 if __name__ == "__main__":

@@ -50,7 +50,18 @@ M.NAMES = {
     pawn     = { arm = "armpw" },
     radar    = { arm = "armrad",      cor = "corrad" },
     llt      = { arm = "armllt",      cor = "corllt" },
+    -- (2026-12-15, DUEL_v2: normal-map 1v1 with a vehicle opening; the replay study knowledge/bar_play/README.md section 3)
+    vlab     = { arm = "armvp",       cor = "corvp" },           -- T1 vehicle plant
+    vcon     = { arm = "armcv",       cor = "corcv" },           -- T1 vehicle con (what a vehicle plant makes for `con`: M.ALT)
+    rascal   = { arm = "armfav",      cor = "corfav" },          -- Rascal: fast scout / con hunter
+    incisor  = { arm = "armflash",    cor = "corgator" },        -- Incisor: the T1 workhorse
+    pounder  = { cor = "corlevlr" },                             -- Pounder: anti-swarm riot tank
+    wolverine = { arm = "armart",     cor = "corwolv" },         -- Wolverine: light artillery (vs static)
+    brute    = { arm = "armstump",    cor = "corraid" },         -- Brute: medium tank
 }
+
+-- a kind a builder cannot build falls back to its alternative (a vehicle plant asked for a `con` makes a vehicle con)
+M.ALT = { con = "vcon" }
 
 local defCache, classCache, kindOf = {}, {}, nil
 
@@ -85,6 +96,7 @@ function M.Def(kind, builderDefID)
             if d and BT.CanBuild(builderDefID, d) then res = d; break end
         end
     end
+    if not res and M.ALT[kind] then res = M.Def(M.ALT[kind], builderDefID) or false end
     defCache[key] = res
     return res or nil
 end

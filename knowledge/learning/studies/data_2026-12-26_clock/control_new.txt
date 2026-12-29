@@ -1,0 +1,21 @@
+ALL
+  after 20 s (157 fights): map 20 s 0.771, 30 s 0.751, 60 s 0.692 | 20 s from arrival 0.770 | who we know is there now 0.851 | who is really there now 0.871
+      map 20 s: theirs ahead n 26: we have more left 19%, middle trade 0.93 | even n 91: we have more left 43%, middle trade 0.91 | ours ahead n 40: we have more left 85%, middle trade 1.32
+  after 30 s (178 fights): map 20 s 0.731, 30 s 0.728, 60 s 0.703 | 20 s from arrival 0.733 | who we know is there now 0.788 | who is really there now 0.828
+      map 30 s: theirs ahead n 30: we have more left 20%, middle trade 0.70 | even n 98: we have more left 42%, middle trade 0.84 | ours ahead n 50: we have more left 84%, middle trade 1.26
+  after 60 s (214 fights): map 20 s 0.640, 30 s 0.656, 60 s 0.639 | 20 s from arrival 0.645 | who we know is there now 0.736 | who is really there now 0.766
+      map 60 s: theirs ahead n 23: we have more left 34%, middle trade 0.83 | even n 108: we have more left 45%, middle trade 0.96 | ours ahead n 83: we have more left 60%, middle trade 1.04
+side 0
+  after 20 s (83 fights): map 20 s 0.791, 30 s 0.769, 60 s 0.727 | 20 s from arrival 0.794 | who we know is there now 0.874 | who is really there now 0.894
+      map 20 s: theirs ahead n 10: we have more left 10%, middle trade 0.93 | even n 51: we have more left 49%, middle trade 0.79 | ours ahead n 22: we have more left 86%, middle trade 1.46
+  after 30 s (93 fights): map 20 s 0.761, 30 s 0.743, 60 s 0.745 | 20 s from arrival 0.763 | who we know is there now 0.852 | who is really there now 0.875
+      map 30 s: theirs ahead n 14: we have more left 21%, middle trade 0.86 | even n 53: we have more left 43%, middle trade 1.02 | ours ahead n 26: we have more left 88%, middle trade 1.50
+  after 60 s (111 fights): map 20 s 0.633, 30 s 0.644, 60 s 0.662 | 20 s from arrival 0.625 | who we know is there now 0.762 | who is really there now 0.799
+      map 60 s: theirs ahead n 14: we have more left 42%, middle trade 0.99 | even n 53: we have more left 47%, middle trade 1.08 | ours ahead n 44: we have more left 70%, middle trade 1.70
+side 1
+  after 20 s (74 fights): map 20 s 0.746, 30 s 0.725, 60 s 0.671 | 20 s from arrival 0.743 | who we know is there now 0.819 | who is really there now 0.845
+      map 20 s: theirs ahead n 16: we have more left 25%, middle trade 0.76 | even n 40: we have more left 37%, middle trade 0.98 | ours ahead n 18: we have more left 83%, middle trade 1.22
+  after 30 s (85 fights): map 20 s 0.698, 30 s 0.709, 60 s 0.674 | 20 s from arrival 0.702 | who we know is there now 0.717 | who is really there now 0.781
+      map 30 s: theirs ahead n 16: we have more left 18%, middle trade 0.57 | even n 45: we have more left 42%, middle trade 0.74 | ours ahead n 24: we have more left 79%, middle trade 1.12
+  after 60 s (103 fights): map 20 s 0.648, 30 s 0.677, 60 s 0.625 | 20 s from arrival 0.667 | who we know is there now 0.693 | who is really there now 0.713
+      map 60 s: theirs ahead n 9: we have more left 22%, middle trade 0.53 | even n 55: we have more left 43%, middle trade 0.87 | ours ahead n 39: we have more left 48%, middle trade 0.92

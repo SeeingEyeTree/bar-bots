@@ -1,0 +1,19 @@
+games with an order log: {'u_mirror': 506, 'u_UPG': 272, 'u_NEEDS': 343, 'u_DEF': 444, 'u_BLZ3': 226}
+the user ordered it: trips 23, did well 30%, eco killed a trip 1128, lost of the group 59% | splits 9: what stays even or better 9 of them, falls under 10 points 4
+   on the way: went 1.56 straight 1.34 quiet 1.11 (5); seconds open AUC 0.58, straight clock 0.60
+      u_BLZ3 5:30 -> 6:27 {'corgator': 4, 'corfav': 3} orders 33 killed 0 lost 100% forecast 0.64 -> 0.48
+      u_DEF 9:30 -> 10:39 {'corraid': 26, 'corgator': 3, 'cormist': 2, 'corfav': 2} orders 6 killed 0 lost 8% 
+      u_DEF 13:18 -> 13:48 {'corlevlr': 2} orders 4 killed 0 lost 0% forecast 0.60 -> 0.60
+      u_NEEDS 8:57 -> 10:18 {'corraid': 7, 'corfav': 1} orders 17 killed 922 lost 100% forecast 0.99 -> 0.99
+      u_UPG 8:24 -> 9:27 {'corgator': 11, 'corraid': 3} orders 10 killed 130 lost 47% forecast 0.78 -> 0.58
+      u_UPG 9:06 -> 9:33 {'corgator': 2} orders 11 killed 436 lost 80% forecast 0.58 -> 0.56
+      u_UPG 12:36 -> 12:48 {'corraid': 11} orders 17 killed 260 lost 33% forecast 0.86 -> 0.85
+      u_mirror 4:06 -> 5:30 {'corgator': 2} orders 74 killed 0 lost 100% forecast 0.71 -> 0.50
+      u_mirror 9:57 -> 10:00 {'corraid': 7, 'cormist': 1, 'corban': 1} orders 8 killed 1370 lost 92% forecast 0.75 -> 0.65
+      u_mirror 7:18 -> 7:27 {'corlevlr': 2} orders 99 killed 1325 lost 95% forecast 0.80 -> 0.59
+v5 ordered it: trips 14, did well 7%, eco killed a trip 337, lost of the group 28% | splits 2: what stays even or better 1 of them, falls under 10 points 0
+   on the way: went 0.42 straight 0.31 quiet 0.30 (1); seconds open AUC 0.92, straight clock 0.92
+      u_BLZ3 8:51 -> 9:48 {'corraid': 18, 'corgator': 17, 'corfav': 2} orders 0 killed 0 lost 61% 
+      u_BLZ3 9:51 -> 10:45 {'corraid': 15, 'corfav': 4, 'corban': 4, 'cormist': 2} orders 0 killed 880 lost 60% forecast 0.74 -> 0.48
+      u_DEF 10:27 -> 10:27 {'corraid': 1} orders 0 killed 0 lost 100% 
+      u_UPG 12:45 -> 12:51 {'corban': 14, 'corsent': 1} orders 0 killed 2500 lost 12% forecast 0.85 -> 0.44

@@ -21,6 +21,8 @@ local CASES = {
     { key = "valk_con",  load = "corck",     tr = "corvalk", expect = "done" },
     { key = "valk_hllt", load = "corhllt",   tr = "corvalk", expect = "refused" },
     { key = "seah_hllt", load = "corhllt",   tr = "corseah", expect = "done" },
+    { key = "t1h_sumo",  load = "corsumo",   tr = "corhvytrans", expect = "done", walk = true },   -- the T1 heavy transport (user 2026-12-23)
+    { key = "walk_sumo", load = "corsumo",   tr = "corseah", expect = "done", walk = true },   -- picked up while it walks on (2026-12-22)
 }
 local mine = Spring.GetMyTeamID() == TEAM
 local byKey, pass, fail, decided, reported = {}, 0, 0, 0, false
@@ -73,6 +75,7 @@ function widget:GameFrame(f)
                 if job then
                     job.case = c
                     byKey[c.key] = job
+                    if c.walk then Spring.GiveOrderToUnit(unit, CMD.MOVE, { ux + DX, Spring.GetGroundHeight(ux + DX, uz) or 0, uz }, {}); c.ux = ux end
                     Echo("job %s started: transport %d -> (%d, %d)", c.key, tr, ux + DX, uz)
                 else
                     Verdict(c, "not started", tostring(why))
@@ -83,7 +86,8 @@ function widget:GameFrame(f)
         for key, job in pairs(byKey) do
             if job.state == "carrying" and not job.said then
                 job.said = true
-                Echo("job %s carrying after %.1f s", key, (f - job.startF) / 30)
+                local lx = Spring.GetUnitPosition(job.unit)
+                Echo("job %s carrying after %.1f s%s", key, (f - job.startF) / 30, job.case.walk and string.format(", it had walked %d", lx - job.case.ux) or "")
             end
         end
         for _, job in ipairs(AT.Update(f)) do

@@ -33,7 +33,20 @@ G.CFG = {
     T1_LAB   = "corvp", T2_LAB = "coravp", T3_LAB = "corgant", NANO = "cornanotc",
     AIR      = { corap = true, coraap = true },   -- air labs: their units fly, so their own doors need no path (user 2026-11-23); they still block others
     HALF     = { cornanotc = 24, corvp = 48, corlab = 48, corap = 72, coravp = 72, coralab = 72, coraap = 72, corgant = 96 },
+    -- RECT (2026-12-21, slot_spine GRID.UPGRADE sets it; user: "t1 air labs ... go where a t1 vech or bot lab would go they can fit"): a lab
+    -- in DIMS has its real footprint (w = across its door, d = along it) instead of a square of its larger side.  The T1 air plant is 144 x 96:
+    -- facing +u it is 96 along u and 144 across, and stands between a block's corner nanos (they leave 96 open on every side).
+    RECT     = false,
+    DIMS     = { corap = { w = 144, d = 96 } },
 }
+
+-- UPGRADE PATH (2026-12-21, user's drawing blueprints/general/Upgrade_path.lua; knowledge/plans/spine_upgrades_2026-12-21.md):
+--   RING       = a block's ring: the corners plus the middles of every side but its door side (+u): 10 nanos with a T1 lab (stage 2: the build
+--                power a T2 lab will have, put up while the T1 labs still work).  A ring middle on the block's own lab footprint is left out.
+--   GAP (i, j) = the 144 gap between blocks (i, j) and (i+1, j) of one column, in front of row i's lab door: a T2 lab's spot once both T1 labs
+--                are eaten.  Its door faces ACROSS (state.gapFace[i][j] = "-v" | "+v"), so its units leave along the gap, never into a block.
+--                "fill" = 3 x 4 nanos (minus any on a gantry): the gaps of a quad whose T2 labs a gantry replaced (stage 5).
+--   A lab item carries face ("+u" by default) and its half extents hu / hv; DoorPaths starts in front of each lab's own door.
 
 local floor, abs = math.floor, math.abs
 
@@ -61,8 +74,17 @@ local function ColV(g, j) return (j - (g.cols - 1) / 2) * g.pitch end
 function G.BlockUV(g, i, j) return i * g.pitch, ColV(g, j) end
 function G.LaneUV(g, i, j)  return i * g.pitch, ColV(g, j + 0.5) end
 function G.CrossUV(g, i, j) return (i + 0.5) * g.pitch, ColV(g, j + 0.5) end
+function G.GapUV(g, i, j)   return (i + 0.5) * g.pitch, ColV(g, j) end
 
 function G.Half(name) return G.CFG.HALF[name] or 48 end
+-- half extents (along u, along v) of `name` whose door faces `face` ("+u" default)
+function G.HalfUV(name, face)
+    local h = G.Half(name)
+    local d = G.CFG.RECT and G.CFG.DIMS[name]
+    if not d then return h, h end
+    if face == "+v" or face == "-v" then return d.w / 2, d.d / 2 end
+    return d.d / 2, d.w / 2
+end
 function G.Tier(name)
     local h = G.Half(name)
     if name == G.CFG.NANO then return nil end
@@ -78,7 +100,18 @@ end
 -- nanos of its quad (they overlap it); a lane lab drops nothing (the T2 swap removes the two T1 labs beside it: the caller sets lab = false).
 function G.Items(g, state)
     local K, out = G.CFG, {}
-    local function add(n, u, v, kind, key) out[#out + 1] = { n = n, u = u, v = v, half = G.Half(n), lab = n ~= K.NANO, kind = kind, key = key } end
+    local function add(n, u, v, kind, key, face)
+        local hu, hv = G.HalfUV(n, face)
+        out[#out + 1] = { n = n, u = u, v = v, half = math.max(hu, hv), hu = hu, hv = hv, face = face, lab = n ~= K.NANO, kind = kind, key = key }
+    end
+    -- gantries first (ring / gap fill nanos never sit on one)
+    local gantryAt0 = {}
+    for i, row in pairs(state.cross or {}) do
+        for j, lab in pairs(row) do
+            if lab then local cu, cv = G.CrossUV(g, i, j); gantryAt0[#gantryAt0 + 1] = { u = cu, v = cv, half = G.Half(lab) } end
+        end
+    end
+    local function OnGantry(it) for _, gt in ipairs(gantryAt0) do if G.Overlaps(it, gt) then return true end end return false end
     local inner = {}            -- [i..":"..j..":"..su..":"..sv] = true: corner nanos a gantry removed
     for i, row in pairs(state.cross or {}) do
         for j, lab in pairs(row) do
@@ -97,6 +130,22 @@ function G.Items(g, state)
                     for _, sv in ipairs({ -1, 1 }) do
                         if not inner[i .. ":" .. j .. ":" .. su .. ":" .. sv] then
                             add(K.NANO, bu + su * K.NANO_OFF, bv + sv * K.NANO_OFF, "block", "n" .. i .. ":" .. j .. ":" .. su .. ":" .. sv)
+                        end
+                    end
+                end
+                if b.ring then                      -- RING: the side middles, not the door side (+u), not on the block's own lab
+                    local lab
+                    if b.lab then local hu, hv = G.HalfUV(b.lab); lab = { u = bu, v = bv, hu = hu, hv = hv, half = math.max(hu, hv) } end
+                    for a = 0, 3 do
+                        for c = 0, 3 do
+                            local du, dv = -72 + 48 * a, -72 + 48 * c
+                            local edge, corner = abs(du) == 72 or abs(dv) == 72, abs(du) == 72 and abs(dv) == 72
+                            if edge and not corner and du ~= 72 then
+                                local it = { u = bu + du, v = bv + dv, half = 24 }
+                                if not (lab and G.Overlaps(it, lab)) and not OnGantry(it) then
+                                    add(K.NANO, it.u, it.v, "ring", "r" .. i .. ":" .. j .. ":" .. a .. ":" .. c)
+                                end
+                            end
                         end
                     end
                 end
@@ -146,6 +195,22 @@ function G.Items(g, state)
             end
         end
     end
+    for i, row in pairs(state.gaps or {}) do                -- GAP: a T2 lab facing across, or 3 x 4 fill nanos
+        for j, what in pairs(row) do
+            local gu, gv = G.GapUV(g, i, j)
+            if what == "fill" then
+                for a = 0, 2 do
+                    for c = 0, 3 do
+                        local it = { u = gu - 48 + 48 * a, v = gv - 72 + 48 * c, half = 24 }
+                        if not OnGantry(it) then add(K.NANO, it.u, it.v, "gapfill", "g" .. i .. ":" .. j .. ":" .. a .. ":" .. c) end
+                    end
+                end
+            elseif what then
+                local face = (state.gapFace and state.gapFace[i] and state.gapFace[i][j]) or "-v"
+                add(what, gu, gv, "gap", "G" .. i .. ":" .. j, face)
+            end
+        end
+    end
     for i, row in pairs(state.cross or {}) do
         for j, lab in pairs(row) do
             if lab then local cu, cv = G.CrossUV(g, i, j); add(lab, cu, cv, "cross", "X" .. i .. ":" .. j) end
@@ -156,7 +221,7 @@ end
 
 -- Do two footprints overlap (squares, local frame)?
 function G.Overlaps(a, b)
-    return abs(a.u - b.u) < a.half + b.half and abs(a.v - b.v) < a.half + b.half
+    return abs(a.u - b.u) < (a.hu or a.half) + (b.hu or b.half) and abs(a.v - b.v) < (a.hv or a.half) + (b.hv or b.half)
 end
 
 -- DOOR PATHS: for every lab in `items`, can a unit of its tier's clearance get from the cell in front of its door (+u) to outside the
@@ -168,8 +233,9 @@ function G.DoorPaths(items, opts)
     if #items == 0 then return true, {} end
     local u0, u1, v0, v1 = 1e18, -1e18, 1e18, -1e18
     for _, it in ipairs(items) do
-        u0, u1 = math.min(u0, it.u - it.half), math.max(u1, it.u + it.half)
-        v0, v1 = math.min(v0, it.v - it.half), math.max(v1, it.v + it.half)
+        local hu, hv = it.hu or it.half, it.hv or it.half
+        u0, u1 = math.min(u0, it.u - hu), math.max(u1, it.u + hu)
+        v0, v1 = math.min(v0, it.v - hv), math.max(v1, it.v + hv)
     end
     u0, u1, v0, v1 = u0 - K.MARGIN, u1 + K.MARGIN, v0 - K.MARGIN, v1 + K.MARGIN
     local nu, nv = floor((u1 - u0) / C) + 1, floor((v1 - v0) / C) + 1
@@ -179,15 +245,15 @@ function G.DoorPaths(items, opts)
         if grids[clear] then return grids[clear] end
         local blocked = {}
         for _, it in ipairs(items) do
-            local h = it.half + clear
+            local h, hv = (it.hu or it.half) + clear, (it.hv or it.half) + clear
             local a0, a1 = floor((it.u - h - u0) / C), floor((it.u + h - u0) / C)
-            local b0, b1 = floor((it.v - h - v0) / C), floor((it.v + h - v0) / C)
+            local b0, b1 = floor((it.v - hv - v0) / C), floor((it.v + hv - v0) / C)
             for a = math.max(0, a0), math.min(nu - 1, a1) do
                 local cu = u0 + (a + 0.5) * C
                 if abs(cu - it.u) < h then
                     for b = math.max(0, b0), math.min(nv - 1, b1) do
                         local cv = v0 + (b + 0.5) * C
-                        if abs(cv - it.v) < h then blocked[a * nv + b] = true end
+                        if abs(cv - it.v) < hv then blocked[a * nv + b] = true end
                     end
                 end
             end
@@ -200,12 +266,17 @@ function G.DoorPaths(items, opts)
             local tier = G.Tier(lab.n) or "t1"
             local clear = (opts.clear and opts.clear[tier]) or K.CLEAR[tier] or 24
             local blocked = Grid(clear)
-            -- start: the cells just past the door (front edge + clearance), across the door's middle 48
-            local su = lab.u + lab.half + clear + C / 2
-            local a = floor((su - u0) / C)
+            -- start: the cells just past the door (front edge + clearance), across the door's middle 48 (the door: lab.face, "+u" by default)
             local queue, seen, head = {}, {}, 1
-            for dv = -24, 24, C do
-                local b = floor((lab.v + dv - v0) / C)
+            local face = lab.face or "+u"
+            local hu, hv = lab.hu or lab.half, lab.hv or lab.half
+            for d = -24, 24, C do
+                local pu, pv
+                if face == "+u" then pu, pv = lab.u + hu + clear + C / 2, lab.v + d
+                elseif face == "-u" then pu, pv = lab.u - hu - clear - C / 2, lab.v + d
+                elseif face == "+v" then pu, pv = lab.u + d, lab.v + hv + clear + C / 2
+                else pu, pv = lab.u + d, lab.v - hv - clear - C / 2 end
+                local a, b = floor((pu - u0) / C), floor((pv - v0) / C)
                 local id = a * nv + b
                 if a >= 0 and a < nu and b >= 0 and b < nv and not blocked[id] and not seen[id] then seen[id] = true; queue[#queue + 1] = id end
             end
